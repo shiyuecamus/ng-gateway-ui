@@ -84,24 +84,24 @@ vi.mock('ant-design-vue', async () => {
 
 function details(id: string) {
   return {
-    canCancel: false,
+    can_cancel: false,
     operation: {
       cancellation: null,
-      operationId: id,
+      operation_id: id,
       state: 'indeterminate',
       fingerprint: `fingerprint-${id}`,
-      channelId: id,
-      deviceId: id,
-      configurationRevision: '4',
+      channel_id: id,
+      device_id: id,
+      configuration_revision: '4',
       binding: {
-        authorityId: `physical-${id}`,
+        authority_id: `physical-${id}`,
         footprints: [{ kind: 'object', key: `target-${id}` }],
       },
-      targetSnapshot: { name: `original-${id}` },
-      clientRequest: { value: 7 },
+      target_snapshot: { name: `original-${id}` },
+      client_request: { value: 7 },
     },
     events: [],
-    currentObservation: { value: 7, freshness: 'current' },
+    current_observation: { value: 7, freshness: 'current' },
   };
 }
 
@@ -263,7 +263,7 @@ describe('unresolved operation verification ownership', () => {
           reason: 'Durable Select authorization',
           cancellation: null,
           evidence: null,
-          recordedAt: '2026-10-08T10:00:00Z',
+          recorded_at: '2026-10-08T10:00:00Z',
         },
         {
           sequence: '2',
@@ -271,11 +271,11 @@ describe('unresolved operation verification ownership', () => {
           phase: 'select',
           reason: 'Original operator cancellation accepted',
           cancellation: {
-            requestId: 'cancel-A',
+            request_id: 'cancel-A',
             reason: 'Release original selection',
           },
           evidence: null,
-          recordedAt: '2026-10-08T10:00:01Z',
+          recorded_at: '2026-10-08T10:00:01Z',
         },
       ],
     });
@@ -299,7 +299,7 @@ describe('unresolved operation verification ownership', () => {
     vi.stubGlobal('crypto', { getRandomValues });
     api.get.mockResolvedValue({
       ...details('A'),
-      canCancel: true,
+      can_cancel: true,
       operation: { ...details('A').operation, state: 'selected' },
     });
     api.cancel
@@ -330,7 +330,7 @@ describe('unresolved operation verification ownership', () => {
   it('rejects oversized UTF-8 reasons before freezing an identity and permits a valid correction', async () => {
     api.get.mockResolvedValue({
       ...details('A'),
-      canCancel: true,
+      can_cancel: true,
       operation: { ...details('A').operation, state: 'selected' },
     });
     api.cancel.mockResolvedValue({});

@@ -44,15 +44,15 @@ const detailData = ref<NetworkInterfaceDetail | null>(null);
 const detailLoading = ref(false);
 
 const isReadOnly = computed(() => capabilities.value?.platform === 'read_only');
-const canWifi = computed(() => capabilities.value?.canScanWifi === true);
+const canWifi = computed(() => capabilities.value?.can_scan_wifi === true);
 const canAp = computed(
   () => capabilities.value !== null && capabilities.value !== undefined,
 );
 
 const showNoInternetBanner = computed(() => {
-  if (!capabilities.value?.canManageAp) return false;
+  if (!capabilities.value?.can_manage_ap) return false;
   const hasStaConnection = interfaces.value.some(
-    (i) => i.kind === 'wifi' && i.connectedSsid && i.wifiMode === 'station',
+    (i) => i.kind === 'wifi' && i.connected_ssid && i.wifi_mode === 'station',
   );
   return !hasStaConnection;
 });

@@ -1,5 +1,8 @@
 import type { GatewayWsConnectionStatus } from '@vben/types';
 
+import type { AuthTicketRequest } from '#/api/generated/auth-ticket-request';
+import type { AuthTicketView } from '#/api/generated/auth-ticket-view';
+
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
 
 import { useAppConfig } from '@vben/hooks';
@@ -26,12 +29,6 @@ export interface UseGatewayWsOptions<ServerMsg extends { type: string }> {
   onMessage?: (msg: ServerMsg) => Promise<void> | void;
   onConnected?: () => void;
   onDisconnected?: () => void;
-}
-
-interface Ticket {
-  protocol: string;
-  ticketProtocol: string;
-  expiresInMs: number;
 }
 
 /** Each attempt obtains a fresh one-time ticket; neither JWTs nor tickets enter URLs. */
@@ -91,9 +88,11 @@ export function useGatewayWs<
     wsStatus.value = 'CONNECTING';
     try {
       const endpoint = options.endpoint;
-      const ticket = await requestClient.post<Ticket>('/auth/ws-ticket', {
-        endpoint,
-      });
+      const input: AuthTicketRequest = { endpoint };
+      const ticket = await requestClient.post<AuthTicketView>(
+        '/auth/ws-ticket',
+        input,
+      );
       if (attempt !== generation || !requested || !accessStore.accessToken)
         return;
       const current = new WebSocket(buildWsUrl(options.endpoint), [

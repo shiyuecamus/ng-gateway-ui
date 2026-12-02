@@ -27,7 +27,9 @@ description: 'OPC UA Write 如何转换为网关 WritePoint，并等待 WritePoi
 - point.data_type = `Boolean` → Write 必须是 OPC UA `Boolean`
 
 ::: warning
+
 如果客户端写入类型不匹配，会返回 `BadTypeMismatch`（或 `BadInvalidArgument`）。
+
 :::
 
 ---

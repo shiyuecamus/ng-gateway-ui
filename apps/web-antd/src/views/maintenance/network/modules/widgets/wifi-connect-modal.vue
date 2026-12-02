@@ -110,8 +110,8 @@ function buildIpConfig(): IpConfig | undefined {
     .filter(Boolean);
   return {
     method: 'static' as const,
-    ipAddress: staticIp.value,
-    prefixLength: staticPrefix.value,
+    ip_address: staticIp.value,
+    prefix_length: staticPrefix.value,
     gateway: staticGateway.value || null,
     dns: dnsServers.length > 0 ? dnsServers : null,
   };
@@ -132,7 +132,7 @@ function handleOk() {
     ssid,
     password: password.value || undefined,
     hidden: isHidden.value || undefined,
-    ...(ipConfig ? { ipConfig } : {}),
+    ...(ipConfig ? { ip_config: ipConfig } : {}),
   });
 }
 </script>
@@ -165,7 +165,7 @@ function handleOk() {
           <Tag>{{ securityLabel }}</Tag>
           <Tag>{{ ap.band }}</Tag>
           <Tag>Ch {{ ap.channel }}</Tag>
-          <span class="text-xs text-gray-400">{{ ap.signalQuality }}%</span>
+          <span class="text-xs text-gray-400">{{ ap.signal_quality }}%</span>
         </div>
 
         <Form.Item
@@ -317,7 +317,7 @@ function handleOk() {
           <Tag>{{ securityLabel }}</Tag>
           <Tag>{{ ap.band }}</Tag>
           <Tag>Ch {{ ap.channel }}</Tag>
-          <span class="text-xs text-gray-400">{{ ap.signalQuality }}%</span>
+          <span class="text-xs text-gray-400">{{ ap.signal_quality }}%</span>
         </div>
 
         <Form.Item

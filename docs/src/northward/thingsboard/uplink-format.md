@@ -35,7 +35,9 @@ ThingsBoard 插件使用 TB Gateway API topic：
 ```
 
 :::: tip
+
 键名使用点位 `point_key`。建议在建模阶段保持 `point_key` 稳定且平台友好。
+
 ::::
 
 ### 2.1 字段语义
@@ -54,7 +56,9 @@ ThingsBoard 插件使用 TB Gateway API topic：
 - **结果形态**：同一批数据可能会发布多条 `v1/gateway/telemetry`
 
 :::: warning 重要澄清
+
 这里的“分片”是 **应用层分块（chunking）**：把一批点位拆成多条 **独立合法消息**。它不是 MQTT 协议层分片，也不依赖 ThingsBoard 的“重组”能力。
+
 ::::
 
 详见：[`max_payload_bytes 与分片算法`](/northward/thingsboard/max-payload-bytes-and-chunking)。
@@ -136,7 +140,9 @@ Attributes 同样受 `communication.max_payload_bytes` 控制，规则与 teleme
 ```
 
 :::: warning
+
 ThingsBoard 的 `id` 是整数。当前实现会尝试把内部 `request_id` 解析为数字；如果不是数字，该回包会被丢弃。
+
 ::::
 
 ### 5.2 Gateway-level RPC 回包
@@ -157,8 +163,9 @@ ThingsBoard 的 `id` 是整数。当前实现会尝试把内部 `request_id` 解
 - 约束 `point_key` 长度（JSON 键名会显著影响字节数）
 
 ---
-title: '上行消息格式（TB Gateway API）'
-description: 'ThingsBoard 插件上行采用 TB Gateway API 的 MQTT topic 与 JSON payload 形状（telemetry/attributes/connect/disconnect）。'
+
+title: '上行消息格式（TB Gateway API）' description: 'ThingsBoard 插件上行采用 TB Gateway API 的 MQTT topic 与 JSON payload 形状（telemetry/attributes/connect/disconnect）。'
+
 ---
 
 ## 1. 上行 topic
@@ -191,7 +198,9 @@ ThingsBoard 插件使用 TB Gateway API topic：
 ```
 
 ::: tip
+
 键名使用点位 `point_key`。建议在建模阶段保持 `point_key` 稳定且平台友好。
+
 :::
 
 ### 2.1 字段语义（实现对齐）
@@ -210,7 +219,9 @@ ThingsBoard 插件使用 TB Gateway API topic：
 - **结果形态**：同一批数据可能会发布多条 `v1/gateway/telemetry`
 
 :::: warning 重要澄清
+
 这里的“分片”是 **应用层分块（chunking）**：把一批点位拆成多条 **独立合法消息**。它不是 MQTT 协议层分片，也不依赖 ThingsBoard 的“重组”能力。
+
 ::::
 
 详见：[`max_payload_bytes 与分片算法`](/northward/thingsboard/max-payload-bytes-and-chunking)。
@@ -292,7 +303,9 @@ Attributes 同样受 `communication.max_payload_bytes` 控制，规则与 teleme
 ```
 
 :::: warning
+
 ThingsBoard 的 `id` 是整数。当前实现会尝试把内部 `request_id` 解析为数字；如果不是数字，该回包会被丢弃。
+
 ::::
 
 ### 5.2 Gateway-level RPC 回包（Device API）

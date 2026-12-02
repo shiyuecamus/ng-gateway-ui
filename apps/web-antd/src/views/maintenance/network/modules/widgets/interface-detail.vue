@@ -22,7 +22,7 @@ const emit = defineEmits<{
 
 const title = computed(
   () =>
-    `${$t('page.maintenance.network.detailTitle')} — ${props.detail?.displayName || props.detail?.name || ''}`,
+    `${$t('page.maintenance.network.detailTitle')} — ${props.detail?.display_name || props.detail?.name || ''}`,
 );
 
 const drawerWidth = computed(() => (props.isMobile ? '100%' : 520));
@@ -53,12 +53,12 @@ const labelWidth = computed(() => (props.isMobile ? '110px' : '140px'));
           {{ detail.name }}
         </Descriptions.Item>
         <Descriptions.Item :label="$t('page.maintenance.network.status')">
-          <Tag :color="detail.linkState === 'up' ? 'success' : 'default'">
-            {{ detail.linkState }}
+          <Tag :color="detail.link_state === 'up' ? 'success' : 'default'">
+            {{ detail.link_state }}
           </Tag>
         </Descriptions.Item>
         <Descriptions.Item :label="$t('page.maintenance.network.macAddress')">
-          <span class="break-all">{{ detail.macAddress || '—' }}</span>
+          <span class="break-all">{{ detail.mac_address || '—' }}</span>
         </Descriptions.Item>
 
         <Descriptions.Item
@@ -70,7 +70,7 @@ const labelWidth = computed(() => (props.isMobile ? '110px' : '140px'));
             :key="addr.address"
             class="break-all"
           >
-            {{ addr.address }}/{{ addr.prefixLength }}
+            {{ addr.address }}/{{ addr.prefix_length }}
           </div>
         </Descriptions.Item>
         <Descriptions.Item
@@ -95,7 +95,7 @@ const labelWidth = computed(() => (props.isMobile ? '110px' : '140px'));
             :key="addr.address"
             class="break-all"
           >
-            {{ addr.address }}/{{ addr.prefixLength }}
+            {{ addr.address }}/{{ addr.prefix_length }}
           </div>
         </Descriptions.Item>
 
@@ -106,10 +106,10 @@ const labelWidth = computed(() => (props.isMobile ? '110px' : '140px'));
           {{ detail.driver }}
         </Descriptions.Item>
         <Descriptions.Item
-          v-if="detail.firmwareVersion"
+          v-if="detail.firmware_version"
           :label="$t('page.maintenance.network.firmware')"
         >
-          {{ detail.firmwareVersion }}
+          {{ detail.firmware_version }}
         </Descriptions.Item>
         <Descriptions.Item
           v-if="detail.mtu"
@@ -118,47 +118,47 @@ const labelWidth = computed(() => (props.isMobile ? '110px' : '140px'));
           {{ detail.mtu }}
         </Descriptions.Item>
         <Descriptions.Item
-          v-if="detail.speedMbps"
+          v-if="detail.speed_mbps"
           :label="$t('page.maintenance.network.speed')"
         >
-          {{ detail.speedMbps }} Mbps
+          {{ detail.speed_mbps }} Mbps
         </Descriptions.Item>
 
         <Descriptions.Item
-          v-if="detail.rxBytes != null"
+          v-if="detail.rx_bytes != null"
           :label="$t('page.maintenance.network.rxBytes')"
         >
-          {{ formatBytes(detail.rxBytes) }}
+          {{ formatBytes(detail.rx_bytes) }}
         </Descriptions.Item>
         <Descriptions.Item
-          v-if="detail.txBytes != null"
+          v-if="detail.tx_bytes != null"
           :label="$t('page.maintenance.network.txBytes')"
         >
-          {{ formatBytes(detail.txBytes) }}
+          {{ formatBytes(detail.tx_bytes) }}
         </Descriptions.Item>
         <Descriptions.Item
-          v-if="detail.rxPackets != null"
+          v-if="detail.rx_packets != null"
           :label="$t('page.maintenance.network.rxPackets')"
         >
-          {{ detail.rxPackets?.toLocaleString() }}
+          {{ detail.rx_packets?.toLocaleString() }}
         </Descriptions.Item>
         <Descriptions.Item
-          v-if="detail.txPackets != null"
+          v-if="detail.tx_packets != null"
           :label="$t('page.maintenance.network.txPackets')"
         >
-          {{ detail.txPackets?.toLocaleString() }}
+          {{ detail.tx_packets?.toLocaleString() }}
         </Descriptions.Item>
         <Descriptions.Item
-          v-if="detail.rxErrors != null"
+          v-if="detail.rx_errors != null"
           :label="$t('page.maintenance.network.rxErrors')"
         >
-          {{ detail.rxErrors?.toLocaleString() }}
+          {{ detail.rx_errors?.toLocaleString() }}
         </Descriptions.Item>
         <Descriptions.Item
-          v-if="detail.txErrors != null"
+          v-if="detail.tx_errors != null"
           :label="$t('page.maintenance.network.txErrors')"
         >
-          {{ detail.txErrors?.toLocaleString() }}
+          {{ detail.tx_errors?.toLocaleString() }}
         </Descriptions.Item>
       </Descriptions>
     </Spin>

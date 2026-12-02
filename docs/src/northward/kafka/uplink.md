@@ -41,28 +41,32 @@ Kafka uplink 位于：
 - `key` 默认：<code v-pre>{{device_id}}</code>
 
 ::: tip
+
 如果你希望按时间分区写入数据湖，建议把时间维度放到 topic 里（`yyyy/MM/dd/HH`），并保持 key 按设备分区。
+
 :::
 
 ---
 
 ## 3. Producer 参数
 
-| 字段 | 默认 | 说明 |
-| --- | --- | --- |
-| `enableIdempotence` | true | 是否启用幂等 producer（更强交付语义） |
-| `acks` | `all` | `none/one/all` |
-| `compression` | `lz4` | `none/gzip/snappy/lz4/zstd` |
-| `lingerMs` | 5 | 批处理延迟（ms） |
-| `batchNumMessages` | 1000 | 每批最大消息数 |
-| `batchSizeBytes` | 131072 | batch.size（128KiB） |
-| `messageTimeoutMs` | 30000 | message.timeout.ms |
-| `requestTimeoutMs` | 10000 | request.timeout.ms |
-| `maxInflight` | 5 | max.in.flight.requests.per.connection |
+| 字段                | 默认   | 说明                                  |
+| ------------------- | ------ | ------------------------------------- |
+| `enableIdempotence` | true   | 是否启用幂等 producer（更强交付语义） |
+| `acks`              | `all`  | `none/one/all`                        |
+| `compression`       | `lz4`  | `none/gzip/snappy/lz4/zstd`           |
+| `lingerMs`          | 5      | 批处理延迟（ms）                      |
+| `batchNumMessages`  | 1000   | 每批最大消息数                        |
+| `batchSizeBytes`    | 131072 | batch.size（128KiB）                  |
+| `messageTimeoutMs`  | 30000  | message.timeout.ms                    |
+| `requestTimeoutMs`  | 10000  | request.timeout.ms                    |
+| `maxInflight`       | 5      | max.in.flight.requests.per.connection |
 
 ::: warning 顺序性提示
-即使启用幂等，重试发生时仍可能受 `maxInflight` 影响有序性语义。  
+
+即使启用幂等，重试发生时仍可能受 `maxInflight` 影响有序性语义。\
 如果你对严格顺序非常敏感，请先理解 Kafka 的幂等与 in-flight 语义，再调整这些参数。
+
 :::
 
 ---
@@ -81,4 +85,3 @@ Kafka uplink 会把 RenderContext 的键值对作为 headers 写入（例如 `ap
 ## 5. payload 选型
 
 见：[`上行 Payload 总览`](/northward/payload/overview)
-

@@ -92,7 +92,10 @@ function sidebar(): DefaultTheme.SidebarItem[] {
               collapsed: true,
               items: [
                 { link: '/southward/modbus/', text: '驱动概览与配置' },
-                { link: '/southward/modbus/addressing', text: '地址与 quantity' },
+                {
+                  link: '/southward/modbus/addressing',
+                  text: '地址与 quantity',
+                },
                 { link: '/southward/modbus/batching', text: '批量读写与调优' },
               ],
             },
@@ -110,7 +113,10 @@ function sidebar(): DefaultTheme.SidebarItem[] {
               items: [
                 { link: '/southward/iec104/', text: '驱动概览与配置' },
                 { link: '/southward/iec104/typeid', text: 'TypeID 与建模' },
-                { link: '/southward/iec104/link-timers', text: '链路定时器与背压' },
+                {
+                  link: '/southward/iec104/link-timers',
+                  text: '链路定时器与背压',
+                },
               ],
             },
             {
@@ -129,7 +135,10 @@ function sidebar(): DefaultTheme.SidebarItem[] {
               collapsed: true,
               items: [
                 { link: '/southward/cjt188/', text: '驱动概览与配置' },
-                { link: '/southward/cjt188/address-di', text: '地址 / 类型 / DI' },
+                {
+                  link: '/southward/cjt188/address-di',
+                  text: '地址 / 类型 / DI',
+                },
               ],
             },
             {
@@ -154,7 +163,10 @@ function sidebar(): DefaultTheme.SidebarItem[] {
               collapsed: true,
               items: [
                 { link: '/southward/dnp3/', text: '驱动概览与配置' },
-                { link: '/southward/dnp3/groups', text: '对象组/索引/命令类型' },
+                {
+                  link: '/southward/dnp3/groups',
+                  text: '对象组/索引/命令类型',
+                },
                 { link: '/southward/dnp3/crob', text: 'CROB ControlCode' },
               ],
             },
@@ -191,9 +203,15 @@ function sidebar(): DefaultTheme.SidebarItem[] {
             { link: '/northward/payload/overview', text: '总览' },
             { link: '/northward/payload/envelope-json', text: 'EnvelopeJson' },
             { link: '/northward/payload/kv', text: 'Kv' },
-            { link: '/northward/payload/timeseries-rows', text: 'TimeseriesRows' },
+            {
+              link: '/northward/payload/timeseries-rows',
+              text: 'TimeseriesRows',
+            },
             { link: '/northward/payload/mapped-json', text: 'MappedJson' },
-            { link: '/northward/payload/mapped-json-jmespath', text: 'JMESPath 速查' },
+            {
+              link: '/northward/payload/mapped-json-jmespath',
+              text: 'JMESPath 速查',
+            },
           ],
         },
         {
@@ -202,7 +220,10 @@ function sidebar(): DefaultTheme.SidebarItem[] {
           items: [
             { link: '/northward/downlink/overview', text: '总览' },
             { link: '/northward/downlink/envelope-json', text: 'EnvelopeJson' },
-            { link: '/northward/downlink/mapped-json', text: 'MappedJson + Filter' },
+            {
+              link: '/northward/downlink/mapped-json',
+              text: 'MappedJson + Filter',
+            },
           ],
         },
         { link: '/northward/troubleshooting', text: '排障索引' },
@@ -215,7 +236,10 @@ function sidebar(): DefaultTheme.SidebarItem[] {
               link: '/northward/kafka/',
               collapsed: true,
               items: [
-                { link: '/northward/kafka/connection-security', text: '连接与安全' },
+                {
+                  link: '/northward/kafka/connection-security',
+                  text: '连接与安全',
+                },
                 { link: '/northward/kafka/uplink', text: '上行' },
                 { link: '/northward/kafka/partitions', text: '分区与调优' },
                 { link: '/northward/kafka/downlink', text: '下行' },
@@ -228,7 +252,10 @@ function sidebar(): DefaultTheme.SidebarItem[] {
               link: '/northward/pulsar/',
               collapsed: true,
               items: [
-                { link: '/northward/pulsar/connection-auth', text: '连接与鉴权' },
+                {
+                  link: '/northward/pulsar/connection-auth',
+                  text: '连接与鉴权',
+                },
                 { link: '/northward/pulsar/uplink', text: '上行' },
                 { link: '/northward/pulsar/partitions', text: '分区与调优' },
                 { link: '/northward/pulsar/downlink', text: '下行' },
@@ -241,11 +268,23 @@ function sidebar(): DefaultTheme.SidebarItem[] {
               link: '/northward/thingsboard/',
               collapsed: true,
               items: [
-                { link: '/northward/thingsboard/connection-modes', text: '连接模式' },
+                {
+                  link: '/northward/thingsboard/connection-modes',
+                  text: '连接模式',
+                },
                 { link: '/northward/thingsboard/provision', text: 'Provision' },
-                { link: '/northward/thingsboard/uplink-format', text: '上行格式' },
-                { link: '/northward/thingsboard/max-payload-bytes-and-chunking', text: 'Payload 上限与分片' },
-                { link: '/northward/thingsboard/rpc-and-attributes', text: 'RPC/Attributes 下行' },
+                {
+                  link: '/northward/thingsboard/uplink-format',
+                  text: '上行格式',
+                },
+                {
+                  link: '/northward/thingsboard/max-payload-bytes-and-chunking',
+                  text: 'Payload 上限与分片',
+                },
+                {
+                  link: '/northward/thingsboard/rpc-and-attributes',
+                  text: 'RPC/Attributes 下行',
+                },
                 { link: '/northward/thingsboard/examples', text: '配置示例' },
               ],
             },
@@ -254,10 +293,19 @@ function sidebar(): DefaultTheme.SidebarItem[] {
               link: '/northward/opcua-server/',
               collapsed: true,
               items: [
-                { link: '/northward/opcua-server/node-mapping', text: 'Node 映射' },
-                { link: '/northward/opcua-server/security', text: '安全与证书' },
+                {
+                  link: '/northward/opcua-server/node-mapping',
+                  text: 'Node 映射',
+                },
+                {
+                  link: '/northward/opcua-server/security',
+                  text: '安全与证书',
+                },
                 { link: '/northward/opcua-server/writeback', text: '写回' },
-                { link: '/northward/opcua-server/troubleshooting', text: '排障' },
+                {
+                  link: '/northward/opcua-server/troubleshooting',
+                  text: '排障',
+                },
               ],
             },
             // { link: '/northward/mqtt', text: 'MQTT（占位）' },
@@ -303,7 +351,7 @@ function sidebar(): DefaultTheme.SidebarItem[] {
         { link: '/guide/introduction/roadmap', text: '路线图' },
         { link: '/guide/tools', text: '模拟器及工具' },
       ],
-    }
+    },
   ];
 }
 

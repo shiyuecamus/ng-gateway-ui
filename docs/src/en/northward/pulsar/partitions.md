@@ -7,8 +7,8 @@ description: 'How partition_key affects partition and ordering; trade-offs betwe
 
 Pulsar's `partition_key` is similar to Kafka's record key:
 
--   Messages with same key will be routed to same partition (Depends on topic type and routing strategy)
--   Affects "Ordering within Device" and "Parallel Throughput"
+- Messages with same key will be routed to same partition (Depends on topic type and routing strategy)
+- Affects "Ordering within Device" and "Parallel Throughput"
 
 Recommend default partitioning by device:
 
@@ -20,10 +20,10 @@ Recommend default partitioning by device:
 
 ## 2. Throughput Tuning Suggestions
 
--   Confirm platform side backlog first (Can consumer keep up)
--   Enable batching for high throughput scenarios (See uplink producer parameters)
--   Protect gateway stability with `QueuePolicy.dropPolicy=Discard` (Telemetry link)
+- Confirm platform side backlog first (Can consumer keep up)
+- Enable batching for high throughput scenarios (See uplink producer parameters)
+- Protect gateway stability with `QueuePolicy.dropPolicy=Discard` (Telemetry link)
 
 See:
 
--   [`Pulsar Uplink`](/northward/pulsar/uplink)
+- [`Pulsar Uplink`](/northward/pulsar/uplink)

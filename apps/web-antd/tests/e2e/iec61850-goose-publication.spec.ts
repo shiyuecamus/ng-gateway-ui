@@ -140,23 +140,23 @@ for (const scenario of scenarios) {
         target: { kind: 'create' },
         channel: {
           name: 'source-mms-capture',
-          driverId: drivers[0].id,
+          driver_id: drivers[0].id,
           status: 0,
           period: 1000,
-          reportType: 0,
-          connectionPolicy: {
-            connectTimeoutMs: 2000,
-            readTimeoutMs: 2000,
-            writeTimeoutMs: 2000,
+          report_type: 0,
+          connection_policy: {
+            connect_timeout_ms: '2000',
+            read_timeout_ms: '2000',
+            write_timeout_ms: '2000',
             backoff: {
-              initialIntervalMs: 100,
-              maxIntervalMs: 1000,
-              randomizationFactor: 0,
+              initial_interval_ms: '100',
+              max_interval_ms: '1000',
+              randomization_factor: 0,
               multiplier: 2,
-              maxAttempts: 1,
+              max_attempts: 1,
             },
           },
-          connectionConfig: {
+          connection_config: {
             protocol: 'mms',
             transport: { kind: 'tcp', host: '127.0.0.1', port },
             association: {
@@ -220,7 +220,7 @@ for (const scenario of scenarios) {
           },
           mapping: {
             server: 0,
-            accessPoint: 'AP',
+            access_point: 'AP',
             reports: [],
             points: [
               {
@@ -232,15 +232,15 @@ for (const scenario of scenarios) {
                   kind: 'read',
                   value: {
                     domain: 'PlantDomain',
-                    logicalNode: 'GGIO1',
-                    functionalConstraint: 'ST',
+                    logical_node: 'GGIO1',
+                    functional_constraint: 'ST',
                     path: [
                       { name: 'Ind', indices: [] },
                       { name: 'stVal', indices: [] },
                     ],
                   },
                   quality: null,
-                  sourceTime: null,
+                  source_time: null,
                 },
               },
             ],
@@ -259,7 +259,7 @@ for (const scenario of scenarios) {
         `${gateway.origin}/api${root}/assets/${source.digest}/publish`,
         {
           headers,
-          data: { proposal: initial, previewDigest: preview.previewDigest },
+          data: { proposal: initial, preview_digest: preview.preview_digest },
         },
       );
       expect(publishedMms.status(), await publishedMms.text()).toBe(202);
@@ -271,8 +271,8 @@ for (const scenario of scenarios) {
         {
           headers,
           data: {
-            channelId: receipt.publication.channelId,
-            configurationRevision: receipt.publication.desiredRevision,
+            channel_id: receipt.publication.channel_id,
+            configuration_revision: receipt.publication.desired_revision,
             domains: ['PlantDomain'],
           },
         },
@@ -283,7 +283,10 @@ for (const scenario of scenarios) {
       expect(capture.source.declarations.kind).toBe('published');
       const locales = JSON.parse(
         await readFile(
-          resolve(import.meta.dirname, '../../src/locales/langs/zh-CN/page.json'),
+          resolve(
+            import.meta.dirname,
+            '../../src/locales/langs/zh-CN/page.json',
+          ),
           'utf8',
         ),
       ) as typeof import('../../src/locales/langs/zh-CN/page.json');
@@ -366,6 +369,20 @@ for (const scenario of scenarios) {
       const planResponse = await planReply;
       expect(planResponse.status(), await planResponse.text()).toBe(200);
       const planBody = await planResponse.json();
+      if (narrowNamespace) {
+        const node = planBody.data.namespaces.logicalNodes.find(
+          (node: { logicalNode: string }) => node.logicalNode === 'GGIO1',
+        );
+        const pointOwner = node.objects.find(
+          (object: { name: string }) => object.name === 'Ind',
+        );
+        const nativeType = pointOwner.observations.data.typeEvidence;
+        expect(nativeType).toMatchObject({
+          status: 'present',
+          definition: { kind: 'value', dataType: { name: 'visibleString' } },
+        });
+        expect(Math.abs(nativeType.definition.dataType.wireLength)).toBe(32);
+      }
       if (absentEx) {
         const node = planBody.data.namespaces.logicalNodes.find(
           (node: { logicalNode: string }) => node.logicalNode === 'GGIO1',
@@ -503,9 +520,11 @@ for (const scenario of scenarios) {
       if (narrowNamespace) {
         expect(reviewed.status(), await reviewed.text()).toBe(422);
         const rejection = await reviewed.json();
-        expect(JSON.stringify(rejection)).toContain(
-          'complete source type/namespace/original qualification conflicts',
-        );
+        const detail = 'original engineering compile scope refused';
+        expect(rejection).toMatchObject({
+          error: 'Unprocessable Entity',
+          message: expect.stringContaining(detail),
+        });
         const channels = await api(
           request,
           gateway,
@@ -514,7 +533,7 @@ for (const scenario of scenarios) {
           '/channel/list',
         );
         expect(channels).toHaveLength(1);
-        expect(channels[0].id).toBe(receipt.publication.channelId);
+        expect(channels[0].id).toBe(receipt.publication.channel_id);
         await expect(
           editor.getByRole('button', { name: ui.publish, exact: true }),
         ).toBeDisabled();
@@ -536,8 +555,7 @@ for (const scenario of scenarios) {
           ),
         );
         const errorAlert = editor.locator('.ant-alert').filter({
-          hasText:
-            'complete source type/namespace/original qualification conflicts',
+          hasText: detail,
         });
         await errorAlert.scrollIntoViewIfNeeded();
         await expect(errorAlert).toBeInViewport({ ratio: 0.9 });
@@ -582,11 +600,11 @@ for (const scenario of scenarios) {
         .click();
       await expect(
         editor.locator(
-          `[title="${capture.source.declarations.snapshotDigest}"]`,
+          `[title="${capture.source.declarations.snapshot_digest}"]`,
         ),
       ).toBeVisible();
       await editor
-        .locator(`[title="${capture.source.declarations.snapshotDigest}"]`)
+        .locator(`[title="${capture.source.declarations.snapshot_digest}"]`)
         .scrollIntoViewIfNeeded();
       await page.screenshot({
         path: test.info().outputPath('goose-complete-publication-preview.png'),
@@ -611,7 +629,7 @@ for (const scenario of scenarios) {
         gateway,
         token,
         'GET',
-        `/channel/detail/${published.publication.channelId}`,
+        `/channel/detail/${published.publication.channel_id}`,
       );
       expect(topology.driverConfig.protocol).toBe('goose');
       expect(topology.period).toBeNull();

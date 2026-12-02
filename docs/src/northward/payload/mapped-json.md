@@ -42,7 +42,7 @@ MappedJson 的输入视图是稳定的，形状如下：
   "ts_ms": 1734870900000,
   "app": { "id": 1, "name": "my-app", "plugin_type": "kafka" },
   "device": { "id": 1001, "name": "dev-1", "type": null },
-  "data": { }
+  "data": {}
 }
 ```
 
@@ -78,8 +78,10 @@ MappedJson 的输入视图是稳定的，形状如下：
 ```
 
 ::: warning
-`data` 的内部结构取决于 `NorthwardData` 的 serde JSON 形状。  
+
+`data` 的内部结构取决于 `NorthwardData` 的 serde JSON 形状。\
 落地插件文档时，我会为 Telemetry/Attributes 给出“真实示例输入”，让用户可以直接写映射规则。
+
 :::
 
 ---

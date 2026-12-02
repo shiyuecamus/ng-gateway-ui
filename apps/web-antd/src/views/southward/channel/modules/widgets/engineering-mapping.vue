@@ -14,6 +14,7 @@ import type {
   PublicationRequest,
   ReportMapping,
 } from '#/api/core/engineering';
+import type { JsonValue } from '#/api/generated/engineering-publication-request';
 
 import {
   computed,
@@ -21,6 +22,7 @@ import {
   onMounted,
   reactive,
   ref,
+  shallowRef,
   toRaw,
   watch,
 } from 'vue';
@@ -54,6 +56,7 @@ import {
   fetchChannelList,
   getChannelById,
 } from '#/api/core/channel';
+import { channelConnectionRequest } from '#/api/core/channel-update';
 import { fetchAllDrivers } from '#/api/core/driver';
 import {
   getIedContract,
@@ -64,6 +67,7 @@ import {
 import { resolveDataTypeLabel } from '../schemas/options';
 import {
   engineeringFailure,
+  engineeringLabelKey,
   EngineeringValidationError,
   renderEngineeringDiagnostic,
 } from './engineering-evidence';
@@ -96,7 +100,7 @@ type DraftReport = {
   seconds: number;
   sourceEvidence: Extract<
     BrowseDeclaration,
-    { kind: 'reportControl' }
+    { kind: 'report_control' }
   >['evidence'];
   sourceId: null | string;
 };
@@ -144,25 +148,27 @@ const channel = reactive({
   reportType: 0 as 0 | 1,
   association: '{}',
   limits: '',
-  connectionPolicy: JSON.stringify({
-    connectTimeoutMs: 10_000,
-    readTimeoutMs: 10_000,
-    writeTimeoutMs: 10_000,
-    backoff: {
-      initialIntervalMs: 250,
-      maxIntervalMs: 10_000,
-      randomizationFactor: 0.2,
-      multiplier: 2,
-    },
-  }),
+  connectionPolicy: JSON.stringify(
+    channelConnectionRequest({
+      connectTimeoutMs: 10_000,
+      readTimeoutMs: 10_000,
+      writeTimeoutMs: 10_000,
+      backoff: {
+        initialIntervalMs: 250,
+        maxIntervalMs: 10_000,
+        randomizationFactor: 0.2,
+        multiplier: 2,
+      },
+    }),
+  ),
 });
-const compiled = ref<null | PublicationPreview>(null);
+const compiled = shallowRef<null | PublicationPreview>(null);
 const receipt = ref<null | PublicationReceipt>(null);
 const error = ref<EngineeringDiagnostic>('');
 const previewing = ref(false);
 const publishing = ref(false);
 const refreshing = ref(false);
-const snapshot = ref<null | PublicationRequest>(null);
+const snapshot = shallowRef<null | PublicationRequest>(null);
 let alive = true;
 let version = 0;
 let nextPoint = 0;
@@ -246,7 +252,7 @@ async function refreshTarget() {
     if (!alive || controller.signal.aborted || currentController !== controller)
       return;
     if (
-      (record?.publication.desiredRevision ?? null) !==
+      (record?.publication.desired_revision ?? null) !==
       (selected.engineeringPublication?.desiredRevision ?? null)
     )
       throw new EngineeringValidationError(`${key}.refreshRequired`);
@@ -258,7 +264,7 @@ async function refreshTarget() {
     channel.period = selected.period ?? 1000;
     channel.reportType = selected.reportType;
     channel.connectionPolicy = JSON.stringify(
-      selected.connectionPolicy,
+      channelConnectionRequest(selected.connectionPolicy),
       null,
       2,
     );
@@ -289,7 +295,7 @@ async function refreshTarget() {
 
 function addField(
   field: FieldTarget,
-  purpose: 'control' | 'parameterWrite' | 'read',
+  purpose: 'control' | 'parameter_write' | 'read',
 ) {
   if (publishing.value || points.value.length >= props.maximumPoints) return;
   const target = cloneField(field);
@@ -301,25 +307,30 @@ function addField(
         kind: 'control',
         target,
         policy: {
-          expectedControlModel: 0,
-          originCategory: 0,
-          originIdentifierHex: '',
-          synchronismCheck: false,
-          interlockingCheck: false,
+          expected_control_model: 0,
+          origin_category: 0,
+          origin_identifier_hex: '',
+          synchronism_check: false,
+          interlocking_check: false,
           test: false,
-          sboClass: null,
-          selectionTimeoutMs: null,
-          terminationTimeoutMs: null,
+          sbo_class: null,
+          selection_timeout_ms: null,
+          termination_timeout_ms: null,
         },
       };
       break;
     }
-    case 'parameterWrite': {
-      intent = { kind: 'parameterWrite', target };
+    case 'parameter_write': {
+      intent = { kind: 'parameter_write', target };
       break;
     }
     case 'read': {
-      intent = { kind: 'read', value: target, quality: null, sourceTime: null };
+      intent = {
+        kind: 'read',
+        value: target,
+        quality: null,
+        source_time: null,
+      };
       break;
     }
   }
@@ -333,7 +344,7 @@ function addField(
   activePoint.value = points.value.length - 1;
   stage.value = 'points';
 }
-function companion(field: FieldTarget, role: 'quality' | 'sourceTime') {
+function companion(field: FieldTarget, role: 'quality' | 'source_time') {
   if (publishing.value) return;
   const point = points.value[activePoint.value];
   if (point?.purpose.kind === 'read') point.purpose[role] = cloneField(field);
@@ -360,15 +371,20 @@ function removePoint(index: number) {
 function addReport(
   owner: { domain: string; logicalNode: string },
   name: string,
-  declaration: Extract<BrowseDeclaration, { kind: 'reportControl' }>,
+  declaration: Extract<BrowseDeclaration, { kind: 'report_control' }>,
 ) {
-  if (publishing.value || !declaration.dataSet) return;
+  const dataSet = declaration.data_set;
+  if (publishing.value || !dataSet) return;
   reports.value.push({
     owner: { ...owner },
-    dataSet: declaration.dataSet,
+    dataSet: {
+      domain: dataSet.domain,
+      logicalNode: dataSet.logical_node,
+      name: dataSet.name,
+    },
     name,
-    kind: declaration.reportKind,
-    sourceId: declaration.reportId,
+    kind: declaration.report_kind,
+    sourceId: declaration.report_id,
     sourceEvidence: declaration.evidence,
     reportId: '',
     reservation: '',
@@ -413,14 +429,14 @@ defineExpose({ addField, companion, addReport, bindMember });
 
 function native(field: FieldTarget | null): string {
   return field
-    ? `${field.domain}/${field.logicalNode}.${field.path.map((part) => `${part.name}${part.indices.map((index) => `[${index}]`).join('')}`).join('.')}`
+    ? `${field.domain}/${field.logical_node}.${field.path.map((part) => `${part.name}${part.indices.map((index) => `[${index}]`).join('')}`).join('.')}`
     : '—';
 }
 function cloneField(field: FieldTarget): FieldTarget {
   return {
-    functionalConstraint: field.functionalConstraint,
+    functional_constraint: field.functional_constraint,
     domain: field.domain,
-    logicalNode: field.logicalNode,
+    logical_node: field.logical_node,
     path: field.path.map((part) => ({
       name: part.name,
       indices: [...part.indices],
@@ -429,11 +445,16 @@ function cloneField(field: FieldTarget): FieldTarget {
 }
 function setDeadline(
   point: PointMapping,
-  field: 'selectionTimeoutMs' | 'terminationTimeoutMs',
+  field: 'selection_timeout_ms' | 'termination_timeout_ms',
   value: unknown,
 ) {
-  if (point.purpose.kind === 'control')
-    point.purpose.policy[field] = typeof value === 'number' ? value : null;
+  if (point.purpose.kind !== 'control') return;
+  const text =
+    typeof value === 'number' && Number.isSafeInteger(value)
+      ? String(value)
+      : value;
+  point.purpose.policy[field] =
+    typeof text === 'string' && text.length > 0 ? text : null;
 }
 function proposal(): PublicationRequest {
   if (target.value !== 'create' && !current.value?.configuration)
@@ -443,30 +464,40 @@ function proposal(): PublicationRequest {
       throw new EngineeringValidationError(`${key}.reservationRequired`);
     return {
       domain: report.owner.domain,
-      logicalNode: report.owner.logicalNode,
-      reportName: report.name,
-      reportId: report.reportId,
+      logical_node: report.owner.logicalNode,
+      report_name: report.name,
+      report_id: report.reportId,
       reservation:
         report.reservation === 'brTimed'
-          ? { kind: 'brTimed', seconds: report.seconds }
-          : { kind: report.reservation },
+          ? { kind: 'br_timed', seconds: report.seconds }
+          : {
+              kind:
+                report.reservation === 'urUnreserved'
+                  ? 'ur_unreserved'
+                  : 'br_implicit_no_reservation_field',
+            },
       points: report.bindings.map((binding) => {
         if (binding.valueMember === null)
           throw new EngineeringValidationError(`${key}.memberRequired`);
-        return { ...binding, valueMember: binding.valueMember };
+        return {
+          point_index: binding.pointIndex,
+          value_member: binding.valueMember,
+          quality_member: binding.qualityMember,
+          time_member: binding.timeMember,
+        };
       }),
     };
   });
   if (!channel.transport)
     throw new EngineeringValidationError(`${key}.transportRequired`);
-  const transport: Record<string, unknown> = {
+  const transport: Record<string, JsonValue> = {
     kind: channel.transport,
     host: channel.host,
     port: channel.port,
   };
   if (channel.transport === 'tls')
     transport.security = JSON.parse(channel.tlsSecurity);
-  const connectionConfig: Record<string, unknown> = {
+  const connectionConfig: Record<string, JsonValue> = {
     protocol: 'mms',
     transport,
     association: JSON.parse(channel.association),
@@ -478,8 +509,8 @@ function proposal(): PublicationRequest {
       ? { kind: 'create' }
       : {
           kind: 'replace',
-          channelId: Number(target.value),
-          baseRevision: current.value?.configuration?.desiredRevision ?? '',
+          channel_id: Number(target.value),
+          base_revision: current.value?.configuration?.desiredRevision ?? '',
         };
   if (!contractEditor.value)
     throw new EngineeringValidationError(`${key}.refreshRequired`);
@@ -487,19 +518,19 @@ function proposal(): PublicationRequest {
     target: publicationTarget,
     channel: {
       name: channel.name,
-      driverId: channel.driverId,
+      driver_id: channel.driverId,
       status: channel.enabled ? 0 : 1,
       period: reports.value.length > 0 ? null : channel.period,
-      reportType: channel.reportType,
-      connectionPolicy: JSON.parse(channel.connectionPolicy),
-      connectionConfig,
+      report_type: channel.reportType,
+      connection_policy: JSON.parse(channel.connectionPolicy),
+      connection_config: connectionConfig,
     },
     acquisition: {
       protocol: 'mms',
       contract: contractEditor.value.proposal(contractDomains.value),
       mapping: {
         server: props.server,
-        accessPoint: props.accessPoint,
+        access_point: props.accessPoint,
         points: structuredClone(toRaw(points.value)),
         reports: mappedReports,
       },
@@ -546,13 +577,13 @@ async function publish() {
     const result = await publishEngineering(
       props.digest,
       snapshot.value,
-      compiled.value.previewDigest,
+      compiled.value.preview_digest,
       controller.signal,
     );
     if (!alive || controller.signal.aborted || publishController !== controller)
       return;
     receipt.value = result;
-    target.value = String(result.publication.channelId);
+    target.value = String(result.publication.channel_id);
     emit('published');
     await loadTargets();
     await refreshTarget();
@@ -576,13 +607,23 @@ async function retry() {
   publishController = controller;
   try {
     const configuration = await activateChannel(
-      receipt.value.publication.channelId,
-      receipt.value.configuration.desiredRevision,
+      receipt.value.publication.channel_id,
+      receipt.value.configuration.desired_revision,
       controller.signal,
     );
     if (!alive || controller.signal.aborted || publishController !== controller)
       return;
-    receipt.value = { ...receipt.value, configuration };
+    receipt.value = {
+      ...receipt.value,
+      configuration: {
+        channel_id: configuration.channelId,
+        desired_revision: configuration.desiredRevision,
+        applied_revision: configuration.appliedRevision,
+        state: configuration.state,
+        last_error: configuration.lastError,
+        updated_at: configuration.updatedAt,
+      },
+    };
     emit('published');
     await refreshTarget();
   } catch (error_) {
@@ -873,14 +914,18 @@ async function retry() {
                           : 'purple'
                     "
                   >
-                    {{ $t(`${key}.purposes.${selectedPoint.purpose.kind}`) }}
+                    {{
+                      $t(
+                        `${key}.purposes.${engineeringLabelKey(selectedPoint.purpose.kind)}`,
+                      )
+                    }}
                   </Tag>
                   <Tag
                     v-if="
                       (selectedPoint.purpose.kind === 'read'
                         ? selectedPoint.purpose.value
                         : selectedPoint.purpose.target
-                      ).functionalConstraint
+                      ).functional_constraint
                     "
                     color="cyan"
                   >
@@ -888,7 +933,7 @@ async function retry() {
                       (selectedPoint.purpose.kind === 'read'
                         ? selectedPoint.purpose.value
                         : selectedPoint.purpose.target
-                      ).functionalConstraint
+                      ).functional_constraint
                     }}
                   </Tag>
                 </div>
@@ -988,29 +1033,29 @@ async function retry() {
                   <DescriptionsItem :label="$t(`${key}.sourceTime`)">
                     <Tag
                       :color="
-                        selectedPoint.purpose.sourceTime ? 'green' : 'default'
+                        selectedPoint.purpose.source_time ? 'green' : 'default'
                       "
                     >
                       {{
                         $t(
-                          `${key}.${selectedPoint.purpose.sourceTime ? 'bound' : 'unbound'}`,
+                          `${key}.${selectedPoint.purpose.source_time ? 'bound' : 'unbound'}`,
                         )
                       }}
                     </Tag>
                     <code
-                      v-if="selectedPoint.purpose.sourceTime"
+                      v-if="selectedPoint.purpose.source_time"
                       class="break-all text-xs"
                     >
                       <span>{{
-                        native(selectedPoint.purpose.sourceTime)
+                        native(selectedPoint.purpose.source_time)
                       }}</span>
                     </code>
                     <Button
-                      v-if="selectedPoint.purpose.sourceTime"
+                      v-if="selectedPoint.purpose.source_time"
                       type="link"
                       size="small"
                       :disabled="publishing"
-                      @click="selectedPoint.purpose.sourceTime = null"
+                      @click="selectedPoint.purpose.source_time = null"
                     >
                       {{ $t(`${key}.clear`) }}
                     </Button>
@@ -1024,7 +1069,7 @@ async function retry() {
                 <FormItem label="ctlModel" html-for="iec-mapping-control-model">
                   <Select
                     v-model:value="
-                      selectedPoint.purpose.policy.expectedControlModel
+                      selectedPoint.purpose.policy.expected_control_model
                     "
                     id="iec-mapping-control-model"
                     aria-label="ctlModel"
@@ -1040,7 +1085,7 @@ async function retry() {
                 </FormItem>
                 <FormItem :label="$t(`${key}.originCategory`)">
                   <InputNumber
-                    v-model:value="selectedPoint.purpose.policy.originCategory"
+                    v-model:value="selectedPoint.purpose.policy.origin_category"
                     :aria-label="$t(`${key}.originCategory`)"
                     :min="0"
                     :max="8"
@@ -1050,28 +1095,28 @@ async function retry() {
                 <FormItem :label="$t(`${key}.originId`)">
                   <Input
                     v-model:value="
-                      selectedPoint.purpose.policy.originIdentifierHex
+                      selectedPoint.purpose.policy.origin_identifier_hex
                     "
                     :aria-label="$t(`${key}.originId`)"
                   />
                 </FormItem>
                 <FormItem label="sboClass" html-for="iec-mapping-sbo-class">
                   <Select
-                    :value="selectedPoint.purpose.policy.sboClass ?? undefined"
+                    :value="selectedPoint.purpose.policy.sbo_class ?? undefined"
                     id="iec-mapping-sbo-class"
                     aria-label="sboClass"
                     html-for="iec-mapping-sbo-class"
                     allow-clear
                     :placeholder="$t(`${key}.choose`)"
                     :options="[
-                      { value: 'operateOnce', label: 'operateOnce' },
-                      { value: 'operateMany', label: 'operateMany' },
+                      { value: 'operate_once', label: 'operateOnce' },
+                      { value: 'operate_many', label: 'operateMany' },
                     ]"
                     @change="
                       (value) =>
                         selectedPoint?.purpose.kind === 'control' &&
-                        (selectedPoint.purpose.policy.sboClass =
-                          value === 'operateOnce' || value === 'operateMany'
+                        (selectedPoint.purpose.policy.sbo_class =
+                          value === 'operate_once' || value === 'operate_many'
                             ? value
                             : null)
                     "
@@ -1080,27 +1125,11 @@ async function retry() {
                 <FormItem :label="$t(`${key}.selectionTimeout`)">
                   <InputNumber
                     :value="
-                      selectedPoint.purpose.policy.selectionTimeoutMs ??
+                      selectedPoint.purpose.policy.selection_timeout_ms ??
                       undefined
                     "
                     :aria-label="$t(`${key}.selectionTimeout`)"
-                    :min="1"
-                    :max="300000"
-                    class="w-full"
-                    @update:value="
-                      (value) =>
-                        selectedPoint &&
-                        setDeadline(selectedPoint, 'selectionTimeoutMs', value)
-                    "
-                  />
-                </FormItem>
-                <FormItem :label="$t(`${key}.terminationTimeout`)">
-                  <InputNumber
-                    :value="
-                      selectedPoint.purpose.policy.terminationTimeoutMs ??
-                      undefined
-                    "
-                    :aria-label="$t(`${key}.terminationTimeout`)"
+                    string-mode
                     :min="1"
                     :max="300000"
                     class="w-full"
@@ -1109,7 +1138,29 @@ async function retry() {
                         selectedPoint &&
                         setDeadline(
                           selectedPoint,
-                          'terminationTimeoutMs',
+                          'selection_timeout_ms',
+                          value,
+                        )
+                    "
+                  />
+                </FormItem>
+                <FormItem :label="$t(`${key}.terminationTimeout`)">
+                  <InputNumber
+                    :value="
+                      selectedPoint.purpose.policy.termination_timeout_ms ??
+                      undefined
+                    "
+                    :aria-label="$t(`${key}.terminationTimeout`)"
+                    string-mode
+                    :min="1"
+                    :max="300000"
+                    class="w-full"
+                    @update:value="
+                      (value) =>
+                        selectedPoint &&
+                        setDeadline(
+                          selectedPoint,
+                          'termination_timeout_ms',
                           value,
                         )
                     "
@@ -1117,14 +1168,14 @@ async function retry() {
                 </FormItem>
                 <Checkbox
                   v-model:checked="
-                    selectedPoint.purpose.policy.synchronismCheck
+                    selectedPoint.purpose.policy.synchronism_check
                   "
                 >
                   {{ $t(`${key}.synchrocheck`) }}
                 </Checkbox>
                 <Checkbox
                   v-model:checked="
-                    selectedPoint.purpose.policy.interlockingCheck
+                    selectedPoint.purpose.policy.interlocking_check
                   "
                 >
                   {{ $t(`${key}.interlock`) }}
@@ -1232,7 +1283,7 @@ async function retry() {
                   </DescriptionsItem>
                   <DescriptionsItem :label="$t(`${key}.observedOwner`)">
                     <span class="break-all font-mono text-xs">{{
-                      selectedReport.sourceEvidence.ownerHex ?? '—'
+                      selectedReport.sourceEvidence.owner_hex ?? '—'
                     }}</span>
                   </DescriptionsItem>
                 </template>
@@ -1369,7 +1420,7 @@ async function retry() {
             :contract="compiled.contract"
           />
           <code class="block break-all text-xs text-muted-foreground">{{
-            compiled.previewDigest
+            compiled.preview_digest
           }}</code>
           <List :data-source="compiled.mapping.points" size="small">
             <template #renderItem="{ item: point, index }">
@@ -1377,13 +1428,13 @@ async function retry() {
                 <div class="flex flex-wrap items-center gap-2">
                   <span class="break-all font-medium">{{ point.key }}</span>
                   <Tag color="blue">
-                    {{ resolveDataTypeLabel(point.dataType) }}
+                    {{ resolveDataTypeLabel(point.data_type) }}
                   </Tag>
                   <Tag color="geekblue">
                     {{
                       $t(`${key}.identity`, {
                         id:
-                          compiled.pointIds[index] ?? $t(`${key}.newIdentity`),
+                          compiled.point_ids[index] ?? $t(`${key}.newIdentity`),
                       })
                     }}
                   </Tag>
@@ -1444,16 +1495,16 @@ async function retry() {
             <Tag color="blue">
               {{
                 $t(`${key}.revision`, {
-                  desired: receipt.configuration.desiredRevision,
-                  applied: receipt.configuration.appliedRevision ?? '—',
+                  desired: receipt.configuration.desired_revision,
+                  applied: receipt.configuration.applied_revision ?? '—',
                 })
               }}
             </Tag>
           </div>
           <Alert
-            v-if="receipt.configuration.lastError"
+            v-if="receipt.configuration.last_error"
             type="error"
-            :message="receipt.configuration.lastError"
+            :message="receipt.configuration.last_error"
             show-icon
           />
           <Button

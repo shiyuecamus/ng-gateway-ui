@@ -38,7 +38,7 @@ const bestIface = computed(() => {
   if (!status.value) return null;
   if (selectedName.value) {
     return (
-      status.value.allInterfaces.find((i) => i.name === selectedName.value) ??
+      status.value.all_interfaces.find((i) => i.name === selectedName.value) ??
       status.value.interface
     );
   }
@@ -60,8 +60,8 @@ async function loadStatus() {
 }
 
 const interfaceOptions = computed(() =>
-  (status.value?.allInterfaces ?? []).map((i) => ({
-    label: `${i.displayName || i.name}${i.linkState === 'up' ? ' ●' : ''}`,
+  (status.value?.all_interfaces ?? []).map((i) => ({
+    label: `${i.display_name || i.name}${i.link_state === 'up' ? ' ●' : ''}`,
     value: i.name,
   })),
 );
@@ -83,7 +83,7 @@ onMounted(() => {
     <div v-else-if="status?.available">
       <!-- Interface selector (only show if multiple) -->
       <div
-        v-if="(status?.allInterfaces?.length ?? 0) > 1"
+        v-if="(status?.all_interfaces?.length ?? 0) > 1"
         class="mb-4 max-w-lg"
       >
         <Select
@@ -108,25 +108,25 @@ onMounted(() => {
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-2">
               <span class="truncate text-sm font-semibold">{{
-                bestIface.displayName || bestIface.name
+                bestIface.display_name || bestIface.name
               }}</span>
               <Tag
-                :color="bestIface.linkState === 'up' ? 'success' : 'default'"
+                :color="bestIface.link_state === 'up' ? 'success' : 'default'"
                 size="small"
                 class="!m-0"
               >
                 {{
-                  bestIface.linkState === 'up'
+                  bestIface.link_state === 'up'
                     ? $t('page.maintenance.network.linkUp')
                     : $t('page.maintenance.network.linkDown')
                 }}
               </Tag>
             </div>
             <div
-              v-if="bestIface.macAddress"
+              v-if="bestIface.mac_address"
               class="truncate text-xs text-gray-400"
             >
-              {{ bestIface.macAddress }}
+              {{ bestIface.mac_address }}
             </div>
           </div>
         </div>
@@ -143,7 +143,7 @@ onMounted(() => {
           </Descriptions.Item>
           <Descriptions.Item :label="$t('page.maintenance.network.subnetMask')">
             {{
-              prefixToSubnetMask(bestIface.ipv4?.addresses?.[0]?.prefixLength)
+              prefixToSubnetMask(bestIface.ipv4?.addresses?.[0]?.prefix_length)
             }}
           </Descriptions.Item>
           <Descriptions.Item :label="$t('page.maintenance.network.gateway')">

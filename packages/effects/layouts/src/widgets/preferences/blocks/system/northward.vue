@@ -5,8 +5,8 @@ import { computed, reactive, ref } from 'vue';
 
 import { $t } from '@vben/locales';
 
+import { useBootApi } from '../../api/boot';
 import NumberFieldItem from '../number-field-item.vue';
-import { useV1Api } from '../../api/v1';
 import CardShell from './card-shell.vue';
 import SourceBadge from './source-badge.vue';
 
@@ -31,7 +31,7 @@ const props = withDefaults(
   },
 );
 
-const { request } = useV1Api();
+const { request } = useBootApi();
 
 const loading = ref(false);
 const error = ref('');

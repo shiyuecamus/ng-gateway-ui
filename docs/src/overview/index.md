@@ -83,8 +83,10 @@ NG Gateway 是一套面向 **工业/边缘场景** 的高性能 IoT 网关：以
 - **plugin（插件）**：运行时可插拔的扩展单元，通常承载 northward 平台对接、以及统一模型上的转换/增强能力；插件应具备清晰的资源边界与可回收性。
 - **app（应用）**：北向侧的“业务编排单元”，用于把 southward 的数据流与 northward 插件/路由策略关联起来（通常它是一个北向插件的实例化）。
 
-::: tip 记忆法 
+::: tip 记忆法
+
 southward/northward 是“边界面”，core 是“交通枢纽”。
+
 :::
 
 <a id="data-model"></a>
@@ -99,8 +101,10 @@ southward/northward 是“边界面”，core 是“交通枢纽”。
 - **让规则/转换可复用**：同一条规则可以对 Modbus/S7/OPC UA 的同类点位生效。
 - **让可观测性可聚合**：吞吐、延迟、错误率能够按 device/driver/channel/app 维度统计。
 
-::: tip 
+::: tip
+
 建议把“协议地址/寄存器号/NodeId”作为 `meta` 存放（如果必要），不要让它污染北向业务字段。
+
 :::
 
 <a id="pipeline"></a>
@@ -135,5 +139,7 @@ southward/northward 是“边界面”，core 是“交通枢纽”。
 - **停止**：停止采集调度 → 取消 in-flight 任务（带超时）→ 关闭连接/串口 → flush 缓冲（可选）→ 退出
 
 ::: tip 最佳实践
-无论 stop 还是 reload，都要有“上限时间” 
+
+无论 stop 还是 reload，都要有“上限时间”
+
 :::

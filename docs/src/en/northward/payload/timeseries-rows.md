@@ -46,8 +46,8 @@ description: 'Uplink payload for TSDB/Data Lake: Expand by point into rows array
 
 TimeseriesRows is mainly used for:
 
--   Telemetry
--   Attributes (Will merge three types of attributes)
+- Telemetry
+- Attributes (Will merge three types of attributes)
 
 For other event types, output may be empty array or ignored. Suggest still using `EnvelopeJson` for mixed event scenarios.
 
@@ -65,5 +65,5 @@ lake.{{yyyy}}.{{MM}}.{{dd}}.{{HH}}.telemetry
 
 ### 3.2 Benefits of Row-based
 
--   Closer to "Fact Table" write form (One point value per row)
--   Easier for platform side to do column mapping or tagging by `point_key`
+- Closer to "Fact Table" write form (One point value per row)
+- Easier for platform side to do column mapping or tagging by `point_key`

@@ -133,9 +133,9 @@ test('bootstrap, profile editing, role assignment, stream revocation and logout 
     gateway,
     admin,
     'GET',
-    '/control/operations?audience=mine&unresolvedOnly=true',
+    '/control/operations?audience=mine&unresolved_only=true',
   );
-  expect(initialHistory).toEqual({ items: [], nextCursor: null });
+  expect(initialHistory).toEqual({ items: [], next_cursor: null });
   expect(
     await api(
       request,
@@ -144,7 +144,7 @@ test('bootstrap, profile editing, role assignment, stream revocation and logout 
       'GET',
       '/control/operations?audience=all',
     ),
-  ).toEqual({ items: [], nextCursor: null });
+  ).toEqual({ items: [], next_cursor: null });
   const rejectedHistory = await request.get(
     `${gateway.origin}/api/control/operations?audience=all`,
     { headers: { 'X-Gateway-Contract': 'boot' } },

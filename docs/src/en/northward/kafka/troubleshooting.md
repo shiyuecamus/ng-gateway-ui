@@ -7,15 +7,15 @@ description: 'Kafka plugin common issues positioning: Connection failure, ACL, T
 
 ### 1.1 Broker Unreachable
 
--   Check `bootstrapServers`
--   Container network (DNS, Port Mapping)
--   Broker listener configuration (advertised.listeners)
+- Check `bootstrapServers`
+- Container network (DNS, Port Mapping)
+- Broker listener configuration (advertised.listeners)
 
 ### 1.2 ACL/Auth Failure
 
--   Mechanism match (PLAIN/SCRAM)
--   User produce/consume permission on topic
--   TLS CA correctness, hostname verification enabled
+- Mechanism match (PLAIN/SCRAM)
+- User produce/consume permission on topic
+- TLS CA correctness, hostname verification enabled
 
 See: [`Kafka Connection & Security`](/northward/kafka/connection-security)
 
@@ -25,9 +25,9 @@ See: [`Kafka Connection & Security`](/northward/kafka/connection-security)
 
 Prioritize confirming:
 
--   Is AppSubscription created
--   Are `uplink.enabled` and `uplink.telemetry.enabled` turned on
--   Is topic rendered as empty (Template variable missing)
+- Is AppSubscription created
+- Are `uplink.enabled` and `uplink.telemetry.enabled` turned on
+- Is topic rendered as empty (Template variable missing)
 
 ---
 
@@ -35,13 +35,13 @@ Prioritize confirming:
 
 Meaning:
 
--   The plugin has an internal bounded outbound queue (to move I/O out of hot path), which may reject sending when Kafka I/O or delivery receipt piles up.
+- The plugin has an internal bounded outbound queue (to move I/O out of hot path), which may reject sending when Kafka I/O or delivery receipt piles up.
 
 Suggestion:
 
--   Prioritize checking platform side consumption and broker load (Congestion/Throttling)
--   Split App (Separate telemetry and control plane)
--   Adjust producer batch/linger (Reduce sending pressure or improve throughput)
+- Prioritize checking platform side consumption and broker load (Congestion/Throttling)
+- Split App (Separate telemetry and control plane)
+- Adjust producer batch/linger (Reduce sending pressure or improve throughput)
 
 ---
 

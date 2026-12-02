@@ -39,8 +39,10 @@ ThingsBoard 插件配置位于 `communication.max_payload_bytes`：
 ```
 
 :::: tip 推荐配置
+
 - 如果你不确定 broker 的限制，**优先保持默认 9216**。
 - 如果你的 broker 明确允许更大消息，可以增大到 32KiB/64KiB；但请同时评估 TB 侧解析压力与网络抖动风险。
+
 ::::
 
 ---
@@ -54,7 +56,9 @@ ThingsBoard 插件配置位于 `communication.max_payload_bytes`：
 - **不会**产生“需要服务端重组”的碎片，也不依赖 TB 做 re-assemble
 
 :::: warning 不要混淆
+
 这不是 MQTT 协议层分片（MQTT 不提供跨消息的自动重组语义）。这里的策略更类似 “batch → multiple publishes”。
+
 ::::
 
 ---
@@ -161,4 +165,3 @@ ThingsBoard 插件配置位于 `communication.max_payload_bytes`：
 ### 7.2 这会影响时序语义吗？
 
 Telemetry chunking 会让同一批点位分成多条消息，但它们共享同一个 `ts`（同批次同时间戳），平台侧时序仍然一致。
-

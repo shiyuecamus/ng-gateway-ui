@@ -1,23 +1,18 @@
+import type { CertificatePreviewRequest } from '#/api/generated/certificate-request';
+import type { CertificatePreviewView } from '#/api/generated/certificate-view';
+
 import { requestClient } from '#/api/request';
 
-export interface CertificatePreview {
-  subject: string;
-  issuer: string;
-  serial: string;
-  applicationUris: string[];
-  dnsNames: string[];
-  ipAddresses: string[];
-  notBefore: string;
-  notAfter: string;
-  validNow: boolean;
-  sha256Hex: string;
-  derBase64: string;
-}
-
-export async function previewCertificate(file: File) {
+export async function previewCertificate(
+  file: NonNullable<CertificatePreviewRequest[string]>,
+) {
   const data = new FormData();
   data.append('file', file);
-  return requestClient.post<CertificatePreview>('/certificate/preview', data, {
-    headers: { 'Content-Type': 'multipart/form-data' },
-  });
+  return requestClient.post<CertificatePreviewView>(
+    '/certificate/preview',
+    data,
+    {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    },
+  );
 }

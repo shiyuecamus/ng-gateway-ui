@@ -1,30 +1,29 @@
 import type { VxeTableGridOptions } from '@vben/plugins/vxe-table';
-import type { DriverInfo } from '@vben/types';
 
 import type { OnActionClickFn } from '#/adapter/vxe-table';
+import type { DriverPageRecord } from '#/api/generated/driver-page-view';
 
 import { $t } from '@vben/locales';
 import { DriverSource, OsArch, OsType } from '@vben/types';
-import {
-  formatBytes,
-  osArchColor,
-  osTypeColor,
-  sourceColor,
-} from '@vben/utils';
+import { osArchColor, osTypeColor, sourceColor } from '@vben/utils';
+
+import { formatArtifactBytes } from '#/adapter/artifact-bytes';
 
 /**
  * Table columns configuration for tenant package list
  */
+export type DriverGridRow = Omit<DriverPageRecord, 'metadata'>;
+
 export function useColumns(
-  onActionClick: OnActionClickFn<DriverInfo>,
-): VxeTableGridOptions<DriverInfo>['columns'] {
+  onActionClick: OnActionClickFn<DriverGridRow>,
+): VxeTableGridOptions<DriverGridRow>['columns'] {
   return [
     {
       field: 'name',
       title: $t('page.southward.driver.name'),
     },
     {
-      field: 'driverType',
+      field: 'driver_type',
       title: $t('page.southward.driver.driverType'),
     },
     {
@@ -40,15 +39,15 @@ export function useColumns(
       title: $t('page.southward.driver.version'),
     },
     {
-      field: 'bootContract',
+      field: 'boot_contract',
       title: $t('page.southward.driver.bootContract'),
     },
     {
-      field: 'sdkVersion',
+      field: 'sdk_version',
       title: $t('page.southward.driver.sdkVersion'),
     },
     {
-      field: 'osType',
+      field: 'os_type',
       title: $t('page.southward.driver.osType.title'),
       cellRender: {
         name: 'CellTag',
@@ -56,7 +55,7 @@ export function useColumns(
       },
     },
     {
-      field: 'osArch',
+      field: 'os_arch',
       title: $t('page.southward.driver.osArch.title'),
       cellRender: {
         name: 'CellTag',
@@ -66,10 +65,10 @@ export function useColumns(
     {
       field: 'size',
       title: $t('page.southward.driver.size'),
-      formatter: ({ row }) => formatBytes(row.size as number),
+      formatter: ({ row }) => formatArtifactBytes(row.size),
     },
     {
-      field: 'createdAt',
+      field: 'created_at',
       formatter: 'formatDateTime',
       title: $t('common.baseInfo.createdAt'),
     },
@@ -118,7 +117,7 @@ export function useColumns(
             icon: 'entypo:uninstall',
             tooltip: $t('common.uninstall'),
             danger: true,
-            disabled: (row: DriverInfo) => row.source !== 1,
+            disabled: (row: DriverGridRow) => row.source !== 1,
           },
         ],
       },

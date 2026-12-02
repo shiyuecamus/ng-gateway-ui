@@ -20,7 +20,9 @@ description: '驱动元数据 Schema：用一份结构化配置描述，自动�
 - 导入时按 Schema 做一致的**校验/归一化/映射**，降低错误率并提升吞吐
 
 ::: tip 关键原则
+
 Schema 是“驱动配置的描述”，不是业务逻辑；它的目标是让 UI/导入在不写或变更额外前端代码的情况下跟随驱动演进。
+
 :::
 
 ## 数据结构
@@ -61,7 +63,9 @@ Driver Metadata Schema 的核心类型是 `ng-gateway-sdk::ui_schema::DriverSche
   - `ui_text!("Port")`（不需要多语言时）
 
 ::: tip
+
 UI 端会按当前语言做 fallback（当前 locale → base language → en-US → zh-CN → 任意可用）。
+
 :::
 
 ### `ng_driver_factory!`：导出驱动工厂与静态 metadata（DriverSchemas）
@@ -72,7 +76,7 @@ UI 端会按当前语言做 fallback（当前 locale → base language → en-US
   - `description`：驱动描述（可选）
   - `driver_type`：驱动唯一标识
   - `metadata_fn`：返回 `DriverSchemas` 的函数（通常是 `build_metadata`）
-  - `component`：驱动组件类型（实现 `Connector/Session/Handle`；`Connector::new` 为 `async`，由 `ng_driver_factory!` 在驱动自有 `NG_RUNTIME` 上 `await`；语义见 [`南向驱动开发`](/dev/driver-dev) 中 *Async runtime semantics* / 硬性约束）
+  - `component`：驱动组件类型（实现 `Connector/Session/Handle`；`Connector::new` 为 `async`，由 `ng_driver_factory!` 在驱动自有 `NG_RUNTIME` 上 `await`；语义见 [`南向驱动开发`](/dev/driver-dev) 中 _Async runtime semantics_ / 硬性约束）
   - `model_convert`：模型转换器（实现 `SouthwardModelConverter`，用于低频 model -> runtime 结构转换）
   - `channel_capacity`：可选；驱动内部 actor 队列容量
 
@@ -295,6 +299,7 @@ fn build_action_nodes() -> Vec<Node> {
     }))]
 }
 ```
+
 :::
 
 ### 2) 网关 probe/安装时提取并落库
@@ -305,8 +310,7 @@ fn build_action_nodes() -> Vec<Node> {
 - 解析成 `DriverSchemas`
 - 把 schemas 存入数据库
 
-![Driver install preview](./assets/driver-install-preview.png)
-![Driver install commit](./assets/driver-install-commit.png)
+![Driver install preview](./assets/driver-install-preview.png) ![Driver install commit](./assets/driver-install-commit.png)
 
 ### 3) UI 动态渲染表单
 
@@ -342,31 +346,15 @@ fn build_action_nodes() -> Vec<Node> {
 - 类型归一化（例如枚举 label → 枚举 code）
 - 映射到 domain 模型并提交（commit）
 
-导入入口：
-在左侧菜单选择 **「南向」->「通道」** 进入通道管理界面
-![Import enter](./assets/import-enter.png)
+导入入口：在左侧菜单选择 **「南向」->「通道」** 进入通道管理界面 ![Import enter](./assets/import-enter.png)
 
-- **Device（归属 Channel）**
-![Import device](./assets/device-import.png)
-![Import template](./assets/template-import.png)
-![Import prewview](./assets/import-preview.png)
+- **Device（归属 Channel）** ![Import device](./assets/device-import.png) ![Import template](./assets/template-import.png) ![Import prewview](./assets/import-preview.png)
 
-- **Device + Points（归属 Channel）**
-![Import device points](./assets/device-point-import.png)
-![Import template](./assets/template-import.png)
-![Import prewview](./assets/import-preview.png)
+- **Device + Points（归属 Channel）** ![Import device points](./assets/device-point-import.png) ![Import template](./assets/template-import.png) ![Import prewview](./assets/import-preview.png)
 
-- **Point（归属 Device）**
-![Import point step1](./assets/point-import-step1.png)
-![Import point step2](./assets/point-import-step2.png)
-![Import template](./assets/template-import.png)
-![Import prewview](./assets/import-preview.png)
+- **Point（归属 Device）** ![Import point step1](./assets/point-import-step1.png) ![Import point step2](./assets/point-import-step2.png) ![Import template](./assets/template-import.png) ![Import prewview](./assets/import-preview.png)
 
-- **Action（归属 Device）**
-![Import action step1](./assets/action-import-step1.png)
-![Import action step2](./assets/action-import-step2.png)
-![Import template](./assets/template-import.png)
-![Import prewview](./assets/import-preview.png)
+- **Action（归属 Device）** ![Import action step1](./assets/action-import-step1.png) ![Import action step2](./assets/action-import-step2.png) ![Import template](./assets/template-import.png) ![Import prewview](./assets/import-preview.png)
 
 ## 常见问题
 
@@ -377,4 +365,3 @@ fn build_action_nodes() -> Vec<Node> {
 ### 2) 同一个动作为什么要“多行”？
 
 Action 的 Excel 模板是一行一个参数；系统会按 `(动作名称, 命令)` 聚合多行参数为一个动作（适合把多个现场写入点位封装为一个“业务动作”）。
-

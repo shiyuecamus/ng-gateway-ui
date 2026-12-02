@@ -239,8 +239,11 @@ for (const [series, frame] of [
       const rejectedPoint = points.find(
         (entry: { key: string }) => entry.key === 'mc-rejected-address',
       );
-      expect(rejectedPoint, "configured rejected MC address point").toBeTruthy();
-    const actions = await api(
+      expect(
+        rejectedPoint,
+        'configured rejected MC address point',
+      ).toBeTruthy();
+      const actions = await api(
         request,
         gateway,
         token,
@@ -268,7 +271,10 @@ for (const [series, frame] of [
         .click();
       const locales = JSON.parse(
         await readFile(
-          resolve(import.meta.dirname, '../../src/locales/langs/zh-CN/page.json'),
+          resolve(
+            import.meta.dirname,
+            '../../src/locales/langs/zh-CN/page.json',
+          ),
           'utf8',
         ),
       );
@@ -377,7 +383,7 @@ for (const [series, frame] of [
             gateway,
             token,
             'GET',
-            `/control/operations/${written.operationId}`,
+            `/control/operations/${written.operation_id}`,
           );
           return details.operation.state;
         })
@@ -418,7 +424,7 @@ for (const [series, frame] of [
               gateway,
               token,
               'GET',
-              `/control/operations/${receipt.operationId}`,
+              `/control/operations/${receipt.operation_id}`,
             );
             return details.operation.state;
           })
@@ -429,7 +435,7 @@ for (const [series, frame] of [
             gateway,
             token,
             'GET',
-            `/control/operations/${receipt.operationId}`,
+            `/control/operations/${receipt.operation_id}`,
           ),
         );
       }
@@ -441,7 +447,7 @@ for (const [series, frame] of [
         '/point/write',
         pointIntent,
       );
-      expect(duplicate.operationId).toBe(written.operationId);
+      expect(duplicate.operation_id).toBe(written.operation_id);
       await expect(wordRow).toContainText('30');
       const writeCount = () =>
         output
@@ -474,10 +480,10 @@ for (const [series, frame] of [
         JSON.stringify(records, null, 2),
       );
       await page.goto(`${gateway.origin}/#/maintenance/action-debug`);
-      await page.getByPlaceholder('操作 ID').fill(action.operationId);
+      await page.getByPlaceholder('操作 ID').fill(action.operation_id);
       await page.getByRole('button', { name: '查询操作', exact: true }).click();
       await expect(
-        page.locator('code').filter({ hasText: action.operationId }),
+        page.locator('code').filter({ hasText: action.operation_id }),
       ).toBeVisible();
       await page.screenshot({
         path: testInfo.outputPath('mc-action-history.png'),

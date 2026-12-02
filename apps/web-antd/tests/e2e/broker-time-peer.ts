@@ -3,6 +3,7 @@ import type { APIRequestContext, TestInfo } from '@playwright/test';
 import type { MonitorPointEntry } from '@vben/types';
 
 import type { Gateway } from './gateway';
+import type { NorthwardSample } from './mqtt-time-peer';
 
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -17,7 +18,7 @@ import { api, installNativeArtifact } from './gateway';
 
 type Broker = 'kafka' | 'pulsar';
 type Format = 'envelope_json' | 'kv' | 'mapped_json' | 'timeseries_rows';
-type Sample = MonitorPointEntry & { ts_ms?: number };
+type Sample = NorthwardSample & { ts_ms?: number };
 
 interface RecordEvidence {
   body: unknown;
@@ -269,10 +270,10 @@ export class BrokerTimePeers {
         const sample = samples[0];
         if (!sample?.dataTime || !sample.receivedTime)
           throw new Error('Broker lost the complete observed sample');
-        expect(sample.sourceTime).toBe(oracle.sourceTime);
-        expect(sample.sourceTimeStatus).toBe(oracle.sourceTimeStatus);
+        expect(sample.sourceTime).toBe(oracle.source_time);
+        expect(sample.sourceTimeStatus).toBe(oracle.source_time_status);
         expect(sample.value).toBe(oracle.value);
-        expect(sample.stateChangedAt).toBe(oracle.stateChangedAt);
+        expect(sample.stateChangedAt).toBe(oracle.state_changed_at);
         const observedOrigin = sample.sourceTime ? 'source' : 'gatewayReceived';
         expect(sample.dataTime).toEqual({
           time:
@@ -298,15 +299,39 @@ export class BrokerTimePeers {
             sampleContract: 'boot',
           });
         if (freshness === 'stale') {
-          for (const field of [
-            'dataTime',
-            'protocolTime',
-            'receivedTime',
-            'sourceQuality',
-            'timeQuality',
-            'updateKind',
-          ] as const)
-            expect(sample[field]).toEqual(oracle[field]);
+          expect(sample.dataTime).toEqual(oracle.data_time);
+          expect(sample.protocolTime).toEqual(oracle.protocol_time);
+          expect(sample.receivedTime).toEqual(oracle.received_time);
+          expect(sample.updateKind).toEqual(oracle.update_kind);
+          const { raw, test, validity } = oracle.source_quality;
+          const wireBits = (bits: typeof raw) =>
+            bits === null
+              ? null
+              : {
+                  bitLen: bits.bit_len,
+                  bytes: bits.bytes,
+                  protocol: bits.protocol,
+                };
+          expect(sample.sourceQuality).toEqual({
+            raw: wireBits(raw),
+            test,
+            validity,
+          });
+          const clock = oracle.time_quality;
+          expect(sample.timeQuality).toEqual(
+            clock === null
+              ? null
+              : {
+                  accuracy: clock.accuracy,
+                  clockFailure: clock.clock_failure,
+                  clockNotSynchronized: clock.clock_not_synchronized,
+                  leapSecondsKnown: clock.leap_seconds_known,
+                  raw: wireBits(clock.raw),
+                  substituted: clock.substituted,
+                  summerTime: clock.summer_time,
+                  validity: clock.validity,
+                },
+          );
           if (resumedAt === undefined)
             throw new Error('Missing broker recovery boundary');
           expect(Date.parse(sample.stateChangedAt)).toBeLessThan(resumedAt);

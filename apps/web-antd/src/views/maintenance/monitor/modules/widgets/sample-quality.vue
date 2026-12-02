@@ -59,18 +59,18 @@ const timeFacts = computed(() => {
   return [
     {
       key: 'clockFailure',
-      value: time?.clockFailure,
-      color: factColor(time?.clockFailure, 'error', 'success'),
+      value: time?.clock_failure,
+      color: factColor(time?.clock_failure, 'error', 'success'),
     },
     {
       key: 'unsynchronized',
-      value: time?.clockNotSynchronized,
-      color: factColor(time?.clockNotSynchronized, 'warning', 'success'),
+      value: time?.clock_not_synchronized,
+      color: factColor(time?.clock_not_synchronized, 'warning', 'success'),
     },
     {
       key: 'summerTime',
-      value: time?.summerTime,
-      color: factColor(time?.summerTime, 'blue'),
+      value: time?.summer_time,
+      color: factColor(time?.summer_time, 'blue'),
     },
     {
       key: 'substituted',
@@ -79,8 +79,8 @@ const timeFacts = computed(() => {
     },
     {
       key: 'leapSecondsKnown',
-      value: time?.leapSecondsKnown,
-      color: factColor(time?.leapSecondsKnown, 'cyan', 'warning'),
+      value: time?.leap_seconds_known,
+      color: factColor(time?.leap_seconds_known, 'cyan', 'warning'),
     },
   ];
 });
@@ -94,7 +94,7 @@ const rawFacts = computed(() =>
       fact,
     ): fact is {
       key: string;
-      raw: NonNullable<MonitorPointEntry['sourceQuality']['raw']>;
+      raw: NonNullable<MonitorPointEntry['source_quality']['raw']>;
     } => fact.raw !== null && fact.raw !== undefined,
   ),
 );
@@ -309,7 +309,7 @@ watch(
                   <Tag color="geekblue" class="!m-0 !text-[11px]">
                     {{
                       $t('page.monitor.realtime.facts.bits', {
-                        count: fact.raw.bitLen,
+                        count: fact.raw.bit_len,
                       })
                     }}
                   </Tag>

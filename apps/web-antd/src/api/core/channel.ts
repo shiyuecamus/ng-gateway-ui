@@ -2,16 +2,18 @@ import type {
   ChannelInfo,
   ChannelLogLevelView,
   CommitResult,
-  CommonPageRequest,
-  CommonPageResponse,
   CommonSortRequest,
   CommonStatus,
-  CommonTimeRangeRequest,
   DeviceInfo,
   IdType,
   ImportPreview,
   SetChannelLogLevelRequest,
 } from '@vben/types';
+
+import type { ChannelPageRequest } from '#/api/generated/channel-page-request';
+import type { ChannelPageView } from '#/api/generated/channel-page-view';
+import type { ChannelUpdateRequest } from '#/api/generated/channel-update-request';
+import type { ChannelUpdateView } from '#/api/generated/channel-update-view';
 
 import { requestClient } from '#/api/request';
 
@@ -32,13 +34,6 @@ export namespace ChannelApi {
   export const importDevicePointsCommit = (id: IdType) =>
     `${base}/${id}/import-device-points-commit`;
   export const logLevel = (id: IdType) => `${base}/${id}/log-level`;
-
-  /** channel page params */
-  export interface ChannelPageParams
-    extends CommonPageRequest, CommonSortRequest, CommonTimeRangeRequest {
-    name?: string;
-    status?: (typeof CommonStatus)[keyof typeof CommonStatus];
-  }
 }
 
 export async function getChannelLogLevel(id: IdType) {
@@ -62,10 +57,10 @@ export async function clearChannelLogLevel(id: IdType) {
  * @returns Promise with channel page response
  */
 export async function fetchChannelPage(
-  params: ChannelApi.ChannelPageParams,
+  params: ChannelPageRequest,
   signal?: AbortSignal,
 ) {
-  return requestClient.get<CommonPageResponse<ChannelInfo>>(ChannelApi.page, {
+  return requestClient.get<ChannelPageView>(ChannelApi.page, {
     params,
     signal,
   });
@@ -95,8 +90,8 @@ export async function createChannel(data: ChannelInfo) {
  * @param data - Channel data
  * @returns Promise with update channel response
  */
-export async function updateChannel(data: ChannelInfo) {
-  return requestClient.put(ChannelApi.base, data);
+export async function updateChannel(data: ChannelUpdateRequest) {
+  return requestClient.put<ChannelUpdateView>(ChannelApi.base, data);
 }
 
 /**

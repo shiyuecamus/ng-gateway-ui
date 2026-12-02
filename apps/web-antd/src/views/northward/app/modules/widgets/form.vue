@@ -4,7 +4,7 @@ import type { AppInfo, IdType, PluginInfo, Recordable } from '@vben/types';
 
 import type { AppFormResult } from '../configuration';
 
-import type { CertificatePreview } from '#/api/core/certificate';
+import type { CertificatePreviewView } from '#/api/generated/certificate-view';
 import type { PluginConfigSchemas } from '#/shared/dynamic-schema';
 
 import { nextTick, ref } from 'vue';
@@ -70,7 +70,7 @@ const plugins = ref<PluginInfo[]>([]);
 const pluginNodes = ref<PluginConfigSchemas>([]);
 const opcuaSelected = ref(false);
 const certificateInput = ref<HTMLInputElement | null>(null);
-const lastCertificate = ref<CertificatePreview | null>(null);
+const lastCertificate = ref<CertificatePreviewView | null>(null);
 
 // Step 1: Basic information form
 const [BasicForm, basicFormApi] = useVbenForm({
@@ -331,7 +331,7 @@ async function onCertificateSelected(event: Event) {
   if (!file || !opcuaSelected.value) return;
   try {
     const preview = await previewCertificate(file);
-    if (!preview.validNow || preview.applicationUris.length === 0) {
+    if (!preview.valid_now || preview.application_uris.length === 0) {
       message.error($t('page.northward.app.certificate.invalidClientIdentity'));
       return;
     }
@@ -349,19 +349,19 @@ async function onCertificateSelected(event: Event) {
       icon: 'warning',
       content: $t('page.northward.app.certificate.confirmContent', {
         subject: preview.subject,
-        fingerprint: preview.sha256Hex,
+        fingerprint: preview.sha256_hex,
       }),
     }).then(
       () => true,
       () => false,
     );
     if (!approved) return;
-    if (existing.includes(preview.derBase64)) {
+    if (existing.includes(preview.der_base64)) {
       message.info($t('page.northward.app.certificate.alreadyAdded'));
       return;
     }
     await pluginConfigFormApi.setValues({
-      trusted_client_certs: [...existing, preview.derBase64],
+      trusted_client_certs: [...existing, preview.der_base64],
     });
     lastCertificate.value = preview;
     message.success($t('page.northward.app.certificate.added'));
@@ -503,10 +503,10 @@ async function onCertificateSelected(event: Event) {
                 {{ lastCertificate.subject }}
               </DescriptionsItem>
               <DescriptionsItem label="ApplicationUri">
-                {{ lastCertificate.applicationUris.join(', ') }}
+                {{ lastCertificate.application_uris.join(', ') }}
               </DescriptionsItem>
               <DescriptionsItem label="SHA-256">
-                <code class="break-all">{{ lastCertificate.sha256Hex }}</code>
+                <code class="break-all">{{ lastCertificate.sha256_hex }}</code>
               </DescriptionsItem>
             </Descriptions>
           </div>

@@ -7,10 +7,10 @@ description: 'Field explanation, selection and notes for five connection modes: 
 
 Recommended Order:
 
--   **Token**: Most common, simplest, suitable for most production scenarios
--   **Provision**: You want gateway to auto-register/acquire credentials (Large device volume, automated O&M)
--   **X509Certificate**: Scenarios with strong requirements for certificate system
--   **UsernamePassword/None**: Only for special scenarios or testing (Not recommended for production)
+- **Token**: Most common, simplest, suitable for most production scenarios
+- **Provision**: You want gateway to auto-register/acquire credentials (Large device volume, automated O&M)
+- **X509Certificate**: Scenarios with strong requirements for certificate system
+- **UsernamePassword/None**: Only for special scenarios or testing (Not recommended for production)
 
 ---
 
@@ -18,8 +18,8 @@ Recommended Order:
 
 ThingsBoard configuration has two parts:
 
--   `connection`: Connection and Authentication (and Provision)
--   `communication`: MQTT Communication Parameters (QoS/retain/keepAlive/cleanSession/messageFormat)
+- `connection`: Connection and Authentication (and Provision)
+- `communication`: MQTT Communication Parameters (QoS/retain/keepAlive/cleanSession/messageFormat)
 
 ---
 
@@ -70,7 +70,9 @@ ThingsBoard configuration has two parts:
 ```
 
 ::: warning
+
 Certificate path must be visible to runtime environment (Path inside container).
+
 :::
 
 ### 3.4 Provision
@@ -94,9 +96,9 @@ Certificate path must be visible to runtime environment (Path inside container).
 
 `provision_method`:
 
--   `ACCESS_TOKEN`
--   `MQTT_BASIC`
--   `X509_CERTIFICATE`
+- `ACCESS_TOKEN`
+- `MQTT_BASIC`
+- `X509_CERTIFICATE`
 
 Provision details see: [`Provision (Auto Registration/Credential Acquisition)`](/northward/thingsboard/provision)
 
@@ -105,7 +107,7 @@ Provision details see: [`Provision (Auto Registration/Credential Acquisition)`](
 ## 4. CommunicationConfig (`communication`)
 
 | Field | Default | Description |
-| :--- | :--- | :--- |
+| :-- | :-- | :-- |
 | `message_format` | `json` | `json` / `protobuf` (Protobuf not implemented currently) |
 | `qos` | 1 | 0/1/2 (Invalid value falls back to 1) |
 | `retain_messages` | false | retain flag |

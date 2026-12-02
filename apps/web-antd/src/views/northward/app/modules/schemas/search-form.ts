@@ -36,7 +36,7 @@ export function createSearchFormSchema(
     },
     {
       component: 'Select',
-      fieldName: 'pluginId',
+      fieldName: 'plugin_id',
       label: $t('page.northward.app.plugin'),
       componentProps: {
         allowClear: true,
@@ -65,7 +65,7 @@ export function createSearchFormSchema(
     },
     {
       component: 'DatePicker',
-      fieldName: 'startTime',
+      fieldName: 'start_time',
       label: $t('common.baseInfo.startTime'),
       componentProps: {
         type: 'datetime',
@@ -76,7 +76,7 @@ export function createSearchFormSchema(
     },
     {
       component: 'DatePicker',
-      fieldName: 'endTime',
+      fieldName: 'end_time',
       label: $t('common.baseInfo.endTime'),
       componentProps: {
         type: 'datetime',

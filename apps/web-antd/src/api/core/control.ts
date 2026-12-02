@@ -1,93 +1,16 @@
-import type { MonitorPointEntry } from '@vben/types';
+import type { ControlCancelRequest } from '#/api/generated/control-cancel-request';
+import type { ControlCancelView } from '#/api/generated/control-cancel-view';
+import type { ControlDetailRequest } from '#/api/generated/control-detail-request';
+import type { ControlDetailView } from '#/api/generated/control-detail-view';
+import type { ControlHistoryPageRequest } from '#/api/generated/control-history-page-request';
+import type { ControlHistoryPageView } from '#/api/generated/control-history-page-view';
+import type {
+  ControlReconcileRequest,
+  JsonValue,
+} from '#/api/generated/control-reconcile-request';
+import type { ControlReconcileView } from '#/api/generated/control-reconcile-view';
 
 import { requestClient } from '#/api/request';
-
-export type ControlState =
-  | 'awaitingTermination'
-  | 'cancelled'
-  | 'dispatching'
-  | 'expired'
-  | 'failedBeforeDispatch'
-  | 'indeterminate'
-  | 'partialProtocolCompleted'
-  | 'partialServiceAccepted'
-  | 'protocolRejected'
-  | 'protocolSucceeded'
-  | 'registered'
-  | 'releasePending'
-  | 'releasePendingLate'
-  | 'resolvedByOperator'
-  | 'selected'
-  | 'serviceAccepted';
-
-export type ControlPhase =
-  | 'action'
-  | 'cancel'
-  | 'operate'
-  | 'parameterWrite'
-  | 'select'
-  | 'selectWithValue';
-
-export interface ControlOperation {
-  cancellation: ControlCancellation | null;
-  completionFingerprint: null | string;
-  authorityBindingRevision: string;
-  binding: {
-    authorityId: string;
-    footprints: (
-      | { endExclusive: string; kind: 'range'; space: string; start: string }
-      | { key: string; kind: 'object'; space: string }
-      | { kind: 'wholeAuthority' }
-    )[];
-    requiresTermination: boolean;
-  };
-  channelId: number;
-  clientRequest: unknown;
-  configurationRevision: string;
-  createdAt: string;
-  deadline: string;
-  deviceId: number;
-  eventCount: string;
-  fingerprint: string;
-  idempotencyKey: string;
-  operationId: string;
-  phase: ControlPhase | null;
-  phaseMask: number;
-  principal: string;
-  scope: string;
-  state: ControlState;
-  targetSnapshot: unknown;
-  updatedAt: string;
-}
-
-export interface ControlCancellation {
-  idempotencyKey: string;
-  principal: string;
-  reason: string;
-  requestedAt: string;
-  requestId: string;
-}
-
-export interface ControlEvent {
-  cancellation: ControlCancellation | null;
-  completionFingerprint: null | string;
-  actor: null | string;
-  evidence: unknown;
-  operationId: string;
-  phase: ControlPhase | null;
-  previousState: ControlState | null;
-  reason: string;
-  recordedAt: string;
-  sequence: string;
-  state: ControlState;
-}
-
-export interface ControlDetails {
-  canCancel: boolean;
-  currentObservation: MonitorPointEntry | null;
-  events: ControlEvent[];
-  operation: ControlOperation;
-}
 
 export function cancelControl(
   operationId: string,
@@ -96,9 +19,14 @@ export function cancelControl(
   reason: string,
   signal: AbortSignal,
 ) {
-  return requestClient.post<ControlOperation>(
+  const body: ControlCancelRequest = {
+    expected_fingerprint: expectedFingerprint,
+    idempotency_key: idempotencyKey,
+    reason,
+  };
+  return requestClient.post<ControlCancelView>(
     `/control/operations/${operationId}/cancel`,
-    { expectedFingerprint, idempotencyKey, reason },
+    body,
     { signal, timeout: 20_000 },
   );
 }
@@ -111,43 +39,8 @@ export interface ControlCapabilities {
   canWritePoint: boolean;
 }
 
-export interface ControlOperationSummary {
-  recordSequence: string;
-  authorityId: string;
-  channelId: number;
-  createdAt: string;
-  deviceId: number;
-  operationId: string;
-  principal: string;
-  scope: string;
-  state: ControlState;
-  updatedAt: string;
-}
-
-export interface ControlOperationCursor {
-  sequence: string;
-}
-
-export interface ControlOperationPage {
-  items: ControlOperationSummary[];
-  nextCursor: ControlOperationCursor | null;
-}
-
-export interface ControlOperationSearch {
-  audience: 'all' | 'mine';
-  authorityId?: string;
-  beforeSequence?: string;
-  channelId?: number;
-  deviceId?: number;
-  from?: string;
-  limit?: number;
-  state?: ControlState;
-  unresolvedOnly?: boolean;
-  until?: string;
-}
-
-export function listControlOperations(params: ControlOperationSearch) {
-  return requestClient.get<ControlOperationPage>('/control/operations', {
+export function listControlOperations(params: ControlHistoryPageRequest) {
+  return requestClient.get<ControlHistoryPageView>('/control/operations', {
     params,
   });
 }
@@ -156,8 +49,11 @@ export function getControlCapabilities() {
   return requestClient.get<ControlCapabilities>('/control/capabilities');
 }
 
-export function getControlOperation(id: string, signal?: AbortSignal) {
-  return requestClient.get<ControlDetails>(
+export function getControlOperation(
+  id: ControlDetailRequest,
+  signal?: AbortSignal,
+) {
+  return requestClient.get<ControlDetailView>(
     `/control/operations/${encodeURIComponent(id)}`,
     { signal },
   );
@@ -167,15 +63,22 @@ export function reconcileControl(
   id: string,
   expectedFingerprint: string,
   reason: string,
-  evidence: unknown,
+  evidence: JsonValue,
 ) {
-  return requestClient.post<ControlOperation>(
+  const body: ControlReconcileRequest = {
+    expected_fingerprint: expectedFingerprint,
+    reason,
+    evidence,
+  };
+  return requestClient.post<ControlReconcileView>(
     `/control/operations/${encodeURIComponent(id)}/reconcile`,
-    { expectedFingerprint, reason, evidence },
+    body,
   );
 }
 
-export function isControlPending(state: ControlState) {
+export function isControlPending(
+  state: ControlDetailView['operation']['state'],
+) {
   return [
     'awaitingTermination',
     'dispatching',
@@ -296,8 +199,8 @@ export function invalidateControlAuthority(
 }
 
 export function findControlOperation(idempotencyKey: string) {
-  return requestClient.get<ControlDetails | null>(
+  return requestClient.get<ControlDetailView | null>(
     '/control/operations/by-key',
-    { params: { idempotencyKey } },
+    { params: { idempotency_key: idempotencyKey } },
   );
 }

@@ -26,11 +26,14 @@ description: '推荐的下行协议：boot_contract + event.kind + payload.data�
 ```
 
 ::: tip
+
 `valueType: 0` 表示布尔值。`requestId` 只关联响应，`idempotencyKey` 标识一次物理控制意图；重复提交相同键只返回原操作，不再次发送控制。
 
 解析时会先用 `event.kind` 做路由匹配：
+
 - kind 不匹配 → 直接忽略（不当作错误）
 - kind 匹配但 payload shape 不对 → 才会视为“解码错误”
+
 :::
 
 ---

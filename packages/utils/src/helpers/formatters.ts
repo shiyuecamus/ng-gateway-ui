@@ -82,42 +82,10 @@ export function formatMs(ms?: null | number): string {
   return `${m.toFixed(1)} min`;
 }
 
-/**
- * Best-effort conversion for chrono::Duration serialized over JSON.
- *
- * chrono serde formats can vary across feature flags; we accept multiple shapes:
- * - number (seconds / milliseconds / nanoseconds - heuristics)
- * - tuple [secs, nanos]
- * - { secs, nanos } like std::time::Duration-ish objects (best-effort)
- */
-export function parseChronoDurationToMs(input: unknown): number {
-  if (Array.isArray(input) && input.length >= 2) {
-    const secs = Number(input[0]);
-    const nanos = Number(input[1]);
-    if (Number.isFinite(secs) || Number.isFinite(nanos)) {
-      return secs * 1000 + nanos / 1e6;
-    }
-  }
-  if (typeof input === 'number' && Number.isFinite(input)) {
-    const n = input;
-    const abs = Math.abs(n);
-    // Heuristics:
-    // - >= 1e12: likely nanos
-    // - >= 1e9: likely micros/nanos (treat as nanos)
-    // - >= 1e6: likely millis
-    // - else: seconds
-    if (abs >= 1e12) return n / 1e6;
-    if (abs >= 1e9) return n / 1e6;
-    if (abs >= 1e6) return n;
-    return n * 1000;
-  }
-  if (input && typeof input === 'object') {
-    const anyObj = input as Record<string, unknown>;
-    const secs = Number(anyObj.secs ?? anyObj.seconds ?? 0);
-    const nanos = Number(anyObj.nanos ?? anyObj.nanoseconds ?? 0);
-    if (Number.isFinite(secs) || Number.isFinite(nanos)) {
-      return secs * 1000 + nanos / 1e6;
-    }
-  }
-  return 0;
+/** Convert the declared metrics duration into milliseconds for display. */
+export function durationMilliseconds(
+  duration?: null | { nanoseconds: number; seconds: string },
+): number {
+  if (!duration) return 0;
+  return Number(duration.seconds) * 1000 + duration.nanoseconds / 1e6;
 }

@@ -401,7 +401,7 @@ for (const [version, di, rejectedDi, controlFault] of [
         pointIntent,
       );
       const terminal = async (
-        receipt: { operationId: string },
+        receipt: { operation_id: string },
         state: string,
       ) => {
         await expect
@@ -411,7 +411,7 @@ for (const [version, di, rejectedDi, controlFault] of [
               gateway,
               token,
               'GET',
-              `/control/operations/${receipt.operationId}`,
+              `/control/operations/${receipt.operation_id}`,
             );
             return details.operation.state;
           })
@@ -421,7 +421,7 @@ for (const [version, di, rejectedDi, controlFault] of [
           gateway,
           token,
           'GET',
-          `/control/operations/${receipt.operationId}`,
+          `/control/operations/${receipt.operation_id}`,
         );
       };
       const records = [await terminal(written, 'serviceAccepted')];
@@ -458,7 +458,7 @@ for (const [version, di, rejectedDi, controlFault] of [
         '/point/write',
         pointIntent,
       );
-      expect(duplicate.operationId).toBe(written.operationId);
+      expect(duplicate.operation_id).toBe(written.operation_id);
       const before = writes();
       const fractional = await request.post(
         `${gateway.origin}/api/point/write`,
@@ -506,7 +506,7 @@ for (const [version, di, rejectedDi, controlFault] of [
       };
       for (const command of ['clear-maximum', 'clear-meter'])
         await invalidService(command, false);
-      let lastServiceId = action.operationId;
+      let lastServiceId = action.operation_id;
       if (version === 1997) {
         for (const [command, input] of [
           ['freeze', '99999999'],
@@ -539,7 +539,7 @@ for (const [version, di, rejectedDi, controlFault] of [
         );
         records.push(await terminal(receipt, state));
         await expect.poll(() => serviceCount()).toBeGreaterThan(0);
-        lastServiceId = receipt.operationId;
+        lastServiceId = receipt.operation_id;
         return receipt;
       };
       if (version === 1997 || controlFault === 'silent') {
@@ -620,7 +620,7 @@ for (const [version, di, rejectedDi, controlFault] of [
           );
         await page.getByRole('button', { name: '记录核实并解除占用' }).click();
         const resolved = await terminal(
-          { operationId: lastServiceId },
+          { operation_id: lastServiceId },
           'resolvedByOperator',
         );
         expect(

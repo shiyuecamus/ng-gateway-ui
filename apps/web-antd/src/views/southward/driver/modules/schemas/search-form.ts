@@ -17,7 +17,7 @@ export const searchFormSchema: VbenFormSchema[] = [
   },
   {
     component: 'Input',
-    fieldName: 'driverType',
+    fieldName: 'driver_type',
     label: $t('page.southward.driver.driverType'),
     componentProps: {
       clearable: true,
@@ -62,7 +62,7 @@ export const searchFormSchema: VbenFormSchema[] = [
       ],
       placeholder: $t('ui.placeholder.select'),
     },
-    fieldName: 'osType',
+    fieldName: 'os_type',
     label: $t('page.southward.driver.osType.title'),
   },
   {
@@ -85,29 +85,7 @@ export const searchFormSchema: VbenFormSchema[] = [
       ],
       placeholder: $t('ui.placeholder.select'),
     },
-    fieldName: 'osArch',
+    fieldName: 'os_arch',
     label: $t('page.southward.driver.osArch.title'),
-  },
-  {
-    component: 'DatePicker',
-    fieldName: 'startTime',
-    label: $t('common.baseInfo.startTime'),
-    componentProps: {
-      type: 'datetime',
-      clearable: true,
-      showTime: true,
-      valueFormat: 'YYYY-MM-DDTHH:mm:ss.SSSZZ',
-    },
-  },
-  {
-    component: 'DatePicker',
-    fieldName: 'endTime',
-    label: $t('common.baseInfo.endTime'),
-    componentProps: {
-      type: 'datetime',
-      clearable: true,
-      showTime: true,
-      valueFormat: 'YYYY-MM-DDTHH:mm:ss.SSSZZ',
-    },
   },
 ];

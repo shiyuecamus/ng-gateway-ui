@@ -140,10 +140,9 @@ async function init() {
             channelId: data.channelId,
             deviceName: data.deviceName,
             deviceType: data.deviceType,
-            status: data.status,
           },
         });
-        await driverFormApi.setValues(data.driverConfig as any);
+        await driverFormApi.setValues(data.driverConfig ?? {});
       },
     );
   }

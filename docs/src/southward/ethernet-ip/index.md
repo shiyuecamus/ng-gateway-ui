@@ -19,7 +19,9 @@ NG Gateway Ethernet/IP 驱动以客户端方式连接 PLC，并以 Tag 名称进
 - **`slot`**：槽号（默认 0）
 
 ::: tip
+
 slot 的语义取决于 PLC 型号/机架结构；若不确定，保持默认并用一个已知 Tag 验证读写。
+
 :::
 
 ### 2.2 Device（设备）配置
@@ -27,7 +29,9 @@ slot 的语义取决于 PLC 型号/机架结构；若不确定，保持默认并
 驱动层 device 配置为空（device 用于逻辑分组）。
 
 :::: tip Grouped collection（分组采集）
+
 当同一 Channel 下存在多个业务 Device 时，Ethernet/IP driver 会启用 **grouped collection**：Collector 会把这些 Device 的点位合并成一次 `collect_data(items)` 调用，驱动会合并 Tag 执行批量读（chunked batch read），再按 `device_id` 拆分为各自的 `NorthwardData` 输出。
+
 ::::
 
 ### 2.3 Point（点位）配置
@@ -47,19 +51,22 @@ Action 用于封装一组“写入 Tag”的操作；**Action 本身不承载协
 
 - **`tagName`**：Tag 名称（必填），例如 `Program:Main.MyTag`
 
-
 ## 3. 值类型转换
 
 - **读（uplink）**：PLC 返回的 `PlcValue` 会先按 Point 的 **wire data type** 解码，再应用 Point 的 **logical data type + Transform**（`transformDataType/transformScale/transformOffset/transformNegate`）输出 `NGValue`。
 - **写（downlink）**：北向下发的值被视为 **logical 值**，core 会先执行 logical→wire（含 Transform 逆变换），driver 再按 wire data type 编码为要写入 PLC 的 `PlcValue`。
 
 ::: tip 推荐阅读
-Transform 的完整链路、非数值限制、min/max 的值域一致性，见：  
+
+Transform 的完整链路、非数值限制、min/max 的值域一致性，见：\
 [数据类型与Transform 配置](../data-types-transform.md)。
+
 :::
 
 ::: tip 解释
+
 网关侧会尽力按 `data_type` 做转换，但 **PLC 侧仍会对 Tag 的真实 CIP 类型做检查**。因此 `data_type` 选错时，写入仍可能失败（类型不匹配/越界/截断等）。
+
 :::
 
 ### 3.1 标量类型推荐映射表
@@ -83,12 +90,15 @@ Transform 的完整链路、非数值限制、min/max 的值域一致性，见�
 | LINT（Unix epoch ms） | Timestamp | **语义约定**：i64 毫秒时间戳；写入会编码为 `LINT` |
 
 ::: tip
+
 复杂类型（数组/UDT/结构体）支持现状与替代建模策略见 [Tag建模](./tag.md)。
+
 :::
 
 ### 3.2 Uplink转换规则
 
 ::: tip 核心语义
+
 - **按 `data_type` coercion（带范围检查）**：例如 PLC 返回 `UDINT=42`，点位声明 `Int32`，则会上报 `NGValue::Int32(42)`；如果超出范围（例如 `UDINT > i32::MAX`）会报错并跳过该点位。
 - **按 Transform 缩放/偏移/取反（读写一致）**：如果你需要工程值语义（例如放大整数、零点偏移），请使用 Point 的 Transform（上行 wire→logical、下行 logical→wire 都会生效）。
 - **当 PLC 返回 `STRING` 时的特殊规则**：
@@ -96,11 +106,13 @@ Transform 的完整链路、非数值限制、min/max 的值域一致性，见�
   - `data_type=Boolean`：按 SDK 规则解析（`true/false/1/0/on/off/yes/no/y/n/t/f`，忽略大小写与首尾空白）
   - `data_type=Timestamp`：优先解析 RFC3339；否则把字符串当作“数字型时间戳”解析为 epoch ms（带范围检查）
   - 其它数值类型：先 `parse f64`，再按 logical data type + Transform 输出
+
 :::
 
 ### 3.3 Downlink转换规则
 
 ::: tip 核心语义
+
 - **按 `data_type` cast + range check**：例如参数声明 `Int32`，输入是 `"123"`（String），会尝试解析并写入 `DINT(123)`。
 - **写入会应用 Transform 的逆变换**：北向写入的是 logical 值，写到 PLC 的是 wire 值（经过 inverse）。
 - **转换失败会返回 ValidationError**：例如越界、NaN/Inf、无法解析字符串等。
@@ -108,6 +120,7 @@ Transform 的完整链路、非数值限制、min/max 的值域一致性，见�
   - `true/false`
   - 数值（0=false，非 0=true）
   - 字符串（同 uplink 的 token 规则）
+
 :::
 
 ### 3.4 DataType 选择建议
@@ -128,8 +141,10 @@ Transform 的完整链路、非数值限制、min/max 的值域一致性，见�
   - 不建议用 `ULINT` 承载时间戳：超过 `i64::MAX` 会被判定为非法时间戳并转换失败
 
 ::: tip 最佳实践
+
 - 如果你的 PLC 里是 UDT/结构体/数组：建议在 PLC 侧提供“标量镜像 Tag”（把成员拆成独立 Tag），或在 PLC/OPC Server 侧提供映射节点；当前版本驱动对复杂类型会报错。
 - 先用一个“简单标量 Tag”（例如 `DINT` 计数器）验证读写通路与 `slot` 语义，再批量建模。
+
 :::
 
 ### 3.5 常见失败模式与排障

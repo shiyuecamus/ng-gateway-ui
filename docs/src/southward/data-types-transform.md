@@ -12,7 +12,7 @@ description: '解释点位/参数的 wire data type（协议/内存布局语义�
 - **wire data type（协议/内存布局语义）**：协议帧/寄存器/变量在现场设备上的**真实编码方式**，决定 driver 如何从字节/寄存器中解析与如何写回。
 - **logical data type（北向语义）**：网关对外输出（上行 NorthwardData）以及下行校验/写入（WritePoint/ExecuteAction）使用的**对外语义类型**。
 
-并且现在引入了统一的  **`Transform`** 链路，用于把 wire 值转换成 logical 值（上行），以及把 logical 值逆变换成 wire 值（下行）。
+并且现在引入了统一的 **`Transform`** 链路，用于把 wire 值转换成 logical 值（上行），以及把 logical 值逆变换成 wire 值（下行）。
 
 ---
 
@@ -26,7 +26,9 @@ description: '解释点位/参数的 wire data type（协议/内存布局语义�
 - 对 S7/MC/EtherNet/IP/OPC UA 来说：它描述 driver 在编码/写回时应使用的协议级类型（例如 OPC UA 写 Variant 时用到的目标类型）。
 
 ::: tip 一句话：
+
 **wire data type 决定 driver 如何读/写字节**。
+
 :::
 
 ### 1.2 logical data type 是什么
@@ -37,7 +39,9 @@ description: '解释点位/参数的 wire data type（协议/内存布局语义�
 - 否则 `logical = wire`
 
 ::: tip 一句话：
+
 **logical data type 决定北向看到的类型、以及下行写入时校验的类型**。
+
 :::
 
 ### 1.3 Transform 是什么
@@ -51,15 +55,17 @@ description: '解释点位/参数的 wire data type（协议/内存布局语义�
 
 数学定义（对“数值型”）：
 
-- **上行（wire → logical）**：先做仿射变换，再按需取反  
-  - 仿射：`y = x * s + o`  
+- **上行（wire → logical）**：先做仿射变换，再按需取反
+  - 仿射：`y = x * s + o`
   - 若 `transformNegate=true`：`y = -y`
-- **下行（logical → wire）**：先按需取反，再做逆变换  
-  - 若 `transformNegate=true`：`y = -y`  
+- **下行（logical → wire）**：先按需取反，再做逆变换
+  - 若 `transformNegate=true`：`y = -y`
   - 逆变换：`x = (y - o) / s`
 
 ::: tip 一句话：
+
 **Transform 只定义“如何把值域从 wire 变成 logical（以及逆向）”**，它不替代协议地址/寄存器/订阅等 driver 配置。
+
 :::
 
 ---
@@ -91,6 +97,7 @@ description: '解释点位/参数的 wire data type（协议/内存布局语义�
   例如 wire 是 `Int16`，logical 配成 `Float64`，最终上行值会是 `NGValue::Float64`。
 - **Transform 的 scale/offset/negate 在上行会真正影响值**。  
   例如 wire=100，scale=0.1 → logical=10.0
+
 :::
 
 ### 2.2 下行（Downlink）：北向 → 网关 → 现场
@@ -133,7 +140,9 @@ Point 的关键字段：
 - **`transformScale` / `transformOffset` / `transformNegate`**：对数值型生效的 Transform 参数
 
 ::: warning 重要：Point 的 `dataType` 不等于“北向输出类型”
+
 如果你配置了 `transformDataType`，北向输出与下行校验会使用 `transformDataType`。
+
 :::
 
 ### 3.2 Action Parameter 上的字段
@@ -150,7 +159,7 @@ Action 的每个输入参数（Parameter）也有同样的 Transform 语义：
 
 ### 4.1 典型场景 A：寄存器是“放大整数”，北向要工程值
 
-**现场语义**：温度寄存器是 Int16，值为 \(T \times 10\)。  
+**现场语义**：温度寄存器是 Int16，值为 \(T \times 10\)。\
 **期望**：北向输出 Float64 的 ℃，下行写入也用 ℃。
 
 配置建议：
@@ -170,7 +179,7 @@ Action 的每个输入参数（Parameter）也有同样的 Transform 语义：
 
 ### 4.2 典型场景 B：传感器零点偏移
 
-**现场语义**：压力寄存器返回 kPa，但希望北向输出“表压 = 实测 - 101.3”。  
+**现场语义**：压力寄存器返回 kPa，但希望北向输出“表压 = 实测 - 101.3”。
 
 配置建议：
 
@@ -186,8 +195,10 @@ Action 的每个输入参数（Parameter）也有同样的 Transform 语义：
 - `transformNegate = true`
 
 ::: warning
-`transformNegate` 的应用顺序是固定的：  
+
+`transformNegate` 的应用顺序是固定的：\
 上行：先 scale/offset，再 negate；下行：先 negate，再逆 scale/offset。
+
 :::
 
 ---
@@ -206,9 +217,11 @@ SDK 的策略是“可预测 + 不 silent corruption”：
   - 但这只建议用于兼容，生产建议尽量让 wire 与协议真实编码保持一致，避免依赖宽松解析的容错。
 
 ::: warning 典型坑：Modbus 线圈（Boolean wire）想让北向当 Int32 写回
+
 上行你可以把 logical 配成数值（true→1），但**下行写回会失败**，因为 Boolean wire 不支持 logical↔wire 的 Transform 映射。
 
 如果需要写回：请保持 logical=Boolean，并在北向业务侧做映射。
+
 :::
 
 ### 5.2 逆变换要求：`transformScale` 不能为 0

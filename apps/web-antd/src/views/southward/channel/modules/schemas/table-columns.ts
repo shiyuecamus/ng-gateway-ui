@@ -1,14 +1,13 @@
 import type { VxeTableGridOptions } from '@vben/plugins/vxe-table';
-import type {
-  ActionInfo,
-  ChannelInfo,
-  DeviceInfo,
-  PointInfo,
-} from '@vben/types';
+import type { ActionInfo, ChannelInfo } from '@vben/types';
 
 import type { DeviceObservabilityRow } from './types';
 
 import type { OnActionClickFn } from '#/adapter/vxe-table';
+import type { ActionPageRecord } from '#/api/generated/action-page-view';
+import type { ChannelPageRecord } from '#/api/generated/channel-page-view';
+import type { DevicePageRecord } from '#/api/generated/device-page-view';
+import type { PointPageRecord } from '#/api/generated/point-page-view';
 
 import { $t } from '@vben/locales';
 import { CollectionType } from '@vben/types';
@@ -23,24 +22,41 @@ import {
 
 type ActionParameter = ActionInfo['inputs'][number];
 
-/**
- * Table columns configuration for tenant package list
- */
+/** Channel row and opaque configuration passed to the config viewer. */
+export type ChannelGridRow = Pick<
+  ChannelPageRecord,
+  | 'can_activate'
+  | 'collection_type'
+  | 'configuration'
+  | 'connection_state'
+  | 'driver_id'
+  | 'driver_type'
+  | 'engineering_publication'
+  | 'id'
+  | 'name'
+  | 'period'
+  | 'report_type'
+  | 'runtime_driver_type'
+  | 'status'
+> & { driver_config: unknown };
+
+/** Table columns for the numbered channel page. */
 export function useChannelColumns(
-  onActionClick: OnActionClickFn<ChannelInfo>,
-): VxeTableGridOptions<ChannelInfo>['columns'] {
+  onActionClick: OnActionClickFn<ChannelGridRow>,
+): VxeTableGridOptions<ChannelGridRow>['columns'] {
   return [
+    { type: 'checkbox', width: 48 },
     {
       field: 'name',
       sortable: true,
       title: $t('page.southward.channel.name'),
     },
     {
-      field: 'driverType',
+      field: 'driver_type',
       title: $t('page.southward.channel.driverType'),
     },
     {
-      field: 'collectionType',
+      field: 'collection_type',
       title: $t('page.southward.channel.collectionType.title'),
       cellRender: {
         name: 'CellTag',
@@ -55,7 +71,7 @@ export function useChannelColumns(
       },
     },
     {
-      field: 'reportType',
+      field: 'report_type',
       title: $t('page.southward.channel.reportType.title'),
       cellRender: {
         name: 'CellTag',
@@ -74,7 +90,7 @@ export function useChannelColumns(
       slots: { default: 'configuration' },
     },
     {
-      field: 'connectionState',
+      field: 'connection_state',
       title: $t('ui.connectionState.title'),
       cellRender: {
         name: 'CellConnectionState',
@@ -97,8 +113,8 @@ export function useChannelColumns(
           {
             code: 'certificate',
             icon: 'lucide:shield-check',
-            show: (row: ChannelInfo) =>
-              row.runtimeDriverType?.toLowerCase() === 'opcua',
+            show: (row: ChannelGridRow) =>
+              row.runtime_driver_type?.toLowerCase() === 'opcua',
             tooltip: $t('page.southward.channel.certificate.action'),
           },
           {
@@ -110,20 +126,22 @@ export function useChannelColumns(
             code: 'onlineEngineering',
             'aria-label': $t('page.southward.channel.onlineEngineering.title'),
             icon: 'lucide:network',
-            show: (row: ChannelInfo) => row.runtimeDriverType === 'iec61850',
+            show: (row: ChannelGridRow) =>
+              row.runtime_driver_type === 'iec61850',
             tooltip: $t('page.southward.channel.onlineEngineering.title'),
           },
           {
             code: 'mmsTls',
             icon: 'lucide:shield-check',
-            show: (row: ChannelInfo) => row.runtimeDriverType === 'iec61850',
+            show: (row: ChannelGridRow) =>
+              row.runtime_driver_type === 'iec61850',
             tooltip: $t('page.southward.channel.mmsTls.title'),
           },
           {
             code: 'iec104Interrogation',
             'aria-label': $t('page.southward.channel.interrogation.title'),
             icon: 'lucide:refresh-cw',
-            show: (row: ChannelInfo) => row.runtimeDriverType === 'iec104',
+            show: (row: ChannelGridRow) => row.runtime_driver_type === 'iec104',
             tooltip: $t('page.southward.channel.interrogation.title'),
           },
           {
@@ -159,17 +177,22 @@ export function useChannelColumns(
   ];
 }
 
+export type DeviceGridRow = Pick<
+  DevicePageRecord,
+  'device_name' | 'device_type' | 'id' | 'status'
+>;
+
 export function useDeviceColumns(
-  onActionClick: OnActionClickFn<DeviceInfo>,
-): VxeTableGridOptions<DeviceInfo>['columns'] {
+  onActionClick: OnActionClickFn<DeviceGridRow>,
+): VxeTableGridOptions<DeviceGridRow>['columns'] {
   return [
+    { type: 'checkbox', width: 44 },
     {
-      field: 'deviceName',
+      field: 'device_name',
       sortable: true,
       title: $t('page.southward.device.name'),
-      type: 'checkbox',
     },
-    { field: 'deviceType', title: $t('page.southward.device.type') },
+    { field: 'device_type', title: $t('page.southward.device.type') },
     {
       field: 'status',
       title: $t('common.status.title'),
@@ -178,7 +201,7 @@ export function useDeviceColumns(
     {
       align: 'right',
       cellRender: {
-        attrs: { nameField: 'deviceName', onClick: onActionClick },
+        attrs: { nameField: 'device_name', onClick: onActionClick },
         name: 'CellOperation',
         options: [
           {
@@ -210,15 +233,20 @@ export function useDeviceColumns(
   ];
 }
 
+export type PointGridRow = Pick<
+  PointPageRecord,
+  'access_mode' | 'data_type' | 'id' | 'key' | 'name' | 'type'
+>;
+
 export function usePointColumns(
-  onActionClick: OnActionClickFn<PointInfo>,
-): VxeTableGridOptions<PointInfo>['columns'] {
+  onActionClick: OnActionClickFn<PointGridRow>,
+): VxeTableGridOptions<PointGridRow>['columns'] {
   return [
+    { type: 'checkbox', width: 44 },
     {
       field: 'name',
       sortable: true,
       title: $t('page.southward.point.name'),
-      type: 'checkbox',
     },
     { field: 'key', title: $t('page.southward.point.key') },
     {
@@ -230,7 +258,7 @@ export function usePointColumns(
       },
     },
     {
-      field: 'dataType',
+      field: 'data_type',
       title: $t('page.southward.point.dataType'),
       cellRender: {
         name: 'CellTag',
@@ -238,7 +266,7 @@ export function usePointColumns(
       },
     },
     {
-      field: 'accessMode',
+      field: 'access_mode',
       title: $t('page.southward.point.accessMode'),
       cellRender: {
         name: 'CellTag',
@@ -270,21 +298,27 @@ export function usePointColumns(
   ];
 }
 
+export type ActionGridRow = Pick<
+  ActionPageRecord,
+  'command' | 'id' | 'name'
+> & {
+  inputCount: number;
+};
+
 export function useActionColumns(
-  onActionClick: OnActionClickFn<ActionInfo>,
-): VxeTableGridOptions<ActionInfo>['columns'] {
+  onActionClick: OnActionClickFn<ActionGridRow>,
+): VxeTableGridOptions<ActionGridRow>['columns'] {
   return [
+    { type: 'checkbox', width: 44 },
     {
       field: 'name',
       sortable: true,
       title: $t('page.southward.action.name'),
-      type: 'checkbox',
     },
     { field: 'command', title: $t('page.southward.action.command') },
     {
-      field: 'inputs',
+      field: 'inputCount',
       title: $t('page.southward.action.parameter.count'),
-      formatter: ({ row }) => row.inputs?.length ?? 0,
     },
     {
       align: 'right',
@@ -374,6 +408,11 @@ export function useDeviceObservabilityColumns(): VxeTableGridOptions<DeviceObser
   return useDeviceObservabilityColumnsByType();
 }
 
+function metricTimestamp(value: string): string {
+  const epoch = Number(value);
+  return epoch > 0 && epoch <= 8.64e15 ? new Date(epoch).toLocaleString() : '-';
+}
+
 export function useDeviceObservabilityColumnsByType(
   collectionType: ChannelInfo['collectionType'] = (CollectionType as any)
     .Collection,
@@ -386,12 +425,12 @@ export function useDeviceObservabilityColumnsByType(
 
   const base = [
     {
-      field: 'deviceName',
+      field: 'device_name',
       title: $t('page.southward.channel.observability.table.device'),
       minWidth: 180,
     },
     {
-      field: 'deviceType',
+      field: 'device_type',
       title: $t('page.southward.channel.observability.table.type'),
       minWidth: 140,
     },
@@ -399,68 +438,66 @@ export function useDeviceObservabilityColumnsByType(
 
   const collectionCols = [
     {
-      field: 'collectSuccessTotal',
+      field: 'collect_success_total',
       title: $t('page.southward.channel.observability.table.ok'),
       width: 90,
     },
     {
-      field: 'collectFailTotal',
+      field: 'collect_fail_total',
       title: $t('page.southward.channel.observability.table.fail'),
       width: 90,
     },
     {
-      field: 'collectTimeoutTotal',
+      field: 'collect_timeout_total',
       title: $t('page.southward.channel.observability.table.timeout'),
       width: 100,
     },
     {
-      field: 'avgCollectLatencyMs',
+      field: 'avg_collect_latency_ms',
       title: $t('page.southward.channel.observability.table.avgLatencyMs'),
       width: 140,
-      formatter: ({ row }) => Number(row.avgCollectLatencyMs ?? 0).toFixed(1),
+      formatter: ({ row }) =>
+        Number(row.avg_collect_latency_ms ?? 0).toFixed(1),
     },
     {
-      field: 'lastCollectLatencyMs',
+      field: 'last_collect_latency_ms',
       title: $t('page.southward.channel.observability.table.lastLatencyMs'),
       width: 140,
-      formatter: ({ row }) => Number(row.lastCollectLatencyMs ?? 0).toFixed(1),
+      formatter: ({ row }) =>
+        Number(row.last_collect_latency_ms ?? 0).toFixed(1),
     },
   ] as Columns;
 
   const reportCols = [
     {
-      field: 'reportSuccessTotal',
+      field: 'report_success_total',
       title: $t('page.southward.channel.observability.table.reportOk'),
       width: 110,
     },
     {
-      field: 'reportDroppedTotal',
+      field: 'report_dropped_total',
       title: $t('page.southward.channel.observability.table.reportDropped'),
       width: 110,
     },
     {
-      field: 'reportFailTotal',
+      field: 'report_fail_total',
       title: $t('page.southward.channel.observability.table.reportFail'),
       width: 110,
     },
     {
-      field: 'lastReportMs',
+      field: 'last_report_ms',
       title: $t('page.southward.channel.observability.table.lastReport'),
       width: 170,
-      formatter: ({ row }) =>
-        row.lastReportMs ? new Date(row.lastReportMs).toLocaleString() : '-',
+      formatter: ({ row }) => metricTimestamp(row.last_report_ms),
     },
   ] as Columns;
 
   const tail = [
     {
-      field: 'lastActivityMs',
+      field: 'last_activity_ms',
       title: $t('page.southward.channel.observability.table.lastActivity'),
       width: 170,
-      formatter: ({ row }) =>
-        row.lastActivityMs
-          ? new Date(row.lastActivityMs).toLocaleString()
-          : '-',
+      formatter: ({ row }) => metricTimestamp(row.last_activity_ms),
     },
   ] as Columns;
 

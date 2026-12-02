@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import type {
   AppQueueQuotaCatalog,
-  AppQueueQuotaChangeStatus,
-  AppQueueQuotaEdit,
   AppQueueQuotaPreview,
-  AppQueueQuotaRequest,
   AppQueueQuotaValues,
 } from '#/api/core/resource-quota';
+import type { AppQueueChangeRequest } from '#/api/generated/app-queue-change-request';
+import type { AppQueueChangeView } from '#/api/generated/app-queue-change-view';
 
 import {
   computed,
@@ -62,6 +61,13 @@ const props = defineProps<{
 const emit = defineEmits<{ changed: [] }>();
 const user = useUserStore();
 
+type QueueEdit = AppQueueChangeRequest['edit'];
+type StoredQueueRequest = {
+  edit: { expectedRevision: string; patch: QueueEdit['patch'] };
+  knownRejected?: boolean;
+  requestId: string;
+};
+
 type Field = keyof AppQueueQuotaValues;
 type FieldValue = AppQueueQuotaValues[Field];
 
@@ -81,7 +87,7 @@ const keys = {
   replyCapacity: 'reply_capacity',
   replyMaxBytes: 'reply_max_bytes',
   replyMaxInFlight: 'reply_max_in_flight',
-} as const satisfies Record<Field, keyof AppQueueQuotaEdit['patch']>;
+} as const satisfies Record<Field, keyof QueueEdit['patch']>;
 
 const groups: { fields: Field[]; key: string }[] = [
   {
@@ -119,14 +125,14 @@ const uuidFormat = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 const maxAmount = 18_446_744_073_709_551_615n;
 
 const source = shallowRef<AppQueueQuotaCatalog>();
-const stored = shallowRef<AppQueueQuotaRequest>();
-const result = shallowRef<AppQueueQuotaChangeStatus>();
+const stored = shallowRef<AppQueueChangeRequest>();
+const result = shallowRef<AppQueueChangeView>();
 const knownRejected = ref(false);
 const receiptMissing = ref(false);
 const draft = shallowRef<AppQueueQuotaValues>();
 const draftRevision = ref('');
 const reviewed = shallowRef<AppQueueQuotaPreview>();
-const editBeingReviewed = shallowRef<AppQueueQuotaEdit>();
+const editBeingReviewed = shallowRef<QueueEdit>();
 const open = ref(false);
 const checking = ref(false);
 const submitting = ref(false);
@@ -264,8 +270,7 @@ function rehydrate() {
   try {
     const raw = localStorage.getItem(key);
     if (!raw) return;
-    const request: AppQueueQuotaRequest & { knownRejected?: boolean } =
-      JSON.parse(raw);
+    const request: StoredQueueRequest = JSON.parse(raw);
     const patch = request.edit?.patch;
     if (
       !uuidFormat.test(request.requestId) ||
@@ -278,29 +283,43 @@ function rehydrate() {
       fault.value = text('receiptUnavailable');
       return;
     }
-    stored.value = { edit: request.edit, requestId: request.requestId };
+    stored.value = {
+      edit: { expected_revision: request.edit.expectedRevision, patch },
+      request_id: request.requestId,
+    };
     knownRejected.value = request.knownRejected === true;
   } catch {
     fault.value = text('receiptUnavailable');
   }
 }
 
+function storedRequest(request: AppQueueChangeRequest, rejected?: true) {
+  const value: StoredQueueRequest = {
+    edit: {
+      expectedRevision: request.edit.expected_revision,
+      patch: request.edit.patch,
+    },
+    requestId: request.request_id,
+    ...(rejected ? { knownRejected: true } : {}),
+  };
+  return JSON.stringify(value);
+}
+
 function validateReceipt(
-  value: AppQueueQuotaChangeStatus,
-  request: AppQueueQuotaRequest,
+  value: AppQueueChangeView,
+  request: AppQueueChangeRequest,
 ) {
   return (
-    sameScope(value.receipt.appId) &&
-    value.receipt.requestId === request.requestId &&
-    value.receipt.edit.expectedRevision === request.edit.expectedRevision &&
+    sameScope(value.receipt.app_id) &&
+    value.receipt.request_id === request.request_id &&
+    value.receipt.edit.expected_revision === request.edit.expected_revision &&
     Object.keys(request.edit.patch).length ===
       Object.values(value.receipt.edit.patch).filter(
         (value) => value !== null && value !== undefined,
       ).length &&
     Object.entries(request.edit.patch).every(
       ([key, amount]) =>
-        value.receipt.edit.patch[key as keyof AppQueueQuotaEdit['patch']] ===
-        amount,
+        value.receipt.edit.patch[key as keyof QueueEdit['patch']] === amount,
     )
   );
 }
@@ -312,7 +331,10 @@ async function refreshReceipt() {
   receiptMissing.value = false;
   fault.value = '';
   try {
-    const found = await findAppQueueQuotaChange(props.appId, pending.requestId);
+    const found = await findAppQueueQuotaChange(
+      props.appId,
+      pending.request_id,
+    );
     if (disposed || stored.value !== pending) return;
     if (found && validateReceipt(found, pending)) {
       result.value = found;
@@ -358,8 +380,8 @@ function review() {
     modified.value.length === 0
   )
     return;
-  const edit: AppQueueQuotaEdit = {
-    expectedRevision: source.value.desiredRevision,
+  const edit: QueueEdit = {
+    expected_revision: source.value.desiredRevision,
     patch: Object.fromEntries(
       modified.value.map((field) => [keys[field], draft.value?.[field]]),
     ),
@@ -391,7 +413,7 @@ function review() {
   })();
 }
 
-async function send(request: AppQueueQuotaRequest) {
+async function send(request: AppQueueChangeRequest) {
   const owner = storageKey.value;
   if (!owner || submitting.value || !source.value?.canChange) return;
   submitting.value = true;
@@ -411,10 +433,7 @@ async function send(request: AppQueueQuotaRequest) {
         ?.status;
       if (status === 409 || status === 422 || status === 400) {
         try {
-          localStorage.setItem(
-            owner,
-            JSON.stringify({ ...request, knownRejected: true }),
-          );
+          localStorage.setItem(owner, storedRequest(request, true));
           knownRejected.value = true;
         } catch {
           // Keep the original request as unresolved if the rejection could not be retained.
@@ -440,14 +459,14 @@ function submit() {
     !edit ||
     !source.value?.canChange ||
     !owner ||
-    edit.expectedRevision !== source.value.desiredRevision ||
+    edit.expected_revision !== source.value.desiredRevision ||
     busy.value
   ) {
     return;
   }
-  const request: AppQueueQuotaRequest = { edit, requestId: requestId() };
+  const request: AppQueueChangeRequest = { edit, request_id: requestId() };
   try {
-    localStorage.setItem(owner, JSON.stringify(request));
+    localStorage.setItem(owner, storedRequest(request));
   } catch {
     fault.value = text('cannotRetain');
     return;
@@ -582,20 +601,20 @@ onBeforeUnmount(() => {
         <DescriptionsItem :label="quotaText('operationId')">
           <TypographyText
             code
-            :copyable="{ text: receipt.operationId }"
-            :title="receipt.operationId"
+            :copyable="{ text: receipt.operation_id }"
+            :title="receipt.operation_id"
           >
-            {{ receipt.operationId.slice(0, 8) }}
+            {{ receipt.operation_id.slice(0, 8) }}
           </TypographyText>
         </DescriptionsItem>
         <DescriptionsItem :label="quotaText('apps.desiredRevision')">
-          {{ amount(receipt.desiredRevision) }}
+          {{ amount(receipt.desired_revision) }}
         </DescriptionsItem>
         <DescriptionsItem
           v-if="result?.running"
           :label="quotaText('apps.runningRevision')"
         >
-          {{ amount(result.running.policyRevision) }}
+          {{ amount(result.running.policy_revision) }}
         </DescriptionsItem>
       </Descriptions>
       <div v-if="unsettled" class="flex flex-wrap gap-2">

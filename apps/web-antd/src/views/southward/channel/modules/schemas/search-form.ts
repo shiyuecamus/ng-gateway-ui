@@ -38,28 +38,6 @@ export function useChannelSearchFormSchema(): VbenFormSchema[] {
       fieldName: 'status',
       label: $t('common.status.title'),
     },
-    {
-      component: 'DatePicker',
-      fieldName: 'startTime',
-      label: $t('common.baseInfo.startTime'),
-      componentProps: {
-        type: 'datetime',
-        clearable: true,
-        showTime: true,
-        valueFormat: 'YYYY-MM-DDTHH:mm:ss.SSSZZ',
-      },
-    },
-    {
-      component: 'DatePicker',
-      fieldName: 'endTime',
-      label: $t('common.baseInfo.endTime'),
-      componentProps: {
-        type: 'datetime',
-        clearable: true,
-        showTime: true,
-        valueFormat: 'YYYY-MM-DDTHH:mm:ss.SSSZZ',
-      },
-    },
   ];
 }
 

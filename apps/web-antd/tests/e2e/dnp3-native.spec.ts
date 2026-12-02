@@ -403,7 +403,7 @@ for (const slow of [false, true]) {
       };
       const records: unknown[] = [];
       const terminal = async (
-        receipt: { operationId: string },
+        receipt: { operation_id: string },
         state: string,
       ) => {
         await expect
@@ -413,7 +413,7 @@ for (const slow of [false, true]) {
               gateway,
               token,
               'GET',
-              `/control/operations/${receipt.operationId}`,
+              `/control/operations/${receipt.operation_id}`,
             );
             return detail.operation.state;
           })
@@ -423,7 +423,7 @@ for (const slow of [false, true]) {
           gateway,
           token,
           'GET',
-          `/control/operations/${receipt.operationId}`,
+          `/control/operations/${receipt.operation_id}`,
         );
         records.push(detail);
         return detail;
@@ -450,7 +450,7 @@ for (const slow of [false, true]) {
           (event: { state: string }) => event.state === 'selected',
         ),
       ).toBe(true);
-      let lastOperation = written.operationId;
+      let lastOperation = written.operation_id;
       if (slow) {
         await expect
           .poll(
@@ -500,7 +500,7 @@ for (const slow of [false, true]) {
             { ...expectation, params, idempotencyKey: randomUUID() },
           );
           await terminal(receipt, state);
-          lastOperation = receipt.operationId;
+          lastOperation = receipt.operation_id;
           if (command === 'analog-direct')
             await expect(row('dnp3-ao')).toContainText('25.5');
         }

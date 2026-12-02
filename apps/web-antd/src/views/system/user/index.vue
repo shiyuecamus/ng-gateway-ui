@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import type { VbenFormProps } from '@vben/common-ui';
-import type { UserInfo } from '@vben/types';
+
+import type { UserGridRow } from './modules/schemas/table-columns';
 
 import type { OnActionClickParams, VxeGridProps } from '#/adapter/vxe-table';
 
@@ -21,6 +22,7 @@ import { CommonStatus, EntityType } from '@vben/types';
 
 import { Button, Input, message, Switch } from 'ant-design-vue';
 
+import { gridPageTotal } from '#/adapter/page-total';
 import { useVbenVxeGrid } from '#/adapter/vxe-table';
 import {
   changeUserStatus,
@@ -45,7 +47,7 @@ const formOptions: VbenFormProps = {
   submitOnEnter: false,
 };
 
-const gridOptions: VxeGridProps<UserInfo> = {
+const gridOptions: VxeGridProps<UserGridRow> = {
   checkboxConfig: {
     highlight: true,
     labelField: 'name',
@@ -63,11 +65,16 @@ const gridOptions: VxeGridProps<UserInfo> = {
     },
     ajax: {
       query: async ({ page }, formValues) => {
-        return await fetchUserPage({
-          page: page.currentPage,
-          pageSize: page.pageSize,
-          ...formValues,
+        const { total, ...result } = await fetchUserPage({
+          page: String(page.currentPage),
+          page_size: String(page.pageSize),
+          username: formValues?.username,
+          status: formValues?.status,
+          start_time: formValues?.startTime,
+          end_time: formValues?.endTime,
         });
+        const records: UserGridRow[] = result.records;
+        return { ...result, records, total: gridPageTotal(total) };
       },
     },
   },
@@ -89,7 +96,7 @@ const [FormDrawer, formDrawerApi] = useVbenDrawer({
   connectedComponent: UserForm,
 });
 
-function onActionClick({ code, row }: OnActionClickParams<UserInfo>) {
+function onActionClick({ code, row }: OnActionClickParams<UserGridRow>) {
   switch (code) {
     case 'assignRole': {
       handleAssignRole(row);
@@ -126,7 +133,7 @@ const handleCreate = () => {
     .open();
 };
 
-const handleEdit = (row: UserInfo) => {
+const handleEdit = (row: UserGridRow) => {
   formDrawerApi
     .setData({
       type: FormOpenType.EDIT,
@@ -140,7 +147,7 @@ const handleEdit = (row: UserInfo) => {
     .open();
 };
 
-const handleResetPassword = (row: UserInfo) => {
+const handleResetPassword = (row: UserGridRow) => {
   prompt({
     component: () => {
       // 获取弹窗上下文。注意：只能在setup或者函数式组件中调用
@@ -179,10 +186,10 @@ const handleResetPassword = (row: UserInfo) => {
 const [RolesModal, rolesModal] = useVbenModal({
   connectedComponent: RoleAssignments,
 });
-const handleAssignRole = (row: UserInfo) =>
+const handleAssignRole = (row: UserGridRow) =>
   rolesModal.setData({ id: row.id }).open();
 
-const handleDelete = async (row: UserInfo) => {
+const handleDelete = async (row: UserGridRow) => {
   confirm({
     content: $t('common.action.deleteConfirm', {
       entityType: $t(`entity.${EntityType.USER.toLowerCase()}`),
@@ -205,7 +212,7 @@ const handleDelete = async (row: UserInfo) => {
     .catch(() => {});
 };
 
-const toggleStatus = async (row: UserInfo) => {
+const toggleStatus = async (row: UserGridRow) => {
   const status =
     row.status === CommonStatus.ENABLED
       ? CommonStatus.DISABLED

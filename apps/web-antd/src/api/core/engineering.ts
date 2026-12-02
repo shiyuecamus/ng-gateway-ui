@@ -1,7 +1,37 @@
 import type { RequestResponse } from '@vben/request';
-import type { ChannelInfo, ConnectionPolicy } from '@vben/types';
 
 import type { MmsAlternateAccess, MmsName } from './capability';
+
+import type { EngineeringBrowseRequest } from '#/api/generated/engineering-browse-request';
+import type { EngineeringBrowseView } from '#/api/generated/engineering-browse-view';
+import type { EngineeringCaptureRequest } from '#/api/generated/engineering-capture-request';
+import type { EngineeringCaptureView } from '#/api/generated/engineering-capture-view';
+import type { EngineeringCommitRequest } from '#/api/generated/engineering-commit-request';
+import type { EngineeringCommitView } from '#/api/generated/engineering-commit-view';
+import type { EngineeringCompareRequest } from '#/api/generated/engineering-compare-request';
+import type { EngineeringCompareView } from '#/api/generated/engineering-compare-view';
+import type { EngineeringContractRequest } from '#/api/generated/engineering-contract-request';
+import type { EngineeringContractView } from '#/api/generated/engineering-contract-view';
+import type { EngineeringPreviewRequest } from '#/api/generated/engineering-preview-request';
+import type { EngineeringPreviewView } from '#/api/generated/engineering-preview-view';
+import type {
+  BrowseComponent,
+  ControlPolicy,
+  EngineeringPublicationRequest,
+  Field as GooseField,
+  Point as GoosePoint,
+  Source as GooseSource,
+  FieldTarget as MappingField,
+  PointMapping as WirePoint,
+  MappingPurpose as WirePurpose,
+  ReportMapping as WireReport,
+} from '#/api/generated/engineering-publication-request';
+import type { EngineeringPublicationView } from '#/api/generated/engineering-publication-view';
+import type { EngineeringPublishRequest } from '#/api/generated/engineering-publish-request';
+import type {
+  IedContract as DocumentContract,
+  EngineeringPublishView,
+} from '#/api/generated/engineering-publish-view';
 
 import { requestClient } from '#/api/request';
 
@@ -52,7 +82,7 @@ export type NsdIdentity =
 
 export type NsdRole = NsdIdentity['role'];
 
-export interface AssetInfo {
+interface EngineeringSourceEvidence {
   digest: string;
   sizeBytes: number;
   source:
@@ -83,64 +113,25 @@ export interface AssetInfo {
   createdAt: string;
 }
 
-export interface ServerPreview {
-  index: number;
-  iedName: null | string;
-  accessPointCount: number;
-  logicalDeviceCount: number;
-  logicalNodeCount: number;
-  reportCount: number;
-  gooseCount: number;
-}
+export type AssetInfo = EngineeringCommitView;
+export type AssetPreview = EngineeringPreviewView;
+export type ServerPreview = AssetPreview['servers'][number];
 
-export interface AssetPreview {
-  asset: AssetInfo;
-  totalServers: number;
-  offset: number;
-  servers: ServerPreview[];
-}
-
-export interface NodeComponent {
-  name: string;
-  indices: number[];
-}
-
-export type BrowseLocation =
-  | {
-      accessPoint: string;
-      kind: 'addressParameters';
-      network: number;
-      server: number;
-    }
-  | { accessPoint: string; kind: 'networkAddresses'; server: number }
-  | {
-      dataSet: string;
-      domain: string;
-      kind: 'dataSetMembers';
-      logicalNode: string;
-      server: number;
-    }
-  | {
-      domain: string;
-      kind: 'data' | 'enumerationValues';
-      logicalNode: string;
-      path: NodeComponent[];
-      server: number;
-    }
-  | {
-      domain: string;
-      kind: 'dataSets' | 'reportControls';
-      logicalNode: string;
-      server: number;
-    }
-  | { domain: string; kind: 'logicalNodes'; server: number }
-  | { kind: 'accessPoints' | 'logicalDevices'; server: number };
-
-export interface BrowseRequest {
-  location: BrowseLocation;
-  offset: number;
-  limit: number;
-}
+export type BrowsePage = EngineeringBrowseView;
+export type BrowseRequest = EngineeringBrowseRequest;
+export type BrowseLocation = BrowsePage['location'];
+export type BrowseNode = BrowsePage['nodes'][number];
+export type BrowseDeclaration = BrowseNode['declaration'];
+export type BrowseDimension = Extract<
+  BrowseDeclaration,
+  { kind: 'data' }
+>['array_dimensions'][number];
+export type BrowseAlternateAccess = NonNullable<
+  Extract<
+    BrowseDeclaration,
+    { kind: 'data_set_member' }
+  >['variable']['alternate_access']
+>;
 
 export type DataDeclaration =
   | { cdc: null | string; kind: 'dataObject' }
@@ -175,187 +166,12 @@ export interface ArrayDimension {
   };
 }
 
-export type BrowseDeclaration =
-  | {
-      arrayDimensions: ArrayDimension[];
-      definition: DataDeclaration;
-      domain: string;
-      functionalConstraint: null | string;
-      functionalConstraints: string[];
-      indices: number[];
-      kind: 'data';
-      path: NodeComponent[];
-      projections: {
-        arrayDimensions: ArrayDimension[];
-        componentCount: number;
-        functionalConstraint: string;
-        structurePacked: boolean | null;
-      }[];
-    }
-  | {
-      confRev: number;
-      dataSet: null | { domain: string; logicalNode: string; name: string };
-      evidence:
-        | {
-            enabled: boolean;
-            entryIdHex: null | string;
-            generalInterrogation: boolean;
-            kind: 'observed';
-            ownerHex: null | string;
-            purgeBuffer: boolean | null;
-            reservation: boolean | null;
-            reservationTimeSeconds: null | number;
-            sequenceNumber: number;
-            timeOfEntryHex: null | string;
-          }
-        | {
-            instanceNumber: null | number;
-            kind: 'declared';
-            templateName: string;
-          };
-      kind: 'reportControl';
-      reportId: null | string;
-      reportKind: 'buffered' | 'unbuffered';
-    }
-  | { declaredClass: null | string; kind: 'logicalNode' }
-  | { declaredInstance: null | string; domain: string; kind: 'logicalDevice' }
-  | { index: number; kind: 'networkAddress' }
-  | { kind: 'accessPoint' }
-  | { kind: 'addressParameter'; value: string }
-  | { kind: 'dataSet'; observedDeletable: boolean | null }
-  | {
-      kind: 'dataSetMember';
-      memberIndex: number;
-      variable: { alternate_access: MmsAlternateAccess | null; name: MmsName };
-    }
-  | { kind: 'enumerationValue'; ordinal: number };
-
-export interface BrowseNode {
-  name: string;
-  declaration: BrowseDeclaration;
-  childCount: null | number;
-  target: BrowseLocation | null;
-}
-
-export type ComparisonStatus =
-  | 'agreement'
-  | 'conflict'
-  | 'declaredOnly'
-  | 'observedOnly'
-  | 'unknown';
-export type ComparisonReason =
-  | 'accessRights'
-  | 'arrayDimensions'
-  | 'arrayPacking'
-  | 'bufferTime'
-  | 'changeTriggers'
-  | 'configurationRevision'
-  | 'dataObjectCdc'
-  | 'defaultValues'
-  | 'deviceEdition'
-  | 'enumerationLabels'
-  | 'iedName'
-  | 'instanceValues'
-  | 'integrityPeriod'
-  | 'logicalNodeClass'
-  | 'member'
-  | 'orderedMembers'
-  | 'presence'
-  | 'reportAllocation'
-  | 'reportDataSet'
-  | 'reportId'
-  | 'reportKind'
-  | 'reportOptions'
-  | 'reportTriggers'
-  | 'representation'
-  | 'structurePacking'
-  | 'transience'
-  | 'valueKind';
-
-export interface ComparisonRequest {
-  declaration: { digest: string; server: number };
-  observation: { digest: string; server: number };
-  domains: string[];
-  statuses: ComparisonStatus[];
-  offset: number;
-  limit: number;
-}
-
-export type ComparisonEvidence =
-  | { axes: ArrayDimension[]; kind: 'dimensions' }
-  | {
-      bufferTimeMs: number;
-      confRev: number;
-      dataSet: null | { domain: string; logicalNode: string; name: string };
-      evidence: Extract<
-        BrowseDeclaration,
-        { kind: 'reportControl' }
-      >['evidence'];
-      integrityPeriodMs: number;
-      kind: 'report';
-      options: {
-        bufferOverflow: boolean | null;
-        confRev: boolean;
-        dataReference: boolean;
-        dataSetName: boolean;
-        entryId: boolean;
-        reasonForInclusion: boolean;
-        reportTimeStamp: boolean;
-        sequenceNumber: boolean;
-      };
-      reportId: null | string;
-      reportKind: 'buffered' | 'unbuffered';
-      triggers: {
-        dataChange: boolean;
-        dataUpdate: boolean;
-        generalInterrogation: boolean | null;
-        integrity: boolean;
-        qualityChange: boolean;
-      };
-    }
-  | { count: null | number; kind: 'declarationValues' }
-  | {
-      dataChange: boolean;
-      dataUpdate: boolean;
-      kind: 'changeTriggers';
-      qualityChange: boolean;
-    }
-  | { definition: DataDeclaration; kind: 'representation' }
-  | { kind: 'boolean'; value: boolean | null }
-  | { kind: 'dataSet'; memberCount: number }
-  | { kind: 'enumeration'; labelCount: number; typeId: string }
-  | {
-      kind: 'member';
-      variable: { alternate_access: MmsAlternateAccess | null; name: MmsName };
-    }
-  | { kind: 'text'; value: null | string };
-
-export interface ComparisonFinding {
-  location: {
-    domain: string;
-    functionalConstraint: null | string;
-    logicalNode: null | string;
-    memberIndex: null | number;
-    path: string[];
-  };
-  status: ComparisonStatus;
-  reason: ComparisonReason;
-  declaration: ComparisonEvidence | null;
-  observation: ComparisonEvidence | null;
-}
-
-export interface ComparisonPage {
-  declaration: AssetInfo;
-  observation: AssetInfo;
-  declarationServer: number;
-  observationServer: number;
-  domains: string[];
-  summary: Record<ComparisonStatus, number>;
-  total: number;
-  totalFacts: number;
-  offset: number;
-  findings: ComparisonFinding[];
-}
+export type ComparisonPage = EngineeringCompareView;
+export type ComparisonRequest = EngineeringCompareRequest;
+export type ComparisonFinding = ComparisonPage['findings'][number];
+export type ComparisonStatus = ComparisonFinding['status'];
+export type ComparisonReason = ComparisonFinding['reason'];
+export type ComparisonEvidence = NonNullable<ComparisonFinding['declaration']>;
 
 /** Exact immutable source selection; preflight is independent of runtime activation. */
 export interface GooseSourceRequest {
@@ -590,7 +406,12 @@ export interface GooseSourcePlan {
       object: string;
       relationship: {
         checked: number;
-        status: ComparisonStatus;
+        status:
+          | 'agreement'
+          | 'conflict'
+          | 'declaredOnly'
+          | 'observedOnly'
+          | 'unknown';
         unknown: number;
       };
     }[];
@@ -602,13 +423,13 @@ export interface GooseSourcePlan {
       objects: NamespaceObject[];
       unresolved: boolean;
     }[];
-    originals: AssetInfo[];
+    originals: EngineeringSourceEvidence[];
     presenceApplicability: NamespaceProfileApplicability;
     profileApplicability: NamespaceProfileApplicability;
     runtimeQualified: boolean;
   };
-  declaration: AssetInfo;
-  observation: AssetInfo;
+  declaration: EngineeringSourceEvidence;
+  observation: EngineeringSourceEvidence;
   selection: GooseSourceRequest;
   dataSet: string;
   gooseId: string;
@@ -676,14 +497,6 @@ export function compareEngineering(
   });
 }
 
-export interface BrowsePage {
-  digest: string;
-  location: BrowseLocation;
-  total: number;
-  offset: number;
-  nodes: BrowseNode[];
-}
-
 const root = '/engineering/iec61850';
 const source = (digest: string) => `${root}/assets/${digest}`;
 
@@ -691,10 +504,14 @@ export function getEngineeringStatus(signal: AbortSignal) {
   return requestClient.get<EngineeringStatus>(`${root}/status`, { signal });
 }
 
-export function uploadScl(file: File, signal: AbortSignal) {
+function uploadForm(input: EngineeringCommitRequest) {
   const body = new FormData();
-  body.append('file', file);
-  return requestClient.post<AssetInfo>(`${root}/assets`, body, {
+  body.append('file', input.file);
+  return body;
+}
+
+export function uploadScl(file: File, signal: AbortSignal) {
+  return requestClient.post<AssetInfo>(`${root}/assets`, uploadForm({ file }), {
     headers: { 'Content-Type': 'multipart/form-data' },
     signal,
     timeout: 35_000,
@@ -702,23 +519,27 @@ export function uploadScl(file: File, signal: AbortSignal) {
 }
 
 export function uploadSupportingDocument(file: File, signal: AbortSignal) {
-  const body = new FormData();
-  body.append('file', file);
-  return requestClient.post<AssetInfo>(`${root}/documents`, body, {
-    headers: { 'Content-Type': 'multipart/form-data' },
-    signal,
-    timeout: 25_000,
-  });
+  return requestClient.post<AssetInfo>(
+    `${root}/documents`,
+    uploadForm({ file }),
+    {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      signal,
+      timeout: 25_000,
+    },
+  );
 }
 
 export function uploadNsd(file: File, role: NsdRole, signal: AbortSignal) {
-  const body = new FormData();
-  body.append('file', file);
-  return requestClient.post<AssetInfo>(`${root}/nsd?role=${role}`, body, {
-    headers: { 'Content-Type': 'multipart/form-data' },
-    signal,
-    timeout: 35_000,
-  });
+  return requestClient.post<AssetInfo>(
+    `${root}/nsd?role=${role}`,
+    uploadForm({ file }),
+    {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      signal,
+      timeout: 35_000,
+    },
+  );
 }
 
 export function getEngineeringAsset(digest: string, signal: AbortSignal) {
@@ -726,17 +547,17 @@ export function getEngineeringAsset(digest: string, signal: AbortSignal) {
 }
 
 export function captureEngineeringSnapshot(
-  request: {
-    channelId: number;
-    configurationRevision: string;
-    domains: string[];
-  },
+  request: EngineeringCaptureRequest,
   signal: AbortSignal,
 ) {
-  return requestClient.post<AssetInfo>(`${root}/snapshots`, request, {
-    signal,
-    timeout: 300_000,
-  });
+  return requestClient.post<EngineeringCaptureView>(
+    `${root}/snapshots`,
+    request,
+    {
+      signal,
+      timeout: 300_000,
+    },
+  );
 }
 
 export function previewEngineeringAsset(
@@ -745,8 +566,9 @@ export function previewEngineeringAsset(
   limit: number,
   signal: AbortSignal,
 ) {
+  const params: EngineeringPreviewRequest = { limit, offset };
   return requestClient.get<AssetPreview>(`${source(digest)}/preview`, {
-    params: { limit, offset },
+    params,
     signal,
     timeout: 20_000,
   });
@@ -774,218 +596,49 @@ export async function downloadEngineeringOriginal(
   return response.data;
 }
 
-export interface FieldTarget {
-  functionalConstraint?: null | string;
-  domain: string;
-  logicalNode: string;
-  path: NodeComponent[];
-}
-export interface ControlPolicy {
-  expectedControlModel: number;
-  originCategory: number;
-  originIdentifierHex: string;
-  synchronismCheck: boolean;
-  interlockingCheck: boolean;
-  test: boolean;
-  sboClass: 'operateMany' | 'operateOnce' | null;
-  selectionTimeoutMs: null | number;
-  terminationTimeoutMs: null | number;
-}
+type Named<T> = Exclude<T, readonly unknown[]>;
+
+export type FieldTarget = Omit<Named<MappingField>, 'path'> & {
+  path: Named<BrowseComponent>[];
+};
 export type MappingPurpose =
-  | { kind: 'control'; policy: ControlPolicy; target: FieldTarget }
-  | { kind: 'parameterWrite'; target: FieldTarget }
-  | {
-      kind: 'read';
+  | (Pick<Extract<WirePurpose, { kind: 'control' }>, 'kind'> & {
+      policy: Named<ControlPolicy>;
+      target: FieldTarget;
+    })
+  | (Pick<Extract<WirePurpose, { kind: 'parameter_write' }>, 'kind'> & {
+      target: FieldTarget;
+    })
+  | (Pick<Extract<WirePurpose, { kind: 'read' }>, 'kind'> & {
       quality: FieldTarget | null;
-      sourceTime: FieldTarget | null;
+      source_time: FieldTarget | null;
       value: FieldTarget;
-    };
-export interface PointMapping {
-  name: string;
-  key: string;
-  type: 0 | 1;
-  unit: null | string;
+    });
+export type PointMapping = Omit<Named<WirePoint>, 'purpose'> & {
   purpose: MappingPurpose;
-}
-export interface ReportPointMapping {
-  pointIndex: number;
-  valueMember: number;
-  qualityMember: null | number;
-  timeMember: null | number;
-}
-export type ReportReservation =
-  | { kind: 'brImplicitNoReservationField' }
-  | { kind: 'brTimed'; seconds: number }
-  | { kind: 'urUnreserved' };
-export interface ReportMapping {
-  domain: string;
-  logicalNode: string;
-  reportName: string;
-  reportId: string;
-  reservation: ReportReservation;
-  points: ReportPointMapping[];
-}
-export interface MappingRequest {
-  server: number;
-  accessPoint: null | string;
-  points: PointMapping[];
-  reports: ReportMapping[];
-}
-export interface MappingPreview {
-  digest: string;
-  server: number;
-  accessPoint: null | string;
-  devices: { declaredInstance: null | string; domain: string }[];
-  points: {
-    accessMode: number;
-    dataType: number;
-    deviceIndex: number;
-    driverConfig: Record<string, unknown>;
-    key: string;
-    name: string;
-    type: 0 | 1;
-    unit: null | string;
-  }[];
-  reports: {
-    confRev: number;
-    dataSet: unknown;
-    kind: string;
-    members: unknown[];
-    points: ReportPointMapping[];
-    rcb: unknown;
-    reportId: string;
-    reservation: ReportReservation;
-  }[];
-}
-export type StandardPart =
-  | 'acsi72'
-  | 'dataClasses73'
-  | 'logicalNodes74'
-  | 'mapping81'
-  | 'scl6'
-  | 'semantics71';
-export type DocumentRole =
-  | 'mics'
-  | 'pics'
-  | 'pixit'
-  | 'standardReference'
-  | 'tics'
-  | 'vendorDocumentation';
-export interface SubstitutionDeclaration {
-  support: 'supported' | 'unsupported';
-  source: string;
-  locator: string;
-  objects: {
-    domain: string;
-    logicalNode: string;
-    path: { indices: number[]; name: string }[];
-  }[];
-}
+};
+export type ReportMapping = Named<WireReport>;
 
-export interface IedContract {
-  manufacturer: null | string;
-  model: null | string;
-  firmware: null | string;
-  domains: string[];
-  documents: {
-    digest: string;
-    label: string;
-    locator: null | string;
-    roles: DocumentRole[];
-  }[];
-  substitution: SubstitutionDeclaration[];
-  parts: {
-    edition: { amendment: number; major: number };
-    part: StandardPart;
-    publication: string;
-    sources: string[];
-  }[];
-}
-
-export interface GoosePublicationSource {
-  id: string;
-  selection: GooseSourceRequest;
-  publisher: [number, number, number, number, number, number];
-  tag:
-    | { identifier: number; kind: 'tagged'; priority: number }
-    | { kind: 'untagged' };
-  trafficDomain: 'normal' | 'simulated';
-  talMultiplier: number;
-  expiryOffsetMs: number;
-  maxTalMs: number;
-  recoveryConfirmations: number;
-}
-export interface GoosePublicationField {
-  memberIndex: number;
-  path: (number | string)[];
-}
-export interface GoosePublicationPoint {
-  sourceIndex: number;
-  name: string;
-  key: string;
-  type: 0 | 1;
-  unit: null | string;
-  value: GoosePublicationField;
+export type GoosePublicationSource = Named<GooseSource>;
+export type GoosePublicationField = Named<GooseField>;
+export type GoosePublicationPoint = Omit<
+  Named<GoosePoint>,
+  'quality' | 'source_time' | 'value'
+> & {
   quality: GoosePublicationField | null;
-  sourceTime: GoosePublicationField | null;
-}
-export type PublicationAcquisition =
-  | { contract: IedContract; mapping: MappingRequest; protocol: 'mms' }
-  | {
-      mapping: {
-        devices: { domain: string; name: string }[];
-        points: GoosePublicationPoint[];
-        sources: GoosePublicationSource[];
-      };
-      protocol: 'goose';
-    };
-export interface PublicationMapping {
-  digest: string;
-  devices: MappingPreview['devices'];
-  points: MappingPreview['points'];
-  acquisition:
-    | {
-        accessPoint: null | string;
-        protocol: 'mms';
-        reports: MappingPreview['reports'];
-        server: number;
-      }
-    | {
-        deviceNames: string[];
-        protocol: 'goose';
-        sources: {
-          declarations: { contract: IedContract; snapshotDigest: string };
-          dependencies: string[];
-          source: GoosePublicationSource;
-        }[];
-      };
-}
+  source_time: GoosePublicationField | null;
+  value: GoosePublicationField;
+};
 
-export interface PublicationRequest {
-  target:
-    | { baseRevision: string; channelId: number; kind: 'replace' }
-    | { kind: 'create' };
-  channel: {
-    connectionConfig: Record<string, unknown>;
-    connectionPolicy: ConnectionPolicy;
-    driverId: number;
-    name: string;
-    period: null | number;
-    reportType: 0 | 1;
-    status: 0 | 1;
-  };
-  acquisition: PublicationAcquisition;
-}
-export interface PublicationPreview {
-  previewDigest: string;
-  currentConfiguration: ChannelInfo['configuration'];
-  mapping: PublicationMapping;
-  deviceIds: (null | number)[];
-  pointIds: (null | number)[];
-  removed: { id: number; kind: string; name: string }[];
-  contract: IedContract | null;
-}
-export interface EngineeringPublicationRecord {
+export type PublicationRequest = Named<EngineeringPublicationRequest>;
+export type PublicationPreview = EngineeringPublicationView;
+export type PublicationReceipt = EngineeringPublishView;
+export type IedContract = DocumentContract;
+export type StandardPart = IedContract['parts'][number]['part'];
+export type DocumentRole = IedContract['documents'][number]['roles'][number];
+export type SubstitutionDeclaration = IedContract['substitution'][number];
+
+interface CapturedPublicationRecord {
   channelId: number;
   desiredRevision: string;
   baseRevision: null | string;
@@ -994,22 +647,13 @@ export interface EngineeringPublicationRecord {
   publishedBy: string;
   createdAt: string;
 }
-export interface PublicationReceipt {
-  publication: EngineeringPublicationRecord;
-  configuration: NonNullable<ChannelInfo['configuration']>;
-  contract: IedContract | null;
-}
-export interface IedContractRecord {
-  publication: EngineeringPublicationRecord;
-  contract: IedContract;
-}
 
 export type CapturedDeclarations =
   | {
       kind: 'published';
       snapshot: {
         contract: IedContract;
-        publication: EngineeringPublicationRecord;
+        publication: CapturedPublicationRecord;
       };
     }
   | { kind: 'unrecorded' };
@@ -1017,8 +661,11 @@ export type CapturedDeclarations =
 export type CapturedDeclarationProvenance =
   | { kind: 'published'; snapshotDigest: string }
   | { kind: 'unrecorded' };
-export function getIedContract(channelId: number, signal: AbortSignal) {
-  return requestClient.get<IedContractRecord | null>(
+export function getIedContract(
+  channelId: EngineeringContractRequest['channel_id'],
+  signal: AbortSignal,
+) {
+  return requestClient.get<EngineeringContractView>(
     `${root}/channels/${channelId}/contract`,
     { signal },
   );
@@ -1040,9 +687,13 @@ export function publishEngineering(
   previewDigest: string,
   signal: AbortSignal,
 ) {
+  const request: EngineeringPublishRequest = {
+    proposal,
+    preview_digest: previewDigest,
+  };
   return requestClient.post<PublicationReceipt>(
     `${source(digest)}/publish`,
-    { proposal, previewDigest },
+    request,
     { signal, timeout: 45_000 },
   );
 }

@@ -141,10 +141,10 @@ async function download() {
           <DescriptionsItem
             :label="$t('page.southward.channel.certificate.status')"
           >
-            <Tag :color="publicCertificate.validNow ? 'green' : 'orange'">
+            <Tag :color="publicCertificate.valid_now ? 'green' : 'orange'">
               {{
                 $t(
-                  publicCertificate.validNow
+                  publicCertificate.valid_now
                     ? 'page.southward.channel.certificate.valid'
                     : 'page.southward.channel.certificate.invalid',
                 )
@@ -153,7 +153,7 @@ async function download() {
           </DescriptionsItem>
           <DescriptionsItem label="ApplicationUri">
             <Tag
-              v-for="uri in publicCertificate.applicationUris"
+              v-for="uri in publicCertificate.application_uris"
               :key="uri"
               color="blue"
               class="max-w-full whitespace-normal break-all"
@@ -164,18 +164,19 @@ async function download() {
           <DescriptionsItem label="SAN">
             {{
               [
-                ...publicCertificate.dnsNames,
-                ...publicCertificate.ipAddresses,
+                ...publicCertificate.dns_names,
+                ...publicCertificate.ip_addresses,
               ].join(', ')
             }}
           </DescriptionsItem>
           <DescriptionsItem
             :label="$t('page.southward.channel.certificate.validity')"
           >
-            {{ publicCertificate.notBefore }} – {{ publicCertificate.notAfter }}
+            {{ publicCertificate.not_before }} –
+            {{ publicCertificate.not_after }}
           </DescriptionsItem>
           <DescriptionsItem label="SHA-256">
-            <EvidenceDigest :value="publicCertificate.sha256Hex" />
+            <EvidenceDigest :value="publicCertificate.sha256_hex" />
           </DescriptionsItem>
           <DescriptionsItem
             :label="$t('page.southward.channel.certificate.revision')"

@@ -1,13 +1,13 @@
 import type {
   ActionDebugRequest,
   ActionInfo,
-  CommonPageRequest,
-  CommonPageResponse,
   CommonSortRequest,
   IdType,
 } from '@vben/types';
 
-import type { ControlOperation } from './control';
+import type { ActionPageRequest } from '#/api/generated/action-page-request';
+import type { ActionPageView } from '#/api/generated/action-page-view';
+import type { ControlOperationView } from '#/api/generated/control-detail-view';
 
 import { requestClient } from '#/api/request';
 
@@ -20,19 +20,10 @@ export namespace ActionApi {
   export const byDevice = (deviceId: IdType) => `${base}/by-device/${deviceId}`;
   export const batchDelete = `${base}/batch-delete`;
   export const clear = `${base}/clear`;
-
-  export interface ActionPageParams
-    extends CommonPageRequest, CommonSortRequest {
-    deviceId?: IdType;
-    name?: string;
-    command?: string;
-  }
 }
 
-export async function fetchActionPage(params: ActionApi.ActionPageParams) {
-  return requestClient.get<CommonPageResponse<ActionInfo>>(ActionApi.page, {
-    params,
-  });
+export async function fetchActionPage(params: ActionPageRequest) {
+  return requestClient.get<ActionPageView>(ActionApi.page, { params });
 }
 
 export async function createAction(data: ActionInfo) {
@@ -52,7 +43,7 @@ export async function getActionById(id: IdType) {
 }
 
 export async function debugAction(id: IdType, data: ActionDebugRequest) {
-  return requestClient.post<ControlOperation>(ActionApi.debug(id), data);
+  return requestClient.post<ControlOperationView>(ActionApi.debug(id), data);
 }
 
 export async function fetchActionsByDevice(

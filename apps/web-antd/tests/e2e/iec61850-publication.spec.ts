@@ -1,6 +1,9 @@
 import type { APIRequestContext, Page } from '@playwright/test';
 import type { ChildProcess } from 'node:child_process';
 
+import type { EngineeringContractView } from '../../src/api/generated/engineering-contract-view';
+import type { PointPageRequest } from '../../src/api/generated/point-page-request';
+import type { PointPageView } from '../../src/api/generated/point-page-view';
 import type { Gateway } from './gateway';
 
 import { Buffer } from 'node:buffer';
@@ -36,7 +39,7 @@ const association = {
 };
 const target = (path: { indices: number[]; name: string }[]) => ({
   domain: 'PlantDomain',
-  logicalNode: 'GGIO1',
+  logical_node: 'GGIO1',
   path,
 });
 const readPoints = () => [
@@ -55,7 +58,7 @@ const readPoints = () => [
         { name: 'Ind', indices: [] },
         { name: 'q', indices: [] },
       ]),
-      sourceTime: target([
+      source_time: target([
         { name: 'Ind', indices: [] },
         { name: 't', indices: [] },
       ]),
@@ -74,7 +77,7 @@ const readPoints = () => [
         { name: 'f', indices: [] },
       ]),
       quality: null,
-      sourceTime: null,
+      source_time: null,
     },
   },
 ];
@@ -124,7 +127,7 @@ function proposal(port: number) {
       },
       mapping: {
         server: 0,
-        accessPoint: 'Main',
+        access_point: 'Main',
         points: readPoints(),
         reports: [] as unknown[],
       },
@@ -132,23 +135,23 @@ function proposal(port: number) {
     target: { kind: 'create' },
     channel: {
       name: 'complete-publication',
-      driverId: 0,
+      driver_id: 0,
       status: 1,
       period: 1000,
-      reportType: 0,
-      connectionPolicy: {
-        connectTimeoutMs: 1000,
-        readTimeoutMs: 1000,
-        writeTimeoutMs: 1000,
+      report_type: 0,
+      connection_policy: {
+        connect_timeout_ms: '1000',
+        read_timeout_ms: '1000',
+        write_timeout_ms: '1000',
         backoff: {
-          initialIntervalMs: 100,
-          maxIntervalMs: 1000,
-          randomizationFactor: 0,
+          initial_interval_ms: '100',
+          max_interval_ms: '1000',
+          randomization_factor: 0,
           multiplier: 2,
-          maxAttempts: 1,
+          max_attempts: 1,
         },
       },
-      connectionConfig: {
+      connection_config: {
         protocol: 'mms',
         transport: { kind: 'tcp', host: '127.0.0.1', port },
         association,
@@ -173,7 +176,7 @@ test('real native publication binds source and revision and rejects stale or mal
   const digest = await upload(request, gateway, token, source);
   const drivers = await api(request, gateway, token, 'GET', '/driver/list');
   const draft = proposal(102);
-  draft.channel.driverId = drivers[0].id;
+  draft.channel.driver_id = drivers[0].id;
   const beforeProtocolRejection = await api(
     request,
     gateway,
@@ -183,7 +186,7 @@ test('real native publication binds source and revision and rejects stale or mal
   );
   for (const protocol of [undefined, '', 'MMS', 'goose']) {
     const rejected = structuredClone(draft);
-    const connection = rejected.channel.connectionConfig as Record<
+    const connection = rejected.channel.connection_config as Record<
       string,
       unknown
     >;
@@ -212,11 +215,73 @@ test('real native publication binds source and revision and rejects stale or mal
     `${root}/assets/${digest}/publication-preview`,
     draft,
   );
-  expect(preview.deviceIds).toEqual([null]);
-  expect(preview.pointIds).toEqual([null, null]);
+  const headers = {
+    'X-Gateway-Contract': 'boot',
+    Authorization: `Bearer ${token}`,
+  };
+  const previewUrl = `${gateway.origin}/api${root}/assets/${digest}/publication-preview`;
+  for (const rejected of [
+    { ...draft, target: { kind: 'create', channel_id: 9 } },
+    {
+      ...draft,
+      channel: { ...draft.channel, driverId: draft.channel.driver_id },
+    },
+    {
+      ...draft,
+      channel: {
+        ...draft.channel,
+        connection_policy: { read_timeout_ms: 1000 },
+      },
+    },
+  ]) {
+    const response = await request.post(previewUrl, {
+      headers,
+      data: rejected,
+    });
+    expect(response.status(), await response.text()).toBe(400);
+  }
+  const invalidTimeout = await request.post(previewUrl, {
+    headers,
+    data: {
+      ...draft,
+      channel: {
+        ...draft.channel,
+        connection_policy: {
+          ...draft.channel.connection_policy,
+          read_timeout_ms: '0',
+        },
+      },
+    },
+  });
+  expect(invalidTimeout.status()).toBe(422);
+  expect(await invalidTimeout.text()).toContain(
+    'Connection timeouts must be positive',
+  );
+  expect(await api(request, gateway, token, 'GET', '/channel/list')).toEqual(
+    beforeProtocolRejection,
+  );
+  const positional = await api(
+    request,
+    gateway,
+    token,
+    'POST',
+    `${root}/assets/${digest}/publication-preview`,
+    [draft.target, draft.channel, draft.acquisition],
+  );
+  expect(positional).toEqual(preview);
+  const retired = await request.post(
+    `${gateway.origin}/api${root}/assets/${digest}/publish`,
+    {
+      headers,
+      data: { proposal: draft, previewDigest: preview.preview_digest },
+    },
+  );
+  expect(retired.status()).toBe(400);
+  expect(preview.device_ids).toEqual([null]);
+  expect(preview.point_ids).toEqual([null, null]);
   expect(preview.mapping.devices[0].domain).toBe('PlantDomain');
   expect(
-    preview.mapping.points[1].driverConfig.configuration.valuePath,
+    preview.mapping.points[1].driver_config.configuration.valuePath,
   ).toEqual(['mag', 1, 'f']);
   const malformed = structuredClone(draft);
   const invalidElement = malformed.acquisition.mapping.points
@@ -245,16 +310,16 @@ test('real native publication binds source and revision and rejects stale or mal
         'X-Gateway-Contract': 'boot',
         Authorization: `Bearer ${token}`,
       },
-      data: { proposal: draft, previewDigest: preview.previewDigest },
+      data: { proposal: draft, preview_digest: preview.preview_digest },
     },
   );
   expect(accepted.status(), await accepted.text()).toBe(202);
   const receiptBody = await accepted.json();
   const receipt = receiptBody.data;
   expect(receipt.configuration.state).toBe('disabled');
-  expect(receipt.configuration.desiredRevision).toBe('1');
-  expect(receipt.configuration.appliedRevision).toBe('1');
-  const id = receipt.publication.channelId;
+  expect(receipt.configuration.desired_revision).toBe('1');
+  expect(receipt.configuration.applied_revision).toBe('1');
+  const id = receipt.publication.channel_id;
   const detail = await api(
     request,
     gateway,
@@ -270,21 +335,24 @@ test('real native publication binds source and revision and rejects stale or mal
     'GET',
     `/channel/${id}/sub-devices`,
   );
-  const points = await api(
+  const pointQuery = new URLSearchParams({
+    device_id: String(devices[0].id),
+    page: '1',
+    page_size: '100',
+  } satisfies PointPageRequest);
+  const points: PointPageView = await api(
     request,
     gateway,
     token,
     'GET',
-    `/point/page?deviceId=${devices[0].id}&page=1&pageSize=100`,
+    `/point/page?${pointQuery}`,
   );
+  expect(points).toMatchObject({ page: 1, page_size: 100, total: '2' });
   expect(points.records).toHaveLength(2);
-  expect(
-    points.records.find((point: { key: string }) => point.key === 'array-1')
-      .type,
-  ).toBe(0);
+  expect(points.records.find((point) => point.key === 'array-1')?.type).toBe(0);
   const replacement = {
     ...draft,
-    target: { kind: 'replace', channelId: id, baseRevision: '1' },
+    target: { kind: 'replace', channel_id: id, base_revision: '1' },
   };
   const reviewed = await api(
     request,
@@ -294,10 +362,9 @@ test('real native publication binds source and revision and rejects stale or mal
     `${root}/assets/${digest}/publication-preview`,
     replacement,
   );
-  expect(reviewed.pointIds).toEqual(
+  expect(reviewed.point_ids).toEqual(
     ['status', 'array-1'].map(
-      (key) =>
-        points.records.find((point: { key: string }) => point.key === key).id,
+      (key) => points.records.find((point) => point.key === key)?.id,
     ),
   );
   await api(request, gateway, token, 'PUT', '/channel/change-status', {
@@ -311,7 +378,7 @@ test('real native publication binds source and revision and rejects stale or mal
         'X-Gateway-Contract': 'boot',
         Authorization: `Bearer ${token}`,
       },
-      data: { proposal: replacement, previewDigest: reviewed.previewDigest },
+      data: { proposal: replacement, preview_digest: reviewed.preview_digest },
     },
   );
   expect(conflict.status()).toBe(409);
@@ -325,6 +392,20 @@ test('real native publication binds source and revision and rejects stale or mal
   expect(current.configuration.desiredRevision).toBe('2');
   expect(current.engineeringPublication).toBeNull();
 });
+
+function archivedPublication(
+  value: NonNullable<EngineeringContractView>['publication'],
+) {
+  return {
+    channelId: value.channel_id,
+    desiredRevision: value.desired_revision,
+    baseRevision: value.base_revision,
+    sourceDigest: value.source_digest,
+    previewDigest: value.preview_digest,
+    publishedBy: value.published_by,
+    createdAt: value.created_at,
+  };
+}
 
 async function reservePort() {
   const listener = createServer();
@@ -526,7 +607,7 @@ test('Chromium publishes explicit native report bindings through GI and exposes 
           kind: 'data',
           server: 0,
           domain: 'PlantDomain',
-          logicalNode: 'GGIO1',
+          logical_node: 'GGIO1',
           path: [{ name: 'Vector', indices: [] }],
         },
         offset: 0,
@@ -535,14 +616,14 @@ test('Chromium publishes explicit native report bindings through GI and exposes 
     );
     const countAxis = countPage.nodes.find(
       (entry: { name: string }) => entry.name === 'mag',
-    ).declaration.arrayDimensions[0];
+    ).declaration.array_dimensions[0];
     expect(countAxis).toEqual({
       count: 3,
       packed: null,
-      countReference: {
+      count_reference: {
         name: 'numOfHar',
-        resolution: 'instanceOverride',
-        valueKind: 'RO',
+        resolution: 'instance_override',
+        value_kind: 'RO',
       },
     });
     await node('mag').click();
@@ -856,10 +937,10 @@ test('Chromium publishes explicit native report bindings through GI and exposes 
     const receiptBody = await response.json();
     const receipt = receiptBody.data;
     expect(receipt.configuration.state).toBe('active');
-    expect(receipt.configuration.appliedRevision).toBe(
-      receipt.configuration.desiredRevision,
+    expect(receipt.configuration.applied_revision).toBe(
+      receipt.configuration.desired_revision,
     );
-    expect(receipt.publication.sourceDigest).toBe(digest);
+    expect(receipt.publication.source_digest).toBe(digest);
     expect(receipt.contract.domains).toEqual(['PlantDomain']);
     expect(receipt.contract.substitution).toEqual([
       {
@@ -900,7 +981,7 @@ test('Chromium publishes explicit native report bindings through GI and exposes 
       gateway,
       token,
       'GET',
-      `${root}/channels/${receipt.publication.channelId}/contract`,
+      `${root}/channels/${receipt.publication.channel_id}/contract`,
     );
     expect(activeContract.contract).toEqual(receipt.contract);
     await page.screenshot({
@@ -913,7 +994,7 @@ test('Chromium publishes explicit native report bindings through GI and exposes 
       gateway,
       token,
       'GET',
-      `/channel/detail/${receipt.publication.channelId}`,
+      `/channel/detail/${receipt.publication.channel_id}`,
     );
     expect(detail.driverConfig.reportSources[0].members).toHaveLength(6);
     expect(detail.driverConfig.reportSources[0].members[1]).toEqual(
@@ -953,10 +1034,10 @@ test('Chromium publishes explicit native report bindings through GI and exposes 
     expect(failure.status(), await failure.text()).toBe(202);
     const failedBody = await failure.json();
     const failed = failedBody.data;
-    expect(failed.configuration.desiredRevision).toBe('2');
-    expect(failed.configuration.appliedRevision).toBe('1');
+    expect(failed.configuration.desired_revision).toBe('2');
+    expect(failed.configuration.applied_revision).toBe('1');
     expect(failed.configuration.state).toBe('failed');
-    expect(failed.configuration.lastError).toBeTruthy();
+    expect(failed.configuration.last_error).toBeTruthy();
     await expect(
       editor.getByRole('button', { name: mapping.retry, exact: true }),
     ).toBeVisible();
@@ -982,15 +1063,15 @@ test('Chromium publishes explicit native report bindings through GI and exposes 
     expect(recovery.status(), await recovery.text()).toBe(202);
     const recoveredBody = await recovery.json();
     const recovered = recoveredBody.data;
-    expect(recovered.configuration.desiredRevision).toBe('3');
-    expect(recovered.configuration.appliedRevision).toBe('3');
+    expect(recovered.configuration.desired_revision).toBe('3');
+    expect(recovered.configuration.applied_revision).toBe('3');
     expect(recovered.configuration.state).toBe('active');
     const repaired = await api(
       request,
       gateway,
       token,
       'GET',
-      `/channel/detail/${receipt.publication.channelId}`,
+      `/channel/detail/${receipt.publication.channel_id}`,
     );
     expect(repaired.driverConfig.reportSources[0].points).toEqual(
       detail.driverConfig.reportSources[0].points,
@@ -1005,7 +1086,7 @@ test('Chromium publishes explicit native report bindings through GI and exposes 
       path: test.info().outputPath('publication-report.png'),
       fullPage: true,
     });
-    const capabilityPath = `/channel/${receipt.publication.channelId}/capabilities`;
+    const capabilityPath = `/channel/${receipt.publication.channel_id}/capabilities`;
     const headers = {
       'X-Gateway-Contract': 'boot',
       Authorization: `Bearer ${token}`,
@@ -1114,7 +1195,7 @@ test('Chromium publishes explicit native report bindings through GI and exposes 
       page,
       token,
       locales,
-      channelId: Number(receipt.publication.channelId),
+      channelId: Number(receipt.publication.channel_id),
       baseRevision: '3',
       nextRevision: '4',
       nestedArrays: false,
@@ -1338,8 +1419,8 @@ async function observedPublicationJourney({
   const captureBody = await capture.json();
   const captured = captureBody.data;
   expect(captured.source.kind).toBe('mms');
-  expect(captured.source.configurationRevision).toBe(baseRevision);
-  expect(captured.source.channelId).toBe(Number(channelId));
+  expect(captured.source.configuration_revision).toBe(baseRevision);
+  expect(captured.source.channel_id).toBe(Number(channelId));
   expect(captured.source).not.toHaveProperty('profile');
   expect(captured.source).not.toHaveProperty('encoding');
   const archive = await request.get(
@@ -1358,14 +1439,17 @@ async function observedPublicationJourney({
     expect(rawCapture.declarations).toEqual({ kind: 'unrecorded' });
     expect(captured.source.declarations).toEqual({ kind: 'unrecorded' });
   } else {
-    expect(captureContract.publication.desiredRevision).toBe(baseRevision);
+    expect(captureContract.publication.desired_revision).toBe(baseRevision);
     expect(rawCapture.declarations).toEqual({
       kind: 'published',
-      snapshot: captureContract,
+      snapshot: {
+        publication: archivedPublication(captureContract.publication),
+        contract: captureContract.contract,
+      },
     });
     expect(captured.source.declarations).toEqual({
       kind: 'published',
-      snapshotDigest: createHash('sha256')
+      snapshot_digest: createHash('sha256')
         .update(JSON.stringify(rawCapture.declarations))
         .digest('hex'),
     });
@@ -1382,10 +1466,10 @@ async function observedPublicationJourney({
     }) => {
       expect(record.operation.variables.length).toBeLessThanOrEqual(32);
       expect(record.response.config_epoch).toBe(
-        captured.source.configurationEpoch,
+        captured.source.configuration_epoch,
       );
       expect(record.response.session_epoch).toBe(
-        captured.source.associationEpoch,
+        captured.source.association_epoch,
       );
       return record.operation.variables.map(
         (variable) => `${variable.domain}/${variable.item}`,
@@ -1440,7 +1524,7 @@ async function observedPublicationJourney({
   );
   if (captureContract !== null) {
     await expect(capturedClaims).toContainText(
-      captured.source.declarations.snapshotDigest,
+      captured.source.declarations.snapshot_digest,
     );
   }
   await expect(capturedClaims).toBeInViewport({ ratio: 0.9 });
@@ -1557,11 +1641,11 @@ async function observedPublicationJourney({
     `${root}/assets/${captured.digest}/browse`,
     {
       location: {
-        kind: 'dataSetMembers',
+        kind: 'data_set_members',
         server: 0,
         domain: 'PlantDomain',
-        logicalNode: 'LLN0',
-        dataSet: 'Events',
+        logical_node: 'LLN0',
+        data_set: 'Events',
       },
       offset: 0,
       limit: 16,
@@ -1676,14 +1760,14 @@ async function observedPublicationJourney({
   expect(previewReply.status(), await previewReply.text()).toBe(200);
   const capturedPreviewBody = await previewReply.json();
   const capturedPreview = capturedPreviewBody.data;
-  expect(capturedPreview.mapping.acquisition.accessPoint).toBeNull();
-  expect(capturedPreview.mapping.devices[0].declaredInstance).toBeNull();
-  expect(capturedPreview.mapping.acquisition.reports[0].confRev).toBe(7);
+  expect(capturedPreview.mapping.acquisition.access_point).toBeNull();
+  expect(capturedPreview.mapping.devices[0].declared_instance).toBeNull();
+  expect(capturedPreview.mapping.acquisition.reports[0].conf_rev).toBe(7);
   expect(capturedPreview.mapping.acquisition.reports[0].members).toHaveLength(
     6,
   );
   expect(
-    capturedPreview.mapping.points[1].driverConfig.configuration.valuePath,
+    capturedPreview.mapping.points[1].driver_config.configuration.valuePath,
   ).toEqual(nestedArrays ? ['mag', 1, 1, 'f'] : ['mag', 1, 'f']);
   const publicationResponse = page.waitForResponse(
     (response) =>
@@ -1699,8 +1783,8 @@ async function observedPublicationJourney({
   );
   const capturedPublicationBody = await capturedPublication.json();
   const capturedReceipt = capturedPublicationBody.data;
-  expect(capturedReceipt.configuration.desiredRevision).toBe(nextRevision);
-  expect(capturedReceipt.configuration.appliedRevision).toBe(nextRevision);
+  expect(capturedReceipt.configuration.desired_revision).toBe(nextRevision);
+  expect(capturedReceipt.configuration.applied_revision).toBe(nextRevision);
   expect(capturedReceipt.configuration.state).toBe('active');
   const committedContract = await api(
     request,
@@ -1715,8 +1799,8 @@ async function observedPublicationJourney({
     {
       headers,
       data: {
-        channelId: Number(channelId),
-        configurationRevision: nextRevision,
+        channel_id: Number(channelId),
+        configuration_revision: nextRevision,
         domains: ['PlantDomain'],
       },
     },
@@ -1727,7 +1811,7 @@ async function observedPublicationJourney({
   ).toBe(201);
   const documentaryCaptureBody = await documentaryCaptureResponse.json();
   const documentaryCapture = documentaryCaptureBody.data;
-  expect(documentaryCapture.source.configurationRevision).toBe(nextRevision);
+  expect(documentaryCapture.source.configuration_revision).toBe(nextRevision);
   expect(documentaryCapture.source.declarations.kind).toBe('published');
   const documentaryOriginal = await request.get(
     `${gateway.origin}/api${root}/assets/${documentaryCapture.digest}/original`,
@@ -1739,7 +1823,7 @@ async function observedPublicationJourney({
   const documentaryArchive = await documentaryOriginal.json();
   expect(documentaryArchive.declarations.kind).toBe('published');
   expect(documentaryArchive.declarations.snapshot.publication).toEqual(
-    committedContract.publication,
+    archivedPublication(committedContract.publication),
   );
   expect(documentaryArchive.declarations.snapshot.contract).toEqual(
     committedContract.contract,
@@ -1748,7 +1832,7 @@ async function observedPublicationJourney({
     createHash('sha256')
       .update(JSON.stringify(documentaryArchive.declarations))
       .digest('hex'),
-  ).toBe(documentaryCapture.source.declarations.snapshotDigest);
+  ).toBe(documentaryCapture.source.declarations.snapshot_digest);
   await writeFile(
     test.info().outputPath('captured-same-revision-declarations.json'),
     JSON.stringify(
@@ -1816,8 +1900,8 @@ async function observedPublicationJourney({
     `${root}/assets/${captured.digest}/preview?offset=0&limit=1`,
   );
   expect(replayed.asset.source).toEqual(captured.source);
-  expect(replayed.servers[0].iedName).toBeNull();
-  expect(replayed.servers[0].accessPointCount).toBe(0);
+  expect(replayed.servers[0].ied_name).toBeNull();
+  expect(replayed.servers[0].access_point_count).toBe(0);
   const restartedOriginal = await request.get(
     `${gateway.origin}/api${root}/assets/${captured.digest}/original`,
     { headers },
@@ -2956,6 +3040,19 @@ async function comparisonOperatorJourney({
     );
     expect(rejected.status(), await rejected.text()).toBe(422);
   }
+  for (const data of [
+    { ...payload, statuses: ['declaredOnly'] },
+    {
+      ...payload,
+      declaration: { ...payload.declaration, digest: digest.toUpperCase() },
+    },
+  ]) {
+    const rejected = await request.post(
+      `${gateway.origin}/api${root}/comparisons`,
+      { headers, data },
+    );
+    expect(rejected.status(), await rejected.text()).toBe(400);
+  }
   const anonymous = await request.post(
     `${gateway.origin}/api${root}/comparisons`,
     {
@@ -3031,9 +3128,26 @@ async function comparisonOperatorJourney({
   expect(allBody.data.summary.unknown).toBeGreaterThan(0);
   expect(allBody.data.declaration.digest).toBe(digest);
   expect(allBody.data.observation.digest).toBe(capturedDigest);
-  expect(allBody.data.observation.source.configurationRevision).toBe(
+  expect(allBody.data.observation.source.configuration_revision).toBe(
     captureRevision,
   );
+  expect(allBody.data.summary).toHaveProperty('declared_only');
+  const positional = await api(
+    request,
+    gateway,
+    token,
+    'POST',
+    `${root}/comparisons`,
+    [
+      [digest, 0],
+      [capturedDigest, 0],
+      payload.domains,
+      payload.statuses,
+      payload.offset,
+      payload.limit,
+    ],
+  );
+  expect(positional).toEqual(allBody.data);
   await writeFile(
     test.info().outputPath('comparison-all.json'),
     JSON.stringify(allBody.data, null, 2),
@@ -3135,7 +3249,7 @@ test('Chromium selects both anonymous array axes, publishes reports and recovers
     );
     const drivers = await api(request, gateway, token, 'GET', '/driver/list');
     const draft = proposal(port);
-    draft.channel.driverId = drivers[0].id;
+    draft.channel.driver_id = drivers[0].id;
     draft.acquisition.mapping.points = readPoints().slice(0, 1);
     draft.channel.status = 0;
     const preview = await api(
@@ -3153,7 +3267,7 @@ test('Chromium selects both anonymous array axes, publishes reports and recovers
           'X-Gateway-Contract': 'boot',
           Authorization: `Bearer ${token}`,
         },
-        data: { proposal: draft, previewDigest: preview.previewDigest },
+        data: { proposal: draft, preview_digest: preview.preview_digest },
       },
     );
     expect(accepted.status(), await accepted.text()).toBe(202);
@@ -3166,7 +3280,7 @@ test('Chromium selects both anonymous array axes, publishes reports and recovers
           gateway,
           token,
           'GET',
-          `/channel/detail/${receipt.publication.channelId}`,
+          `/channel/detail/${receipt.publication.channel_id}`,
         );
         return [state.configuration.state, state.configuration.appliedRevision];
       })
@@ -3191,7 +3305,7 @@ test('Chromium selects both anonymous array axes, publishes reports and recovers
       page,
       token,
       locales,
-      channelId: Number(receipt.publication.channelId),
+      channelId: Number(receipt.publication.channel_id),
       baseRevision: '1',
       nextRevision: '2',
       nestedArrays: true,
@@ -3245,7 +3359,7 @@ for (const scenario of [
       );
       const drivers = await api(request, gateway, token, 'GET', '/driver/list');
       const draft = proposal(port);
-      draft.channel.driverId = drivers[0].id;
+      draft.channel.driver_id = drivers[0].id;
       draft.channel.status = 0;
       if (scenario.mode === 'control-profile') {
         const evidence = await request.post(
@@ -3300,7 +3414,7 @@ for (const scenario of [
         `${gateway.origin}/api${root}/assets/${digest}/publish`,
         {
           headers,
-          data: { proposal: draft, previewDigest: preview.previewDigest },
+          data: { proposal: draft, preview_digest: preview.preview_digest },
         },
       );
       expect(committed.status(), await committed.text()).toBe(202);
@@ -3312,8 +3426,8 @@ for (const scenario of [
         {
           headers,
           data: {
-            channelId: receipt.publication.channelId,
-            configurationRevision: receipt.publication.desiredRevision,
+            channel_id: receipt.publication.channel_id,
+            configuration_revision: receipt.publication.desired_revision,
             domains:
               scenario.mode === 'hierarchy'
                 ? ['PlantDomain', 'ParentDomain']
@@ -3391,10 +3505,10 @@ for (const scenario of [
       }
       for (const record of archive.records) {
         expect(record.response.config_epoch).toBe(
-          captured.source.configurationEpoch,
+          captured.source.configuration_epoch,
         );
         expect(record.response.session_epoch).toBe(
-          captured.source.associationEpoch,
+          captured.source.association_epoch,
         );
         if (record.operation.kind === 'namespaceRead') {
           expect(
@@ -3411,7 +3525,7 @@ for (const scenario of [
         'GET',
         `${root}/assets/${captured.digest}/preview?limit=16`,
       );
-      expect(model.servers[0].logicalDeviceCount).toBe(
+      expect(model.servers[0].logical_device_count).toBe(
         scenario.mode === 'hierarchy' ? 2 : 1,
       );
       await writeFile(

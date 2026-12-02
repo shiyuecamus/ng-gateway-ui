@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import type { SystemLogsView } from './generated/system-logs-view';
+
 import { onMounted, ref } from 'vue';
 
 import { $t } from '@vben/locales';
@@ -6,21 +8,11 @@ import { $t } from '@vben/locales';
 import { useVbenModal } from '@vben-core/popup-ui';
 import { VbenButton } from '@vben-core/shadcn-ui';
 
-import { useV1Api } from '../../api/v1';
+import { useBootApi } from '../../api/boot';
 import CardShell from '../system/card-shell.vue';
 import LogDownloadModal from './log-download-modal.vue';
 
-type LogFileInfo = {
-  modifiedAt: number;
-  name: string;
-  size: number;
-};
-
-type LogFilesListResponse = {
-  files: LogFileInfo[];
-};
-
-const { request } = useV1Api();
+const { request } = useBootApi();
 
 const loading = ref(false);
 const error = ref('');
@@ -40,7 +32,7 @@ async function reload() {
   loading.value = true;
   error.value = '';
   try {
-    const data = await request<LogFilesListResponse>(
+    const data = await request<SystemLogsView>(
       'GET',
       '/system/settings/logging_files',
     );
@@ -69,7 +61,9 @@ onMounted(() => {
     @reset="() => {}"
     @apply="() => {}"
   >
-    <div class="bg-muted/10 flex items-center justify-between rounded-md border p-3 text-sm">
+    <div
+      class="bg-muted/10 flex items-center justify-between rounded-md border p-3 text-sm"
+    >
       <div class="text-muted-foreground text-xs">
         {{ $t('preferences.system.loggingFiles.count') }}:
         <span class="text-foreground ml-1 font-mono">{{ fileCount }}</span>
@@ -84,4 +78,3 @@ onMounted(() => {
     </LogFilesModalComponent>
   </CardShell>
 </template>
-

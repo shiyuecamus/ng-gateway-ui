@@ -2,7 +2,10 @@ import type { MonitorRow } from '@vben/types';
 
 import { describe, expect, it, vi } from 'vitest';
 
-import { sampleTimeText, sourceTimeText } from '#/views/maintenance/monitor/modules/time';
+import {
+  sampleTimeText,
+  sourceTimeText,
+} from '#/views/maintenance/monitor/modules/time';
 
 vi.mock('@vben/locales', () => ({ $t: (key: string) => key }));
 vi.mock('@vben/utils', () => ({

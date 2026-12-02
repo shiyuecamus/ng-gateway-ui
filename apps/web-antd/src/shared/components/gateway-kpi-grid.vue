@@ -54,12 +54,19 @@ function numberGradientClass(index: number): string {
 
         <CardContent class="flex items-center justify-between">
           <VbenCountToAnimator
+            v-if="typeof item.value === 'number'"
             :end-val="item.value"
             :start-val="1"
             :class="`${numberGradientClass(idx)} text-2xl font-semibold`"
             prefix=""
             :suffix="item.valueSuffix ?? ''"
           />
+          <span
+            v-else
+            :class="`${numberGradientClass(idx)} text-2xl font-semibold`"
+          >
+            {{ item.value + (item.valueSuffix ?? '') }}
+          </span>
           <!-- Icon: fixed box + strict center -->
           <div
             class="flex size-12 flex-shrink-0 items-center justify-center dark:drop-shadow-[0_0_14px_rgba(255,255,255,0.18)]"
@@ -73,12 +80,19 @@ function numberGradientClass(index: number): string {
             item.totalTitle
           }}</span>
           <VbenCountToAnimator
+            v-if="typeof item.totalValue === 'number'"
             :end-val="item.totalValue"
             :start-val="1"
             :class="`${numberGradientClass(idx)} text-sm font-medium`"
             prefix=""
             :suffix="item.totalSuffix ?? ''"
           />
+          <span
+            v-else
+            :class="`${numberGradientClass(idx)} text-sm font-medium`"
+          >
+            {{ item.totalValue + (item.totalSuffix ?? '') }}
+          </span>
         </CardFooter>
       </Card>
     </template>

@@ -439,7 +439,7 @@ for (const scenario of ['background', 'operator', 'silent'] as const) {
               gateway,
               lab.token,
               'GET',
-              `/control/operations/${receipt.operationId}`,
+              `/control/operations/${receipt.operation_id}`,
             );
             return result.operation.state;
           })

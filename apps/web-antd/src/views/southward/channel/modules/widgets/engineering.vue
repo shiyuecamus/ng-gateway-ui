@@ -2,9 +2,9 @@
 import type { EngineeringDiagnostic } from './engineering-evidence';
 
 import type {
-  ArrayDimension,
   AssetPreview,
   BrowseDeclaration,
+  BrowseDimension,
   BrowseLocation,
   BrowseNode,
   BrowsePage,
@@ -50,6 +50,7 @@ import EngineeringComparison from './engineering-comparison.vue';
 import {
   describeAccess,
   engineeringFailure,
+  engineeringLabelKey,
   renderEngineeringDiagnostic,
 } from './engineering-evidence';
 import EngineeringGoose from './engineering-goose.vue';
@@ -288,10 +289,10 @@ async function selectServer(selected: ServerPreview) {
   server.value = selected;
   sourcePanels.value = [];
   selectedAccessPoint.value = null;
-  await root('logicalDevices');
+  await root('logical_devices');
 }
 
-async function root(kind: 'accessPoints' | 'logicalDevices') {
+async function root(kind: 'access_points' | 'logical_devices') {
   if (!server.value) return;
   await navigate([
     {
@@ -303,7 +304,7 @@ async function root(kind: 'accessPoints' | 'logicalDevices') {
 
 async function descend(node: BrowseNode) {
   if (!node.target) return;
-  if (node.declaration.kind === 'accessPoint')
+  if (node.declaration.kind === 'access_point')
     selectedAccessPoint.value = node.name;
   await navigate([
     ...frames.value,
@@ -312,7 +313,10 @@ async function descend(node: BrowseNode) {
 }
 
 function frameLabel({ location, name }: Frame): string {
-  const kind = location.kind === 'reportControls' ? 'reports' : location.kind;
+  const kind =
+    location.kind === 'report_controls'
+      ? 'reports'
+      : engineeringLabelKey(location.kind);
   return name ?? $t(`${key}.${kind}`);
 }
 
@@ -363,8 +367,8 @@ function field(node: BrowseNode): FieldTarget | null {
     return null;
   return {
     domain: location.domain,
-    logicalNode: location.logicalNode,
-    functionalConstraint: selectedConstraint(node),
+    logical_node: location.logical_node,
+    functional_constraint: selectedConstraint(node),
     path: node.declaration.path,
   };
 }
@@ -372,14 +376,14 @@ function constraintKey(node: BrowseNode): string {
   const location = browse.value?.location;
   return JSON.stringify([
     generation,
-    location && 'logicalNode' in location ? location.logicalNode : '',
+    location && 'logical_node' in location ? location.logical_node : '',
     node.declaration.kind === 'data' ? node.declaration.domain : '',
     node.declaration.kind === 'data' ? node.declaration.path : [],
   ]);
 }
 function selectedConstraint(node: BrowseNode): null | string {
   if (node.declaration.kind !== 'data') return null;
-  const choices = node.declaration.functionalConstraints;
+  const choices = node.declaration.functional_constraints;
   const chosen = constraintChoices.value[constraintKey(node)];
   if (choices.length === 1) return choices[0] ?? null;
   return chosen && choices.includes(chosen) ? chosen : null;
@@ -388,7 +392,7 @@ function chooseConstraint(node: BrowseNode, value: unknown) {
   if (
     node.declaration.kind === 'data' &&
     typeof value === 'string' &&
-    node.declaration.functionalConstraints.includes(value)
+    node.declaration.functional_constraints.includes(value)
   )
     constraintChoices.value[constraintKey(node)] = value;
 }
@@ -398,7 +402,7 @@ function scalar(node: BrowseNode): boolean {
     (node.declaration.definition.kind === 'value' ||
       node.declaration.definition.kind === 'enumeration') &&
     node.declaration.indices.length ===
-      node.declaration.arrayDimensions.length &&
+      node.declaration.array_dimensions.length &&
     ['BL', 'CF', 'DC', 'EX', 'MX', 'OR', 'SP', 'SR', 'ST', 'SV'].includes(
       selectedConstraint(node) ?? '',
     )
@@ -406,18 +410,18 @@ function scalar(node: BrowseNode): boolean {
 }
 function addPoint(
   node: BrowseNode,
-  purpose: 'control' | 'parameterWrite' | 'read',
+  purpose: 'control' | 'parameter_write' | 'read',
 ) {
   const target = field(node);
   if (target) mappingEditor.value?.addField(target, purpose);
 }
-function setCompanion(node: BrowseNode, role: 'quality' | 'sourceTime') {
+function setCompanion(node: BrowseNode, role: 'quality' | 'source_time') {
   const target = field(node);
   if (target) mappingEditor.value?.companion(target, role);
 }
-async function catalogue(kind: 'dataSets' | 'reportControls') {
+async function catalogue(kind: 'data_sets' | 'report_controls') {
   const location = browse.value?.location;
-  if (!location || !('logicalNode' in location)) return;
+  if (!location || !('logical_node' in location)) return;
   await navigate([
     ...frames.value,
     {
@@ -426,7 +430,7 @@ async function catalogue(kind: 'dataSets' | 'reportControls') {
         kind,
         server: location.server,
         domain: location.domain,
-        logicalNode: location.logicalNode,
+        logical_node: location.logical_node,
       },
     },
   ]);
@@ -434,13 +438,13 @@ async function catalogue(kind: 'dataSets' | 'reportControls') {
 function selectReport(node: BrowseNode) {
   const location = browse.value?.location;
   if (
-    location?.kind === 'reportControls' &&
-    node.declaration.kind === 'reportControl'
+    location?.kind === 'report_controls' &&
+    node.declaration.kind === 'report_control'
   )
     mappingEditor.value?.addReport(
       {
         domain: location.domain,
-        logicalNode: location.logicalNode,
+        logicalNode: location.logical_node,
       },
       node.name,
       node.declaration,
@@ -452,16 +456,16 @@ function bindMember(
 ) {
   const location = browse.value?.location;
   if (
-    location?.kind === 'dataSetMembers' &&
-    node.declaration.kind === 'dataSetMember'
+    location?.kind === 'data_set_members' &&
+    node.declaration.kind === 'data_set_member'
   )
     mappingEditor.value?.bindMember(
       {
         domain: location.domain,
-        logicalNode: location.logicalNode,
-        dataSet: location.dataSet,
+        logicalNode: location.logical_node,
+        dataSet: location.data_set,
       },
-      node.declaration.memberIndex,
+      node.declaration.member_index,
       role,
     );
 }
@@ -505,19 +509,21 @@ async function download() {
   }
 }
 
-function arrayLabel(axes: readonly ArrayDimension[]): string {
+function arrayLabel(axes: readonly BrowseDimension[]): string {
   return axes
     .map((axis) => {
       const count =
         axis.count === null
           ? $t(`${key}.unknownArrayCount`)
           : String(axis.count);
-      const reference = axis.countReference;
+      const reference = axis.count_reference;
       return reference === null
         ? count
         : `${count} / ${$t(`${key}.countReference`, {
             name: reference.name,
-            resolution: $t(`${key}.countResolution.${reference.resolution}`),
+            resolution: $t(
+              `${key}.countResolution.${engineeringLabelKey(reference.resolution)}`,
+            ),
           })}`;
     })
     .join(' × ');
@@ -525,30 +531,30 @@ function arrayLabel(axes: readonly ArrayDimension[]): string {
 
 function describe(declaration: BrowseDeclaration): string {
   switch (declaration.kind) {
-    case 'accessPoint': {
+    case 'access_point': {
       return 'AccessPoint';
     }
-    case 'addressParameter': {
+    case 'address_parameter': {
       return declaration.value;
     }
     case 'data': {
       const definition = declaration.definition;
-      let type = $t(`${key}.kinds.${definition.kind}`);
-      if (definition.kind === 'dataObject')
+      let type = $t(`${key}.kinds.${engineeringLabelKey(definition.kind)}`);
+      if (definition.kind === 'data_object')
         type += ` (${definition.cdc ?? $t(`${key}.unknownDeclaration`)})`;
-      if (definition.kind === 'enumeration') type += ` (${definition.typeId})`;
+      if (definition.kind === 'enumeration') type += ` (${definition.type_id})`;
       if (definition.kind === 'value') {
-        type = `${$t(`${key}.${definition.dataType.origin}Type`)}: ${definition.dataType.name}`;
-        if (definition.dataType.widthBits !== null)
-          type += ` ${definition.dataType.widthBits}`;
-        if (definition.dataType.maxLength !== null)
-          type += ` (${definition.dataType.maxLength})`;
-        if (definition.dataType.wireLength !== null)
-          type += ` / ${$t(`${key}.wireLength`, { length: definition.dataType.wireLength })}`;
-        if (definition.dataType.exponentWidthBits !== null)
-          type += ` / ${$t(`${key}.exponentWidth`, { bits: definition.dataType.exponentWidthBits })}`;
-        if (definition.dataType.binaryTimeDate !== null)
-          type += ` / ${$t(`${key}.binaryTimeDate`, { date: definition.dataType.binaryTimeDate })}`;
+        type = `${$t(`${key}.${definition.data_type.origin}Type`)}: ${definition.data_type.name}`;
+        if (definition.data_type.width_bits !== null)
+          type += ` ${definition.data_type.width_bits}`;
+        if (definition.data_type.max_length !== null)
+          type += ` (${definition.data_type.max_length})`;
+        if (definition.data_type.wire_length !== null)
+          type += ` / ${$t(`${key}.wireLength`, { length: definition.data_type.wire_length })}`;
+        if (definition.data_type.exponent_width_bits !== null)
+          type += ` / ${$t(`${key}.exponentWidth`, { bits: definition.data_type.exponent_width_bits })}`;
+        if (definition.data_type.binary_time_date !== null)
+          type += ` / ${$t(`${key}.binaryTimeDate`, { date: definition.data_type.binary_time_date })}`;
       }
       const path = declaration.path
         .map(
@@ -557,20 +563,20 @@ function describe(declaration: BrowseDeclaration): string {
         )
         .join('.');
       const array =
-        declaration.arrayDimensions.length === 0
+        declaration.array_dimensions.length === 0
           ? ''
-          : ` / ${$t(`${key}.arrayCount`, { count: arrayLabel(declaration.arrayDimensions) })}`;
-      return `${declaration.domain} / ${path} / ${declaration.functionalConstraints.join(', ') || '—'} / ${type}${array}`;
+          : ` / ${$t(`${key}.arrayCount`, { count: arrayLabel(declaration.array_dimensions) })}`;
+      return `${declaration.domain} / ${path} / ${declaration.functional_constraints.join(', ') || '—'} / ${type}${array}`;
     }
-    case 'dataSet': {
+    case 'data_set': {
       return $t(`${key}.dataSetDescription`, {
         deletable:
-          declaration.observedDeletable === null
+          declaration.observed_deletable === null
             ? $t(`${key}.unknownDeclaration`)
-            : String(declaration.observedDeletable),
+            : String(declaration.observed_deletable),
       });
     }
-    case 'dataSetMember': {
+    case 'data_set_member': {
       const name = declaration.variable.name;
       const base =
         name.kind === 'domain'
@@ -578,20 +584,20 @@ function describe(declaration: BrowseDeclaration): string {
           : `${name.kind}:${name.item}`;
       return `${base}${describeAccess(declaration.variable.alternate_access)}`;
     }
-    case 'enumerationValue': {
+    case 'enumeration_value': {
       return `ord: ${declaration.ordinal}`;
     }
-    case 'logicalDevice': {
+    case 'logical_device': {
       return `${$t(`${key}.domain`)}: ${declaration.domain}`;
     }
-    case 'logicalNode': {
-      return `lnClass: ${declaration.declaredClass ?? $t(`${key}.unknownDeclaration`)}`;
+    case 'logical_node': {
+      return `lnClass: ${declaration.declared_class ?? $t(`${key}.unknownDeclaration`)}`;
     }
-    case 'networkAddress': {
+    case 'network_address': {
       return $t(`${key}.networkIndex`, { index: declaration.index });
     }
-    case 'reportControl': {
-      return `${declaration.reportKind} / ConfRev=${declaration.confRev} / ${declaration.dataSet ? `${declaration.dataSet.domain}/${declaration.dataSet.logicalNode}$${declaration.dataSet.name}` : '—'} / RptID=${declaration.reportId ?? '—'}`;
+    case 'report_control': {
+      return `${declaration.report_kind} / ConfRev=${declaration.conf_rev} / ${declaration.data_set ? `${declaration.data_set.domain}/${declaration.data_set.logical_node}$${declaration.data_set.name}` : '—'} / RptID=${declaration.report_id ?? '—'}`;
     }
   }
 }
@@ -634,7 +640,7 @@ function describe(declaration: BrowseDeclaration): string {
                 </Tag>
                 <Tag v-if="server" color="cyan">
                   {{
-                    server.iedName ??
+                    server.ied_name ??
                     $t(`${key}.unnamed`, { index: server.index })
                   }}
                 </Tag>
@@ -709,7 +715,7 @@ function describe(declaration: BrowseDeclaration): string {
                   </Tag>
                   <span class="text-xs text-muted-foreground">{{
                     $t(`${key}.bytes`, {
-                      bytes: preview.asset.sizeBytes.toLocaleString(),
+                      bytes: BigInt(preview.asset.size_bytes).toLocaleString(),
                     })
                   }}</span>
                 </DescriptionsItem>
@@ -726,7 +732,7 @@ function describe(declaration: BrowseDeclaration): string {
                   </span>
                   <span v-else class="break-all text-xs">
                     {{ $t(`${key}.captureDeclarationsRecorded`) }} /
-                    {{ preview.asset.source.declarations.snapshotDigest }}
+                    {{ preview.asset.source.declarations.snapshot_digest }}
                   </span>
                 </DescriptionsItem>
               </Descriptions>
@@ -747,14 +753,14 @@ function describe(declaration: BrowseDeclaration): string {
                   @click="selectServer(item)"
                 >
                   {{
-                    item.iedName ?? $t(`${key}.unnamed`, { index: item.index })
+                    item.ied_name ?? $t(`${key}.unnamed`, { index: item.index })
                   }}
                 </Button>
                 <Empty
-                  v-if="preview.totalServers === 0"
+                  v-if="preview.total_servers === 0"
                   :description="$t(`${key}.empty`)"
                 />
-                <template v-if="preview.totalServers > pageSize">
+                <template v-if="preview.total_servers > pageSize">
                   <Button
                     size="small"
                     :disabled="preview.offset === 0 || sourceLoading"
@@ -764,16 +770,17 @@ function describe(declaration: BrowseDeclaration): string {
                   </Button>
                   <span class="text-xs text-muted-foreground">{{
                     $t(`${key}.page`, {
-                      from: preview.totalServers === 0 ? 0 : preview.offset + 1,
+                      from:
+                        preview.total_servers === 0 ? 0 : preview.offset + 1,
                       to: preview.offset + preview.servers.length,
-                      total: preview.totalServers,
+                      total: preview.total_servers,
                     })
                   }}</span>
                   <Button
                     size="small"
                     :disabled="
                       preview.offset + preview.servers.length >=
-                        preview.totalServers || sourceLoading
+                        preview.total_servers || sourceLoading
                     "
                     @click="serverPage(preview.offset + pageSize)"
                   >
@@ -833,23 +840,23 @@ function describe(declaration: BrowseDeclaration): string {
           </template>
           <div class="space-y-4">
             <div class="flex flex-wrap items-center gap-2">
-              <Button size="small" @click="root('accessPoints')">
+              <Button size="small" @click="root('access_points')">
                 {{ $t(`${key}.accessPoints`) }}
               </Button>
-              <Button size="small" @click="root('logicalDevices')">
+              <Button size="small" @click="root('logical_devices')">
                 {{ $t(`${key}.logicalDevices`) }}
               </Button>
               <Button
-                v-if="browse && 'logicalNode' in browse.location"
+                v-if="browse && 'logical_node' in browse.location"
                 size="small"
-                @click="catalogue('reportControls')"
+                @click="catalogue('report_controls')"
               >
                 {{ $t(`${key}.reports`) }}
               </Button>
               <Button
-                v-if="browse && 'logicalNode' in browse.location"
+                v-if="browse && 'logical_node' in browse.location"
                 size="small"
-                @click="catalogue('dataSets')"
+                @click="catalogue('data_sets')"
               >
                 {{ $t(`${key}.dataSets`) }}
               </Button>
@@ -909,7 +916,7 @@ function describe(declaration: BrowseDeclaration): string {
                         class="flex flex-wrap gap-1"
                       >
                         <Tag
-                          v-for="fc in node.declaration.functionalConstraints"
+                          v-for="fc in node.declaration.functional_constraints"
                           :key="fc"
                           color="cyan"
                           class="mr-0"
@@ -917,9 +924,9 @@ function describe(declaration: BrowseDeclaration): string {
                           {{ fc }}
                         </Tag>
                         <Tag
-                          v-if="node.declaration.arrayDimensions.length > 0"
+                          v-if="node.declaration.array_dimensions.length > 0"
                           :color="
-                            node.declaration.arrayDimensions.some(
+                            node.declaration.array_dimensions.some(
                               (axis) => axis.count === null,
                             )
                               ? 'warning'
@@ -930,24 +937,24 @@ function describe(declaration: BrowseDeclaration): string {
                           {{
                             $t(`${key}.arrayCount`, {
                               count: arrayLabel(
-                                node.declaration.arrayDimensions,
+                                node.declaration.array_dimensions,
                               ),
                             })
                           }}
                         </Tag>
                       </div>
                       <Tag
-                        v-if="node.declaration.kind === 'reportControl'"
+                        v-if="node.declaration.kind === 'report_control'"
                         color="purple"
                       >
                         {{
-                          node.declaration.reportKind === 'buffered'
+                          node.declaration.report_kind === 'buffered'
                             ? 'BRCB'
                             : 'URCB'
                         }}
                       </Tag>
                       <Tag
-                        v-if="node.declaration.kind === 'reportControl'"
+                        v-if="node.declaration.kind === 'report_control'"
                         :color="
                           node.declaration.evidence.kind === 'observed'
                             ? 'cyan'
@@ -966,12 +973,12 @@ function describe(declaration: BrowseDeclaration): string {
                           (node.declaration.definition.kind === 'value' ||
                             node.declaration.definition.kind ===
                               'enumeration') &&
-                          node.declaration.functionalConstraints.length > 1
+                          node.declaration.functional_constraints.length > 1
                         "
                         :aria-label="$t(`${key}.chooseFc`, { name: node.name })"
                         :value="selectedConstraint(node) ?? undefined"
                         :options="
-                          node.declaration.functionalConstraints.map(
+                          node.declaration.functional_constraints.map(
                             (fc: string) => ({ label: fc, value: fc }),
                           )
                         "
@@ -981,7 +988,7 @@ function describe(declaration: BrowseDeclaration): string {
                     </div>
                   </template>
                   <template v-else-if="column.key === 'children'">
-                    <Tag>{{ node.childCount ?? '—' }}</Tag>
+                    <Tag>{{ node.child_count ?? '—' }}</Tag>
                   </template>
                   <template v-else-if="column.key === 'actions'">
                     <div class="flex flex-wrap gap-2 py-1">
@@ -1004,7 +1011,7 @@ function describe(declaration: BrowseDeclaration): string {
                             )
                           "
                           size="small"
-                          @click="addPoint(node, 'parameterWrite')"
+                          @click="addPoint(node, 'parameter_write')"
                         >
                           <template #default>
                             <span>{{ $t(`${key}.addParameter`) }}</span>
@@ -1013,7 +1020,7 @@ function describe(declaration: BrowseDeclaration): string {
                         <Button
                           v-if="
                             node.declaration.kind === 'data' &&
-                            node.declaration.definition.kind === 'dataObject'
+                            node.declaration.definition.kind === 'data_object'
                           "
                           size="small"
                           @click="addPoint(node, 'control')"
@@ -1028,13 +1035,13 @@ function describe(declaration: BrowseDeclaration): string {
                             v-if="
                               node.declaration.kind === 'data' &&
                               node.declaration.definition.kind === 'value' &&
-                              (node.declaration.definition.dataType.name ===
+                              (node.declaration.definition.data_type.name ===
                                 'quality' ||
-                                (node.declaration.definition.dataType.name ===
+                                (node.declaration.definition.data_type.name ===
                                   'bitString' &&
                                   [13, -13].includes(
-                                    node.declaration.definition.dataType
-                                      .wireLength ?? 0,
+                                    node.declaration.definition.data_type
+                                      .wire_length ?? 0,
                                   )))
                             "
                             @click="setCompanion(node, 'quality')"
@@ -1049,10 +1056,10 @@ function describe(declaration: BrowseDeclaration): string {
                               node.declaration.kind === 'data' &&
                               node.declaration.definition.kind === 'value' &&
                               ['timestamp', 'utcTime'].includes(
-                                node.declaration.definition.dataType.name,
+                                node.declaration.definition.data_type.name,
                               )
                             "
-                            @click="setCompanion(node, 'sourceTime')"
+                            @click="setCompanion(node, 'source_time')"
                           >
                             <template #default>
                               <span>{{ $t(`${key}.setTime`) }}</span>
@@ -1061,8 +1068,8 @@ function describe(declaration: BrowseDeclaration): string {
                         </template>
                         <Button
                           v-if="
-                            node.declaration.kind === 'reportControl' &&
-                            node.declaration.dataSet
+                            node.declaration.kind === 'report_control' &&
+                            node.declaration.data_set
                           "
                           size="small"
                           @click="selectReport(node)"
@@ -1072,7 +1079,7 @@ function describe(declaration: BrowseDeclaration): string {
                           </template>
                         </Button>
                         <template
-                          v-if="node.declaration.kind === 'dataSetMember'"
+                          v-if="node.declaration.kind === 'data_set_member'"
                         >
                           <Button
                             size="small"
@@ -1143,7 +1150,7 @@ function describe(declaration: BrowseDeclaration): string {
           :access-point="selectedAccessPoint"
           :source-channel="
             preview.asset.source.kind === 'mms'
-              ? preview.asset.source.channelId
+              ? preview.asset.source.channel_id
               : null
           "
           :maximum-points="status.maxMappingPoints"

@@ -21,8 +21,8 @@
     "@vben/styles": "workspace:*",
     "ant-design-vue": "catalog:",
     "lucide-vue-next": "catalog:",
-    "mermaid": "catalog:",
     "medium-zoom": "catalog:",
+    "mermaid": "catalog:",
     "reka-ui": "catalog:",
     "vitepress-plugin-group-icons": "catalog:"
   },

@@ -38,19 +38,19 @@ const stateLabel = computed(() => {
     dormant: $t('page.maintenance.network.linkDormant'),
     unknown: $t('page.maintenance.network.linkUnknown'),
   };
-  return map[props.iface.linkState] ?? props.iface.linkState;
+  return map[props.iface.link_state] ?? props.iface.link_state;
 });
 
 const primaryIp = computed(() => {
   const v4 = props.iface.ipv4?.addresses?.[0];
-  if (v4) return `${v4.address}/${v4.prefixLength}`;
+  if (v4) return `${v4.address}/${v4.prefix_length}`;
   const v6 = props.iface.ipv6?.addresses?.[0];
-  if (v6) return `${v6.address}/${v6.prefixLength}`;
+  if (v6) return `${v6.address}/${v6.prefix_length}`;
   return $t('page.maintenance.network.noIp');
 });
 
 const icon = computed(() => interfaceKindIcon(props.iface.kind));
-const badgeColor = computed(() => linkStateColor(props.iface.linkState));
+const badgeColor = computed(() => linkStateColor(props.iface.link_state));
 </script>
 
 <template>
@@ -74,10 +74,10 @@ const badgeColor = computed(() => linkStateColor(props.iface.linkState));
       <div class="min-w-0 flex-1">
         <div class="mb-1 flex items-center gap-2">
           <Typography.Text strong class="truncate text-sm">
-            {{ iface.displayName || iface.name }}
+            {{ iface.display_name || iface.name }}
           </Typography.Text>
           <Tag
-            :color="iface.linkState === 'up' ? 'success' : 'default'"
+            :color="iface.link_state === 'up' ? 'success' : 'default'"
             size="small"
             class="!m-0"
           >
@@ -90,43 +90,43 @@ const badgeColor = computed(() => linkStateColor(props.iface.linkState));
           <div class="truncate">{{ primaryIp }}</div>
         </div>
 
-        <div v-if="iface.macAddress" class="mt-0.5 text-xs text-gray-400">
-          {{ iface.macAddress }}
+        <div v-if="iface.mac_address" class="mt-0.5 text-xs text-gray-400">
+          {{ iface.mac_address }}
         </div>
 
         <div
-          v-if="iface.connectedSsid"
+          v-if="iface.connected_ssid"
           class="mt-1 flex items-center text-xs text-blue-500"
         >
           <IconifyIcon icon="mdi:wifi" class="mr-1 size-3.5" />
           {{ $t('page.maintenance.network.connectedTo') }}:
-          {{ iface.connectedSsid }}
-          <span v-if="iface.signalQuality != null" class="ml-1 text-gray-400">
-            ({{ iface.signalQuality }}%)
+          {{ iface.connected_ssid }}
+          <span v-if="iface.signal_quality != null" class="ml-1 text-gray-400">
+            ({{ iface.signal_quality }}%)
           </span>
         </div>
 
         <div
-          v-if="iface.speedMbps || iface.rxBytes != null"
+          v-if="iface.speed_mbps || iface.rx_bytes != null"
           class="mt-1 flex gap-3 text-xs text-gray-400"
         >
           <Tooltip
-            v-if="iface.speedMbps"
+            v-if="iface.speed_mbps"
             :title="$t('page.maintenance.network.speed')"
           >
-            <span>{{ iface.speedMbps }} Mbps</span>
+            <span>{{ iface.speed_mbps }} Mbps</span>
           </Tooltip>
           <Tooltip
-            v-if="iface.rxBytes != null"
+            v-if="iface.rx_bytes != null"
             :title="$t('page.maintenance.network.rxBytes')"
           >
-            <span>↓ {{ formatBytes(iface.rxBytes) }}</span>
+            <span>↓ {{ formatBytes(iface.rx_bytes) }}</span>
           </Tooltip>
           <Tooltip
-            v-if="iface.txBytes != null"
+            v-if="iface.tx_bytes != null"
             :title="$t('page.maintenance.network.txBytes')"
           >
-            <span>↑ {{ formatBytes(iface.txBytes) }}</span>
+            <span>↑ {{ formatBytes(iface.tx_bytes) }}</span>
           </Tooltip>
         </div>
       </div>
@@ -139,6 +139,7 @@ const badgeColor = computed(() => linkStateColor(props.iface.linkState));
   cursor: pointer;
   transition: all 0.2s;
 }
+
 .interface-card:hover {
   border-color: var(--ant-color-primary);
 }

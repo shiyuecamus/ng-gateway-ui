@@ -6,7 +6,6 @@ import type {
   MetricsClientMessage,
   MetricsScope,
   MetricsServerMessage,
-  MetricsSnapshotMessage,
   MetricsSubscribeMessage,
   NorthwardAppStatsSnapshot,
   TrendPoint,
@@ -43,7 +42,7 @@ function pushPoint(
  * - `subscribeGlobal()` for dashboard (gateway overview)
  * - `subscribeDevice(channelId)` for southward channel per-device observability
  *
- * The server side protocol is implemented in `ng-gateway-web/src/api/boot/ws/metrics.rs`.
+ * The server side protocol is implemented in `ng-gateway-web/src/api/boot/ws/metrics/mod.rs`.
  */
 export function useMetricsWs(options?: {
   intervalMs?: number;
@@ -119,10 +118,10 @@ export function useMetricsWs(options?: {
       for (const sub of subscriptions.value) {
         const msg: MetricsSubscribeMessage = {
           type: 'subscribe',
-          requestId: (sub.requestId = newRequestId()),
+          request_id: (sub.requestId = newRequestId()),
           scope: sub.scope,
           id: sub.id,
-          intervalMs: sub.intervalMs ?? intervalMs,
+          interval_ms: String(Math.trunc(sub.intervalMs ?? intervalMs)),
         };
         sendMessage(msg);
       }
@@ -133,7 +132,7 @@ export function useMetricsWs(options?: {
       appSnapshot.value = null;
       rowsByDeviceId.value = new Map();
       lastMessageTs.value = 0;
-      prevAt = null;
+      previousCounters = undefined;
     },
     onMessage(msg) {
       handleServerMessage(msg);
@@ -158,7 +157,7 @@ export function useMetricsWs(options?: {
         type: 'unsubscribe',
         scope: previous.scope,
         id: previous.id,
-        requestId: newRequestId(),
+        request_id: newRequestId(),
       });
     if (idx === -1) {
       next.push({ scope, id, intervalMs: interval, requestId });
@@ -190,10 +189,10 @@ export function useMetricsWs(options?: {
 
     const msg: MetricsSubscribeMessage = {
       type: 'subscribe',
-      requestId,
+      request_id: requestId,
       scope,
       id,
-      intervalMs: interval,
+      interval_ms: String(Math.trunc(interval)),
     };
     sendMessage(msg);
   }
@@ -219,103 +218,81 @@ export function useMetricsWs(options?: {
     subscriptions.value = [];
     subscribedChannelId.value = undefined;
     rowsByDeviceId.value = new Map();
-    sendMessage({ type: 'unsubscribe', requestId: `${Date.now()}` });
+    sendMessage({ type: 'unsubscribe', request_id: newRequestId() });
   }
 
-  // Used for delta/rate calculations (global)
-  let prevAt: null | number = null;
-  let prevNetworkTx: null | number = null;
-  let prevNetworkRx: null | number = null;
-  let prevCollectorTotal: null | number = null;
-  let prevCollectorSuccess: null | number = null;
-  let prevCollectorFail: null | number = null;
-  let prevCollectorTimeout: null | number = null;
-  let prevNorthwardRouted: null | number = null;
-  let prevNorthwardErrors: null | number = null;
+  let previousCounters:
+    | undefined
+    | {
+        at: number;
+        errors: bigint;
+        failed: bigint;
+        received: bigint;
+        routed: bigint;
+        sent: bigint;
+        succeeded: bigint;
+        timedOut: bigint;
+        total: bigint;
+      };
 
   function applyGlobalSnapshot(ts: number, data: GatewayStatusSnapshot) {
     snapshot.value = data;
     lastMessageTs.value = ts;
 
     const metrics = data.metrics;
-    const collector = data.collectorMetrics;
-    const northward = data.northwardMetrics;
-    const system = data.systemInfo;
-
-    const now = ts;
-    const dtSec =
-      prevAt && now > prevAt ? Math.max(0.05, (now - prevAt) / 1000) : null;
-
-    if (dtSec && metrics) {
-      const tx = Number(metrics.networkBytesSent);
-      const rx = Number(metrics.networkBytesReceived);
-      if (Number.isFinite(tx) && prevNetworkTx !== null) {
-        networkTxBps.value = Math.max(0, (tx - prevNetworkTx) / dtSec);
-      }
-      if (Number.isFinite(rx) && prevNetworkRx !== null) {
-        networkRxBps.value = Math.max(0, (rx - prevNetworkRx) / dtSec);
-      }
-      if (Number.isFinite(tx)) prevNetworkTx = tx;
-      if (Number.isFinite(rx)) prevNetworkRx = rx;
+    const collector = data.collector_metrics;
+    const northward = data.northward_metrics;
+    const system = data.system_info;
+    const counters = {
+      at: ts,
+      errors: BigInt(northward.routing_errors),
+      failed: BigInt(collector.failed_collections),
+      received: BigInt(metrics.network_bytes_received),
+      routed: BigInt(northward.total_data_routed),
+      sent: BigInt(metrics.network_bytes_sent),
+      succeeded: BigInt(collector.successful_collections),
+      timedOut: BigInt(collector.timeout_collections),
+      total: BigInt(collector.total_collections),
+    };
+    const previous = previousCounters;
+    if (previous && ts > previous.at) {
+      const seconds = Math.max(0.05, (ts - previous.at) / 1000);
+      networkTxBps.value = Math.max(
+        0,
+        Number(counters.sent - previous.sent) / seconds,
+      );
+      networkRxBps.value = Math.max(
+        0,
+        Number(counters.received - previous.received) / seconds,
+      );
+      collectorCyclesPerSec.value = Math.max(
+        0,
+        Number(counters.total - previous.total) / seconds,
+      );
+      northwardRoutedPerSec.value = Math.max(
+        0,
+        Number(counters.routed - previous.routed) / seconds,
+      );
+      northwardErrorsPerSec.value = Math.max(
+        0,
+        Number(counters.errors - previous.errors) / seconds,
+      );
+      const succeeded = counters.succeeded - previous.succeeded;
+      const completed =
+        succeeded +
+        counters.failed -
+        previous.failed +
+        counters.timedOut -
+        previous.timedOut;
+      if (completed > 0n)
+        collectorSuccessRate.value = Number(succeeded) / Number(completed);
     }
+    previousCounters = counters;
 
-    if (dtSec && collector) {
-      const total = Number(collector.totalCollections);
-      const ok = Number(collector.successfulCollections);
-      const fail = Number(collector.failedCollections);
-      const timeout = Number(collector.timeoutCollections);
-
-      if (Number.isFinite(total) && prevCollectorTotal !== null) {
-        collectorCyclesPerSec.value = Math.max(
-          0,
-          (total - prevCollectorTotal) / dtSec,
-        );
-      }
-      if (
-        Number.isFinite(ok) &&
-        Number.isFinite(fail) &&
-        Number.isFinite(timeout) &&
-        prevCollectorSuccess !== null &&
-        prevCollectorFail !== null &&
-        prevCollectorTimeout !== null
-      ) {
-        const dOk = ok - prevCollectorSuccess;
-        const dFail = fail - prevCollectorFail;
-        const dTo = timeout - prevCollectorTimeout;
-        const denom = Math.max(0, dOk + dFail + dTo);
-        collectorSuccessRate.value =
-          denom > 0 ? dOk / denom : collectorSuccessRate.value;
-      }
-      if (Number.isFinite(total)) prevCollectorTotal = total;
-      if (Number.isFinite(ok)) prevCollectorSuccess = ok;
-      if (Number.isFinite(fail)) prevCollectorFail = fail;
-      if (Number.isFinite(timeout)) prevCollectorTimeout = timeout;
-    }
-
-    if (dtSec && northward) {
-      const routed = Number(northward.totalDataRouted);
-      const errors = Number(northward.routingErrors);
-      if (Number.isFinite(routed) && prevNorthwardRouted !== null) {
-        northwardRoutedPerSec.value = Math.max(
-          0,
-          (routed - prevNorthwardRouted) / dtSec,
-        );
-      }
-      if (Number.isFinite(errors) && prevNorthwardErrors !== null) {
-        northwardErrorsPerSec.value = Math.max(
-          0,
-          (errors - prevNorthwardErrors) / dtSec,
-        );
-      }
-      if (Number.isFinite(routed)) prevNorthwardRouted = routed;
-      if (Number.isFinite(errors)) prevNorthwardErrors = errors;
-    }
-
-    // Trend buffers
-    const cpu = Number(system?.cpuUsagePercent);
-    const mem = Number(system?.memoryUsagePercent);
-    const disk = Number(system?.diskUsagePercent);
-    const collectorMs = Number(collector?.averageCollectionTimeMs);
+    const cpu = Number(system.cpu_usage_percent);
+    const mem = Number(system.memory_usage_percent);
+    const disk = Number(system.disk_usage_percent);
+    const collectorMs = Number(collector.average_collection_time_ms);
 
     if (Number.isFinite(cpu)) {
       trendCpu.value = pushPoint(
@@ -361,16 +338,13 @@ export function useMetricsWs(options?: {
         trendWindowMs,
       );
     }
-
-    prevAt = now;
   }
 
-  function applyDeviceRows(msg: MetricsSnapshotMessage) {
-    const rows = (msg.data as DeviceRowsPayload).rows ?? [];
+  function applyDeviceRows(data: DeviceRowsPayload) {
     // Each accepted snapshot replaces the complete row set.
     // Rebuild the map to correctly reflect deletions/offlines.
     const next = new Map<number, DeviceStatsSnapshot>();
-    for (const row of rows) next.set(row.deviceId, row);
+    for (const row of data.rows) next.set(row.device_id, row);
     rowsByDeviceId.value = next;
   }
 
@@ -394,24 +368,26 @@ export function useMetricsWs(options?: {
             (sub) =>
               sub.scope === msg.scope &&
               sub.id === ('id' in msg ? msg.id : undefined) &&
-              sub.requestId === msg.requestId,
+              sub.requestId === msg.request_id,
           )
         )
           return;
+        const ts = Number(msg.ts);
+        if (!Number.isSafeInteger(ts)) return;
         if (msg.scope === 'global') {
-          applyGlobalSnapshot(msg.ts, msg.data as GatewayStatusSnapshot);
+          applyGlobalSnapshot(ts, msg.data);
           return;
         }
         if (msg.scope === 'channel') {
-          applyChannelSnapshot(msg.ts, msg.data as ChannelStatsSnapshot);
+          applyChannelSnapshot(ts, msg.data);
           return;
         }
         if (msg.scope === 'app') {
-          applyAppSnapshot(msg.ts, msg.data as NorthwardAppStatsSnapshot);
+          applyAppSnapshot(ts, msg.data);
           return;
         }
         if (msg.scope === 'device') {
-          applyDeviceRows(msg);
+          applyDeviceRows(msg.data);
         }
         break;
       }

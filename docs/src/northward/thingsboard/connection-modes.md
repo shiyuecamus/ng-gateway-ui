@@ -70,7 +70,9 @@ ThingsBoard 配置分两块：
 ```
 
 ::: warning
+
 证书路径必须是运行环境可见路径（容器内路径）。
+
 :::
 
 ### 3.4 Provision
@@ -112,4 +114,3 @@ Provision 详解见：[`Provision（自动注册/凭据获取）`](/northward/th
 | `max_payload_bytes` | 9216 | 单条 MQTT Publish 的最大 payload 字节数（JSON 序列化后）。超过上限会自动“分片/分块”（拆成多条符合 TB Gateway API 的合法消息）。详见：[`max_payload_bytes 与分片算法`](/northward/thingsboard/max-payload-bytes-and-chunking) |
 | `keep_alive` | 60 | keep alive 秒 |
 | `clean_session` | false | clean session |
-

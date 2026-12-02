@@ -39,56 +39,56 @@ description: 'NG Gateway DNP3 驱动 CROB(Control Relay Output Block) 下发时 
 
 ## 3. 网关允许的完整 ControlCode(u8) 列表
 
-| u8(dec) | u8(hex) | OpType | TCC | queue | clear |
-| ---: | ---: | --- | --- | --- | --- |
-| 1 | 0x01 | PulseOn | Nul | false | false |
-| 2 | 0x02 | PulseOff | Nul | false | false |
-| 3 | 0x03 | LatchOn | Nul | false | false |
-| 4 | 0x04 | LatchOff | Nul | false | false |
-| 17 | 0x11 | PulseOn | Nul | true | false |
-| 18 | 0x12 | PulseOff | Nul | true | false |
-| 19 | 0x13 | LatchOn | Nul | true | false |
-| 20 | 0x14 | LatchOff | Nul | true | false |
-| 33 | 0x21 | PulseOn | Nul | false | true |
-| 34 | 0x22 | PulseOff | Nul | false | true |
-| 35 | 0x23 | LatchOn | Nul | false | true |
-| 36 | 0x24 | LatchOff | Nul | false | true |
-| 49 | 0x31 | PulseOn | Nul | true | true |
-| 50 | 0x32 | PulseOff | Nul | true | true |
-| 51 | 0x33 | LatchOn | Nul | true | true |
-| 52 | 0x34 | LatchOff | Nul | true | true |
-| 65 | 0x41 | PulseOn | Close | false | false |
-| 66 | 0x42 | PulseOff | Close | false | false |
-| 67 | 0x43 | LatchOn | Close | false | false |
-| 68 | 0x44 | LatchOff | Close | false | false |
-| 81 | 0x51 | PulseOn | Close | true | false |
-| 82 | 0x52 | PulseOff | Close | true | false |
-| 83 | 0x53 | LatchOn | Close | true | false |
-| 84 | 0x54 | LatchOff | Close | true | false |
-| 97 | 0x61 | PulseOn | Close | false | true |
-| 98 | 0x62 | PulseOff | Close | false | true |
-| 99 | 0x63 | LatchOn | Close | false | true |
-| 100 | 0x64 | LatchOff | Close | false | true |
-| 113 | 0x71 | PulseOn | Close | true | true |
-| 114 | 0x72 | PulseOff | Close | true | true |
-| 115 | 0x73 | LatchOn | Close | true | true |
-| 116 | 0x74 | LatchOff | Close | true | true |
-| 129 | 0x81 | PulseOn | Trip | false | false |
-| 130 | 0x82 | PulseOff | Trip | false | false |
-| 131 | 0x83 | LatchOn | Trip | false | false |
-| 132 | 0x84 | LatchOff | Trip | false | false |
-| 145 | 0x91 | PulseOn | Trip | true | false |
-| 146 | 0x92 | PulseOff | Trip | true | false |
-| 147 | 0x93 | LatchOn | Trip | true | false |
-| 148 | 0x94 | LatchOff | Trip | true | false |
-| 161 | 0xA1 | PulseOn | Trip | false | true |
-| 162 | 0xA2 | PulseOff | Trip | false | true |
-| 163 | 0xA3 | LatchOn | Trip | false | true |
-| 164 | 0xA4 | LatchOff | Trip | false | true |
-| 177 | 0xB1 | PulseOn | Trip | true | true |
-| 178 | 0xB2 | PulseOff | Trip | true | true |
-| 179 | 0xB3 | LatchOn | Trip | true | true |
-| 180 | 0xB4 | LatchOff | Trip | true | true |
+| u8(dec) | u8(hex) | OpType   | TCC   | queue | clear |
+| ------: | ------: | -------- | ----- | ----- | ----- |
+|       1 |    0x01 | PulseOn  | Nul   | false | false |
+|       2 |    0x02 | PulseOff | Nul   | false | false |
+|       3 |    0x03 | LatchOn  | Nul   | false | false |
+|       4 |    0x04 | LatchOff | Nul   | false | false |
+|      17 |    0x11 | PulseOn  | Nul   | true  | false |
+|      18 |    0x12 | PulseOff | Nul   | true  | false |
+|      19 |    0x13 | LatchOn  | Nul   | true  | false |
+|      20 |    0x14 | LatchOff | Nul   | true  | false |
+|      33 |    0x21 | PulseOn  | Nul   | false | true  |
+|      34 |    0x22 | PulseOff | Nul   | false | true  |
+|      35 |    0x23 | LatchOn  | Nul   | false | true  |
+|      36 |    0x24 | LatchOff | Nul   | false | true  |
+|      49 |    0x31 | PulseOn  | Nul   | true  | true  |
+|      50 |    0x32 | PulseOff | Nul   | true  | true  |
+|      51 |    0x33 | LatchOn  | Nul   | true  | true  |
+|      52 |    0x34 | LatchOff | Nul   | true  | true  |
+|      65 |    0x41 | PulseOn  | Close | false | false |
+|      66 |    0x42 | PulseOff | Close | false | false |
+|      67 |    0x43 | LatchOn  | Close | false | false |
+|      68 |    0x44 | LatchOff | Close | false | false |
+|      81 |    0x51 | PulseOn  | Close | true  | false |
+|      82 |    0x52 | PulseOff | Close | true  | false |
+|      83 |    0x53 | LatchOn  | Close | true  | false |
+|      84 |    0x54 | LatchOff | Close | true  | false |
+|      97 |    0x61 | PulseOn  | Close | false | true  |
+|      98 |    0x62 | PulseOff | Close | false | true  |
+|      99 |    0x63 | LatchOn  | Close | false | true  |
+|     100 |    0x64 | LatchOff | Close | false | true  |
+|     113 |    0x71 | PulseOn  | Close | true  | true  |
+|     114 |    0x72 | PulseOff | Close | true  | true  |
+|     115 |    0x73 | LatchOn  | Close | true  | true  |
+|     116 |    0x74 | LatchOff | Close | true  | true  |
+|     129 |    0x81 | PulseOn  | Trip  | false | false |
+|     130 |    0x82 | PulseOff | Trip  | false | false |
+|     131 |    0x83 | LatchOn  | Trip  | false | false |
+|     132 |    0x84 | LatchOff | Trip  | false | false |
+|     145 |    0x91 | PulseOn  | Trip  | true  | false |
+|     146 |    0x92 | PulseOff | Trip  | true  | false |
+|     147 |    0x93 | LatchOn  | Trip  | true  | false |
+|     148 |    0x94 | LatchOff | Trip  | true  | false |
+|     161 |    0xA1 | PulseOn  | Trip  | false | true  |
+|     162 |    0xA2 | PulseOff | Trip  | false | true  |
+|     163 |    0xA3 | LatchOn  | Trip  | false | true  |
+|     164 |    0xA4 | LatchOff | Trip  | false | true  |
+|     177 |    0xB1 | PulseOn  | Trip  | true  | true  |
+|     178 |    0xB2 | PulseOff | Trip  | true  | true  |
+|     179 |    0xB3 | LatchOn  | Trip  | true  | true  |
+|     180 |    0xB4 | LatchOff | Trip  | true  | true  |
 
 ## 4. WritePoint / Action 应该怎么用？
 
@@ -99,7 +99,9 @@ description: 'NG Gateway DNP3 驱动 CROB(Control Relay Output Block) 下发时 
 - `value`：填写本页表格中的 `u8(dec)`
 
 :::: warning 注意
+
 WritePoint 路径 **无法** 控制 `crobCount/crobOnTimeMs/crobOffTimeMs`（驱动刻意不暴露这些协议级字段）。如果你需要配置次数/脉冲时序，请使用 **Action** 路径。
+
 ::::
 
 ### 4.2 Action（CROB 批量控制）
@@ -111,6 +113,7 @@ WritePoint 路径 **无法** 控制 `crobCount/crobOnTimeMs/crobOffTimeMs`（驱
 - `crobCount/crobOnTimeMs/crobOffTimeMs`：通过 **Parameter 级建模字段**配置
 
 :::: warning 注意
-如果你传入的 `value` 不在上表 48 个值里（比如 op_type=0 或 tcc=Reserved），驱动会直接拒绝并返回错误。
-::::
 
+如果你传入的 `value` 不在上表 48 个值里（比如 op_type=0 或 tcc=Reserved），驱动会直接拒绝并返回错误。
+
+::::

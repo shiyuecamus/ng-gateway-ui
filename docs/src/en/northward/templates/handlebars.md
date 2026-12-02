@@ -7,13 +7,13 @@ description: 'Northward uplink topic/key supports Handlebars template syntax; th
 
 Current template rendering is used for:
 
--   **uplink topic** (e.g., Kafka/Pulsar `uplink.*.topic`)
--   **uplink key/partition key** (e.g., Kafka record key / Pulsar partition_key)
+- **uplink topic** (e.g., Kafka/Pulsar `uplink.*.topic`)
+- **uplink key/partition key** (e.g., Kafka record key / Pulsar partition_key)
 
 ::: warning Not Applicable Scope (Must Remember)
-**downlink topic must be exact topic**, does not support template/wildcard/regex.
-Reason: To maintain operable, predictable subscription behavior (Avoid wildcard introducing uncontrollable fan-in).
-See: [`Downlink Overview`](/northward/downlink/overview)
+
+**downlink topic must be exact topic**, does not support template/wildcard/regex. Reason: To maintain operable, predictable subscription behavior (Avoid wildcard introducing uncontrollable fan-in). See: [`Downlink Overview`](/northward/downlink/overview)
+
 :::
 
 ---
@@ -28,12 +28,13 @@ ng.uplink.{{event_kind}}.{{device_name}}
 
 Template engine uses Handlebars, and:
 
--   **Non-strict mode**: Missing variables do not error, but render as empty string
--   **No HTML escaping**: topic/key is plain text
+- **Non-strict mode**: Missing variables do not error, but render as empty string
+- **No HTML escaping**: topic/key is plain text
 
 ::: warning Common Pitfall: Missing variable causes topic/key to be empty
-If you write <code v-pre>{{channel_name}}</code>, but current data type cannot get `channel_name`, it becomes an empty string.
-Recommend using `default` helper to provide fallback value (See below).
+
+If you write <code v-pre>{{channel_name}}</code>, but current data type cannot get `channel_name`, it becomes an empty string. Recommend using `default` helper to provide fallback value (See below).
+
 :::
 
 ---
@@ -60,7 +61,7 @@ When `value` does not exist, is `null`, or is an empty string, `fallback` will b
 
 Template variables come from runtime RenderContext. Available fields vary slightly by event type. Full variable table see:
 
--   [`Template Variable Table`](/northward/templates/variables)
+- [`Template Variable Table`](/northward/templates/variables)
 
 ---
 
@@ -84,10 +85,10 @@ tenant.{{app_id}}.ng.uplink.{{event_kind}}.{{device_name}}
 
 Kafka/Pulsar key/partition_key affects partitioning:
 
--   Want ordering by device: <code v-pre>{{device_id}}</code> or <code v-pre>{{device_name}}</code>
--   Want ordering by point: Usually not recommended (Partitioning too fine affects throughput)
+- Want ordering by device: <code v-pre>{{device_id}}</code> or <code v-pre>{{device_name}}</code>
+- Want ordering by point: Usually not recommended (Partitioning too fine affects throughput)
 
 Deeper suggestions:
 
--   Kafka: [`Partition & Ordering (Kafka)`](/northward/kafka/partitions)
--   Pulsar: [`Partition & Ordering (Pulsar)`](/northward/pulsar/partitions)
+- Kafka: [`Partition & Ordering (Kafka)`](/northward/kafka/partitions)
+- Pulsar: [`Partition & Ordering (Pulsar)`](/northward/pulsar/partitions)

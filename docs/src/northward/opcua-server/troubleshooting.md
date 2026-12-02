@@ -20,7 +20,9 @@ description: '常见问题定位：连不上、看不到节点、值不更新、
 - 是否有 Telemetry/Attributes 数据进入该 App
 
 ::: tip
+
 节点是 lazy 创建的：只有“被路由到该 App 的点位”才会出现。
+
 :::
 
 ---
@@ -43,4 +45,3 @@ description: '常见问题定位：连不上、看不到节点、值不更新、
 - 写入超时（writeTimeoutMs 或 southward 写超时）
 
 见：[`写回链路与状态码映射`](/northward/opcua-server/writeback)
-

@@ -1,12 +1,14 @@
 import type {
   AppInfo,
   AppLogLevelView,
-  CommonPageRequest,
-  CommonPageResponse,
-  CommonTimeRangeRequest,
   IdType,
   SetAppLogLevelRequest,
 } from '@vben/types';
+
+import type { AppDeleteRequest } from '#/api/generated/app-delete-request';
+import type { AppDeleteView } from '#/api/generated/app-delete-view';
+import type { AppPageRequest } from '#/api/generated/app-page-request';
+import type { AppPageView } from '#/api/generated/app-page-view';
 
 import { CommonStatus } from '@vben/types';
 
@@ -45,25 +47,6 @@ export namespace AppApi {
    * Route template for app log-level override operations (TTL).
    */
   export const logLevel = (id: IdType) => `${base}/${id}/log-level`;
-
-  /**
-   * Query parameters when requesting a paginated northward app list.
-   */
-  export interface AppPageParams
-    extends CommonPageRequest, CommonTimeRangeRequest {
-    /**
-     * Optional fuzzy search by app name.
-     */
-    name?: string;
-    /**
-     * Optional plugin filter.
-     */
-    pluginId?: IdType;
-    /**
-     * Optional status filter.
-     */
-    status?: (typeof CommonStatus)[keyof typeof CommonStatus];
-  }
 }
 
 /**
@@ -71,10 +54,10 @@ export namespace AppApi {
  * @param params - Pagination and filter parameters.
  */
 export async function fetchAppPage(
-  params: AppApi.AppPageParams,
+  params: AppPageRequest,
   signal?: AbortSignal,
 ) {
-  return requestClient.get<CommonPageResponse<AppInfo>>(AppApi.page, {
+  return requestClient.get<AppPageView>(AppApi.page, {
     params,
     signal,
   });
@@ -118,9 +101,8 @@ export async function updateApp(
  * @param id - App identifier.
  */
 export async function deleteApp(id: IdType, expectedRevision: string) {
-  return requestClient.delete<boolean>(AppApi.remove(id), {
-    params: { expectedRevision },
-  });
+  const params: AppDeleteRequest = { expected_revision: expectedRevision };
+  return requestClient.delete<AppDeleteView>(AppApi.remove(id), { params });
 }
 
 /**

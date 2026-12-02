@@ -24,7 +24,9 @@ description: 'Kafka/Pulsar 等插件支持从 topic 接收下行消息并映射�
 - 不允许 `re:`/`regex:` 前缀
 
 ::: tip 为什么这么设计
+
 下行是控制面，必须 **可预测、可审计、可限流**。wildcard 会导致不受控的 fan-in（甚至被误投递/攻击）。
+
 :::
 
 ---
@@ -59,9 +61,10 @@ description: 'Kafka/Pulsar 等插件支持从 topic 接收下行消息并映射�
 - `error`：失败不确认（Kafka 不 commit / Pulsar nack），用于要求平台侧修复消息后重投
 
 ::: warning 生产建议
-绝大多数生产系统更需要“可持续运行”，因此建议：
-- 控制面 topic 单独隔离
-- 默认 `ack_policy=on_success` + `failure_policy=drop`
-只有在你能保证平台侧“重投机制 + 幂等处理”时，才考虑 `failure_policy=error`。
-:::
 
+绝大多数生产系统更需要“可持续运行”，因此建议：
+
+- 控制面 topic 单独隔离
+- 默认 `ack_policy=on_success` + `failure_policy=drop` 只有在你能保证平台侧“重投机制 + 幂等处理”时，才考虑 `failure_policy=error`。
+
+:::

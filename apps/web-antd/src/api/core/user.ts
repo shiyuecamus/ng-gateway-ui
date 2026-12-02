@@ -1,11 +1,7 @@
-import type {
-  CommonPageRequest,
-  CommonPageResponse,
-  CommonStatus,
-  CommonTimeRangeRequest,
-  IdType,
-  UserInfo,
-} from '@vben/types';
+import type { CommonStatus, IdType, UserInfo } from '@vben/types';
+
+import type { UserPageRequest } from '#/api/generated/user-page-request';
+import type { UserPageView } from '#/api/generated/user-page-view';
 
 import { requestClient } from '#/api/request';
 
@@ -17,13 +13,6 @@ export namespace UserApi {
   export const getById = (id: IdType) => `${base}/detail/${id}`;
   export const changeStatus = `${base}/change-status`;
   export const resetPassword = `${base}/reset-password`;
-
-  /** user page params */
-  export interface UserPageParams
-    extends CommonPageRequest, CommonTimeRangeRequest {
-    name?: string;
-    status?: (typeof CommonStatus)[keyof typeof CommonStatus];
-  }
 }
 
 /**
@@ -40,10 +29,8 @@ export async function getUserInfoApi() {
  * @param params - User page params
  * @returns Promise with user page response
  */
-export async function fetchUserPage(params: UserApi.UserPageParams) {
-  return requestClient.get<CommonPageResponse<UserInfo>>(UserApi.page, {
-    params,
-  });
+export async function fetchUserPage(params: UserPageRequest) {
+  return requestClient.get<UserPageView>(UserApi.page, { params });
 }
 
 /**

@@ -7,9 +7,9 @@ description: 'How to set communication.max_payload_bytes; and ng-gateway "Fragme
 
 In ThingsBoard (TB) integration, MQTT broker / TB deployment often sets hard limits on single message size (e.g., 10KB, 64KB, 128KB etc., depending on your cluster and gateway configuration). If the gateway sends Publish exceeding the limit, common consequences are:
 
--   Broker directly rejects/disconnects (Gateway northward reconnects frequently)
--   Client library (This project uses `rumqttc`) errors during sending phase, causing session to enter error state
--   Message discarded or cannot be parsed normally by TB (Depends on broker/proxy layer)
+- Broker directly rejects/disconnects (Gateway northward reconnects frequently)
+- Client library (This project uses `rumqttc`) errors during sending phase, causing session to enter error state
+- Message discarded or cannot be parsed normally by TB (Depends on broker/proxy layer)
 
 Therefore, **Hard limit must be done in advance on gateway side**, splitting a batch of points into multiple **Legal and Acceptable Messages for TB**, ensuring session stability and throughput.
 
@@ -19,9 +19,9 @@ Therefore, **Hard limit must be done in advance on gateway side**, splitting a b
 
 ThingsBoard plugin configuration is located at `communication.max_payload_bytes`:
 
--   **Semantics**: Single MQTT Publish **payload byte limit** (Effective for actual bytes after JSON serialization)
--   **Default Value**: `9216` (9 KiB, reserving headroom for common 10 KiB broker limit)
--   **Lower Limit Protection**: Too small will be raised to minimum value (Implementation guarantees not less than 256), avoiding extreme configuration causing infinite loop/unavailability
+- **Semantics**: Single MQTT Publish **payload byte limit** (Effective for actual bytes after JSON serialization)
+- **Default Value**: `9216` (9 KiB, reserving headroom for common 10 KiB broker limit)
+- **Lower Limit Protection**: Too small will be raised to minimum value (Implementation guarantees not less than 256), avoiding extreme configuration causing infinite loop/unavailability
 
 Example:
 
@@ -39,8 +39,10 @@ Example:
 ```
 
 :::: tip Recommended Configuration
--   If you are unsure about broker limit, **prioritize keeping default 9216**.
--   If your broker explicitly allows larger messages, can increase to 32KiB/64KiB; but please also assess TB side parsing pressure and network jitter risk.
+
+- If you are unsure about broker limit, **prioritize keeping default 9216**.
+- If your broker explicitly allows larger messages, can increase to 32KiB/64KiB; but please also assess TB side parsing pressure and network jitter risk.
+
 ::::
 
 ---
@@ -49,12 +51,14 @@ Example:
 
 "Chunking/Chunking Algorithm" here refers to **Application Layer Chunking**:
 
--   Plugin splits a collection of points reported at once into multiple **Independent, Complete, TB Gateway API compliant JSON messages**
--   Each message can be handled independently by TB
--   **Does not** produce fragments "Requiring server-side reassembly", nor rely on TB doing re-assemble
+- Plugin splits a collection of points reported at once into multiple **Independent, Complete, TB Gateway API compliant JSON messages**
+- Each message can be handled independently by TB
+- **Does not** produce fragments "Requiring server-side reassembly", nor rely on TB doing re-assemble
 
 :::: warning Do Not Confuse
+
 This is not MQTT protocol layer fragmentation (MQTT does not provide cross-message automatic reassembly semantics). The strategy here is more like "batch → multiple publishes".
+
 ::::
 
 ---
@@ -83,15 +87,15 @@ Target payload shape (Each chunk strictly follows):
 
 Algorithm Key Points:
 
--   **Accumulation Unit**: Each `point_key -> value` in `values`
--   **Size Calculation**: Based on real bytes after JSON serialization (Including string escape, number text length, etc.)
--   **Flush Strategy**: If appending next item causes \(`payload_bytes + next_entry_bytes + suffix_bytes > max_payload_bytes`\), then:
-    -   First complete JSON suffix for current chunk and output (publish)
-    -   Then restart building new chunk from same prefix
+- **Accumulation Unit**: Each `point_key -> value` in `values`
+- **Size Calculation**: Based on real bytes after JSON serialization (Including string escape, number text length, etc.)
+- **Flush Strategy**: If appending next item causes \(`payload_bytes + next_entry_bytes + suffix_bytes > max_payload_bytes`\), then:
+  - First complete JSON suffix for current chunk and output (publish)
+  - Then restart building new chunk from same prefix
 
 Boundary Behavior:
 
--   If **Single Item** (One `key:value`) itself cannot fit into any chunk (i.e., its bytes exceed limit), that item will be skipped (best-effort) to protect session stability.
+- If **Single Item** (One `key:value`) itself cannot fit into any chunk (i.e., its bytes exceed limit), that item will be skipped (best-effort) to protect session stability.
 
 ### 4.2 Attributes Chunking (`v1/gateway/attributes`)
 
@@ -110,7 +114,7 @@ Algorithm same as Telemetry, just prefix/suffix different.
 
 Boundary Behavior:
 
--   If single attribute item too large (Cannot fit in one chunk), will be directly discarded, and generate warn log (For troubleshooting).
+- If single attribute item too large (Cannot fit in one chunk), will be directly discarded, and generate warn log (For troubleshooting).
 
 ---
 
@@ -118,22 +122,22 @@ Boundary Behavior:
 
 ### 5.1 Rule of Thumb
 
--   **Default First**: Start from `9216` (9 KiB)
--   **Reserve Headroom**: Even if broker nominal 10 KiB, suggest leaving at least 5%~15% margin
--   **Large Field Caution**: Long strings, JSON arrays, floats with many decimals significantly amplify bytes
--   **Short Point Naming**: `point_key` is JSON key, repeats frequently; short key is critical for throughput
+- **Default First**: Start from `9216` (9 KiB)
+- **Reserve Headroom**: Even if broker nominal 10 KiB, suggest leaving at least 5%~15% margin
+- **Large Field Caution**: Long strings, JSON arrays, floats with many decimals significantly amplify bytes
+- **Short Point Naming**: `point_key` is JSON key, repeats frequently; short key is critical for throughput
 
 ### 5.2 When to Increase
 
--   Broker/TB explicitly allows larger messages
--   You want to reduce publish count (Larger chunk → Fewer publish)
--   Network stable, TB parsing resources sufficient (CPU/Memory headroom)
+- Broker/TB explicitly allows larger messages
+- You want to reduce publish count (Larger chunk → Fewer publish)
+- Network stable, TB parsing resources sufficient (CPU/Memory headroom)
 
 ### 5.3 When NOT to Increase
 
--   Edge network jitter obvious: Larger message easier to packet loss/Higher retransmission cost
--   TB cluster parsing pressure high: Single large JSON parsing time more significant
--   You already observed "Single message latency greater than expected"
+- Edge network jitter obvious: Larger message easier to packet loss/Higher retransmission cost
+- TB cluster parsing pressure high: Single large JSON parsing time more significant
+- You already observed "Single message latency greater than expected"
 
 ---
 
@@ -141,14 +145,14 @@ Boundary Behavior:
 
 ### 6.1 Common Symptoms and Causes
 
--   **Gateway Northward Frequent Reconnect**: Common cause is broker rejecting over-limit publish; Check if `max_payload_bytes` too large, or existence of super large single point value.
--   **Small Amount of Points Missing on TB**: May be single item too large causing discard; Prioritize checking for abnormal long string/array.
+- **Gateway Northward Frequent Reconnect**: Common cause is broker rejecting over-limit publish; Check if `max_payload_bytes` too large, or existence of super large single point value.
+- **Small Amount of Points Missing on TB**: May be single item too large causing discard; Prioritize checking for abnormal long string/array.
 
 ### 6.2 Suggested Troubleshooting Actions
 
--   Lower `communication.max_payload_bytes` to conservative value (e.g., 9216) first, observe if connection stability improves
--   Check point data types and abnormal values (Especially long strings, arrays)
--   Shorten `point_key` (High frequency points suggest using short key, and mapping display on platform side)
+- Lower `communication.max_payload_bytes` to conservative value (e.g., 9216) first, observe if connection stability improves
+- Check point data types and abnormal values (Especially long strings, arrays)
+- Shorten `point_key` (High frequency points suggest using short key, and mapping display on platform side)
 
 ---
 

@@ -1,15 +1,29 @@
 import type { Server, Socket } from 'node:net';
 
-import type { MonitorPointEntry } from '@vben/types';
-
 import { Buffer } from 'node:buffer';
 import { once } from 'node:events';
 import { createServer } from 'node:net';
 
+/** Facts from the public northward JSON sample used by the independent peers. */
+export interface NorthwardSample {
+  dataTime: null | { origin: string; time: string };
+  freshness: string;
+  pointId: number;
+  protocolTime: unknown;
+  receivedTime: null | string;
+  sourceQuality: unknown;
+  sourceTime: null | string;
+  sourceTimeStatus: string;
+  stateChangedAt: string;
+  timeQuality: unknown;
+  updateKind: string;
+  value: unknown;
+}
+
 /** A bounded MQTT 3.1.1 peer records real QoS 1 publications from the native plugin. */
 export class MqttTimePeer {
   private readonly clients = new Set<Socket>();
-  private readonly entries: { sample: MonitorPointEntry; ts: number }[] = [];
+  private readonly entries: { sample: NorthwardSample; ts: number }[] = [];
   private failure?: Error;
   private server?: Server;
 
@@ -107,7 +121,7 @@ export class MqttTimePeer {
         if (body.subarray(2, end).toString() === 'v1/gateway/telemetry') {
           const data = JSON.parse(body.subarray(start).toString()) as Record<
             string,
-            { ts: number; values: Record<string, MonitorPointEntry> }[]
+            { ts: number; values: Record<string, NorthwardSample> }[]
           >;
           for (const group of Object.values(data).flat()) {
             const sample = group.values['steady-value'];

@@ -36,7 +36,11 @@ import {
   uploadScl,
 } from '#/api/core/engineering';
 
-import { describeAccess, describeFailure } from './engineering-evidence';
+import {
+  describeAccess,
+  describeFailure,
+  engineeringLabelKey,
+} from './engineering-evidence';
 
 defineOptions({ name: 'Iec61850ComparisonModal' });
 type Role = 'declaration' | 'observation';
@@ -44,8 +48,8 @@ const roles = ['declaration', 'observation'] as const;
 const outcomes: ComparisonStatus[] = [
   'agreement',
   'conflict',
-  'declaredOnly',
-  'observedOnly',
+  'declared_only',
+  'observed_only',
   'unknown',
 ];
 const key = 'page.southward.channel.engineering.comparison';
@@ -265,7 +269,7 @@ async function loadDomains(role: Role) {
     const page = await browseEngineering(
       digest,
       {
-        location: { kind: 'logicalDevices', server },
+        location: { kind: 'logical_devices', server },
         offset: 0,
         limit: pageSize.value,
       },
@@ -273,7 +277,7 @@ async function loadDomains(role: Role) {
     );
     if (domainRequests[role] === controller && !controller.signal.aborted)
       domainChoices.value[role] = page.nodes.flatMap((node) =>
-        node.declaration.kind === 'logicalDevice'
+        node.declaration.kind === 'logical_device'
           ? [node.declaration.domain]
           : [],
       );
@@ -313,7 +317,9 @@ async function importDeclaration(file: File) {
   return false;
 }
 async function compare(offset = 0) {
+  const [firstDomain, ...additionalDomains] = domains.value;
   if (
+    firstDomain === undefined ||
     !ready.value ||
     servers.value.declaration === undefined ||
     servers.value.observation === undefined
@@ -336,7 +342,7 @@ async function compare(offset = 0) {
           digest: digests.value.observation,
           server: servers.value.observation,
         },
-        domains: [...domains.value],
+        domains: [firstDomain, ...additionalDomains],
         statuses: [...statuses.value],
         offset,
         limit: pageSize.value,
@@ -367,13 +373,13 @@ function evidenceText(
     case 'boolean': {
       return evidence.value === null ? unknown : String(evidence.value);
     }
-    case 'changeTriggers': {
-      return `dchg=${evidence.dataChange}, qchg=${evidence.qualityChange}, dupd=${evidence.dataUpdate}`;
+    case 'change_triggers': {
+      return `dchg=${evidence.data_change}, qchg=${evidence.quality_change}, dupd=${evidence.data_update}`;
     }
-    case 'dataSet': {
-      return $t(`${key}.membersCount`, { count: evidence.memberCount });
+    case 'data_set': {
+      return $t(`${key}.membersCount`, { count: evidence.member_count });
     }
-    case 'declarationValues': {
+    case 'declaration_values': {
       return evidence.count === null
         ? unknown
         : $t(`${key}.valuesCount`, { count: evidence.count });
@@ -384,7 +390,7 @@ function evidenceText(
         : evidence.axes
             .map((axis) => {
               const shape = `${axis.count ?? unknown} (packed=${axis.packed ?? unknown})`;
-              const reference = axis.countReference;
+              const reference = axis.count_reference;
               return reference === null
                 ? shape
                 : `${shape} / ${$t(
@@ -392,7 +398,7 @@ function evidenceText(
                     {
                       name: reference.name,
                       resolution: $t(
-                        `page.southward.channel.engineering.countResolution.${reference.resolution}`,
+                        `page.southward.channel.engineering.countResolution.${engineeringLabelKey(reference.resolution)}`,
                       ),
                     },
                   )}`;
@@ -400,7 +406,7 @@ function evidenceText(
             .join(' × ');
     }
     case 'enumeration': {
-      return `${evidence.typeId} / ${$t(`${key}.labelsCount`, { count: evidence.labelCount })}`;
+      return `${evidence.type_id} / ${$t(`${key}.labelsCount`, { count: evidence.label_count })}`;
     }
     case 'member': {
       const name = evidence.variable.name;
@@ -408,27 +414,27 @@ function evidenceText(
     }
     case 'representation': {
       const definition = evidence.definition;
-      if (definition.kind === 'dataObject') return $t(`${key}.structure`);
+      if (definition.kind === 'data_object') return $t(`${key}.structure`);
       if (definition.kind === 'structure') return $t(`${key}.structure`);
       if (definition.kind === 'enumeration')
-        return `Enum (${definition.typeId})`;
-      const data = definition.dataType;
+        return `Enum (${definition.type_id})`;
+      const data = definition.data_type;
       return [
         data.name,
-        data.widthBits === null ? '' : `${data.widthBits} bit`,
-        data.wireLength === null
+        data.width_bits === null ? '' : `${data.width_bits} bit`,
+        data.wire_length === null
           ? ''
           : $t(
-              `${key}.${data.wireLength < 0 ? 'maximumLength' : 'fixedLength'}`,
-              { count: Math.abs(data.wireLength) },
+              `${key}.${data.wire_length < 0 ? 'maximumLength' : 'fixedLength'}`,
+              { count: Math.abs(data.wire_length) },
             ),
-        data.maxLength === null
+        data.max_length === null
           ? ''
-          : $t(`${key}.maximumLength`, { count: data.maxLength }),
-        data.exponentWidthBits === null
+          : $t(`${key}.maximumLength`, { count: data.max_length }),
+        data.exponent_width_bits === null
           ? ''
-          : `exponent=${data.exponentWidthBits}`,
-        data.binaryTimeDate === null ? '' : `date=${data.binaryTimeDate}`,
+          : `exponent=${data.exponent_width_bits}`,
+        data.binary_time_date === null ? '' : `date=${data.binary_time_date}`,
       ]
         .filter(Boolean)
         .join(' / ');
@@ -440,41 +446,47 @@ function evidenceText(
     }
     case 'report': {
       switch (reason) {
-        case 'bufferTime': {
-          return `${evidence.bufferTimeMs} ms`;
+        case 'buffer_time': {
+          return `${evidence.buffer_time_ms} ms`;
         }
-        case 'configurationRevision': {
-          return String(evidence.confRev);
+        case 'configuration_revision': {
+          return String(evidence.conf_rev);
         }
-        case 'integrityPeriod': {
-          return `${evidence.integrityPeriodMs} ms`;
+        case 'integrity_period': {
+          return `${evidence.integrity_period_ms} ms`;
         }
-        case 'reportDataSet': {
-          return evidence.dataSet
-            ? `${evidence.dataSet.domain}/${evidence.dataSet.logicalNode}$${evidence.dataSet.name}`
+        case 'report_data_set': {
+          return evidence.data_set
+            ? `${evidence.data_set.domain}/${evidence.data_set.logical_node}$${evidence.data_set.name}`
             : $t(`${key}.unconfigured`);
         }
-        case 'reportId': {
-          if (evidence.reportId === null) return unknown;
-          if (evidence.reportId === '') return $t(`${key}.emptyText`);
-          return evidence.reportId;
+        case 'report_id': {
+          if (evidence.report_id === null) return unknown;
+          if (evidence.report_id === '') return $t(`${key}.emptyText`);
+          return evidence.report_id;
         }
-        case 'reportKind': {
-          return evidence.reportKind;
+        case 'report_kind': {
+          return evidence.report_kind;
         }
-        case 'reportOptions': {
+        case 'report_options': {
           return Object.entries(evidence.options)
-            .map(([name, value]) => `${name}=${value ?? unknown}`)
+            .map(
+              ([name, value]) =>
+                `${engineeringLabelKey(name)}=${value ?? unknown}`,
+            )
             .join(', ');
         }
-        case 'reportTriggers': {
+        case 'report_triggers': {
           return Object.entries(evidence.triggers)
-            .map(([name, value]) => `${name}=${value ?? unknown}`)
+            .map(
+              ([name, value]) =>
+                `${engineeringLabelKey(name)}=${value ?? unknown}`,
+            )
             .join(', ');
         }
         default: {
           return evidence.evidence.kind === 'declared'
-            ? evidence.evidence.templateName
+            ? evidence.evidence.template_name
             : $t(`${key}.liveAllocationUnknown`);
         }
       }
@@ -485,8 +497,8 @@ function outcomeColor(value: ComparisonStatus) {
   return {
     agreement: 'green',
     conflict: 'red',
-    declaredOnly: 'blue',
-    observedOnly: 'purple',
+    declared_only: 'blue',
+    observed_only: 'purple',
     unknown: 'gold',
   }[value];
 }
@@ -551,13 +563,13 @@ function outcomeColor(value: ComparisonStatus) {
                   previews[role]?.servers.map((server) => ({
                     value: server.index,
                     label:
-                      server.iedName ??
+                      server.ied_name ??
                       $t(`${key}.unnamed`, { index: server.index }),
                   }))
                 "
               />
               <div
-                v-if="(previews[role]?.totalServers ?? 0) > pageSize"
+                v-if="(previews[role]?.total_servers ?? 0) > pageSize"
                 class="flex gap-2"
               >
                 <Button
@@ -571,7 +583,8 @@ function outcomeColor(value: ComparisonStatus) {
                 <Button
                   :disabled="
                     (previews[role]?.offset ?? 0) + pageSize >=
-                      (previews[role]?.totalServers ?? 0) || sourceLoading[role]
+                      (previews[role]?.total_servers ?? 0) ||
+                    sourceLoading[role]
                   "
                   @click="
                     loadSource(role, (previews[role]?.offset ?? 0) + pageSize)
@@ -590,13 +603,13 @@ function outcomeColor(value: ComparisonStatus) {
                   v-if="previews[role]?.asset.source.kind === 'mms'"
                   :label="$t(`${key}.captureTime`)"
                 >
-                  {{ previews[role]?.asset.source.completedAt }}
+                  {{ previews[role]?.asset.source.completed_at }}
                 </DescriptionsItem>
                 <DescriptionsItem
                   v-if="previews[role]?.asset.source.kind === 'mms'"
                   :label="$t(`${key}.captureRevision`)"
                 >
-                  {{ previews[role]?.asset.source.configurationRevision }}
+                  {{ previews[role]?.asset.source.configuration_revision }}
                 </DescriptionsItem>
                 <DescriptionsItem
                   v-if="previews[role]?.asset.source.kind === 'mms'"
@@ -624,7 +637,7 @@ function outcomeColor(value: ComparisonStatus) {
                     }}
                     /
                     {{
-                      previews[role].asset.source.declarations.snapshotDigest
+                      previews[role].asset.source.declarations.snapshot_digest
                     }}
                   </span>
                 </DescriptionsItem>
@@ -657,7 +670,7 @@ function outcomeColor(value: ComparisonStatus) {
             :options="
               outcomes.map((value) => ({
                 value,
-                label: $t(`${key}.statuses.${value}`),
+                label: $t(`${key}.statuses.${engineeringLabelKey(value)}`),
               }))
             "
           />
@@ -684,11 +697,11 @@ function outcomeColor(value: ComparisonStatus) {
               :key="outcome"
               :color="outcomeColor(outcome)"
             >
-              {{ $t(`${key}.statuses.${outcome}`) }}:
+              {{ $t(`${key}.statuses.${engineeringLabelKey(outcome)}`) }}:
               {{ result.summary[outcome] }}
             </Tag>
             <span>{{
-              $t(`${key}.totalFacts`, { count: result.totalFacts })
+              $t(`${key}.totalFacts`, { count: result.total_facts })
             }}</span>
           </div>
           <Table
@@ -705,26 +718,28 @@ function outcomeColor(value: ComparisonStatus) {
                   {{
                     [
                       record.location.domain,
-                      record.location.logicalNode,
-                      record.location.functionalConstraint,
+                      record.location.logical_node,
+                      record.location.functional_constraint,
                       record.location.path.join('.'),
                     ]
                       .filter(Boolean)
                       .join(' / ')
                   }}
                 </div>
-                <div v-if="record.location.memberIndex !== null">
+                <div v-if="record.location.member_index !== null">
                   {{
-                    $t(`${key}.slot`, { index: record.location.memberIndex })
+                    $t(`${key}.slot`, { index: record.location.member_index })
                   }}
                 </div>
               </template>
               <template v-else-if="column.key === 'reason'">
-                {{ $t(`${key}.reasons.${record.reason}`) }}
+                {{ $t(`${key}.reasons.${engineeringLabelKey(record.reason)}`) }}
               </template>
               <template v-else-if="column.key === 'status'">
                 <Tag :color="outcomeColor(record.status)">
-                  {{ $t(`${key}.statuses.${record.status}`) }}
+                  {{
+                    $t(`${key}.statuses.${engineeringLabelKey(record.status)}`)
+                  }}
                 </Tag>
               </template>
               <div v-else class="whitespace-pre-wrap break-all text-xs">

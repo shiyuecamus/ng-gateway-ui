@@ -40,13 +40,13 @@ NG Gateway 当前版本简化为：
 
 DNP3 协议中，每个对象组（Group）有多个变体（Variation），例如：
 
-| Group | Variation | 含义 |
-|-------|-----------|------|
-| 30 | 1 | 32-bit Analog Input With Flag |
-| 30 | 2 | 16-bit Analog Input With Flag |
-| 30 | 3 | 32-bit Analog Input Without Flag |
-| 30 | 5 | Single-precision (Float32) With Flag |
-| 30 | 6 | Double-precision (Float64) With Flag |
+| Group | Variation | 含义                                 |
+| ----- | --------- | ------------------------------------ |
+| 30    | 1         | 32-bit Analog Input With Flag        |
+| 30    | 2         | 16-bit Analog Input With Flag        |
+| 30    | 3         | 32-bit Analog Input Without Flag     |
+| 30    | 5         | Single-precision (Float32) With Flag |
+| 30    | 6         | Double-precision (Float64) With Flag |
 
 NG Gateway 采用**简化建模**策略：
 
@@ -54,6 +54,7 @@ NG Gateway 采用**简化建模**策略：
 - **写入方向**：通过 `DataType` 字段隐式选择对应的 Variation
 
 这种设计的优势：
+
 1. **兼容性最佳**：不同 Outstation 可能支持不同的 Variation
 2. **用户友好**：无需深入理解 DNP3 协议细节
 3. **符合 IEEE 1815 标准**：Class Data 是推荐的数据请求方式
@@ -77,7 +78,9 @@ Master (NG Gateway)                    Outstation
 - 您配置的 `DataType` 用于**最终值转换**（如 `f64` → `Int32` 截断）
 
 ::: tip 重要
+
 上行路径中，您的 `DataType` 配置不影响请求，只影响最终值的类型转换。
+
 :::
 
 ### 2.3 写入时的 Variation 选择
@@ -86,19 +89,19 @@ Master (NG Gateway)                    Outstation
 
 #### 模拟量输出命令（AnalogOutputCommand - Group 41）
 
-| DataType | DNP3 Variation | 说明 |
-|----------|----------------|------|
-| `Int16` / `UInt16` | Group41Var2 | 16-bit Analog Output |
-| `Int32` / `UInt32` | Group41Var1 | 32-bit Analog Output |
-| `Float32` | Group41Var3 | Single-precision Float |
-| `Float64` | Group41Var4 | Double-precision Float |
+| DataType           | DNP3 Variation | 说明                   |
+| ------------------ | -------------- | ---------------------- |
+| `Int16` / `UInt16` | Group41Var2    | 16-bit Analog Output   |
+| `Int32` / `UInt32` | Group41Var1    | 32-bit Analog Output   |
+| `Float32`          | Group41Var3    | Single-precision Float |
+| `Float64`          | Group41Var4    | Double-precision Float |
 
 #### CROB 命令（Control Relay Output Block - Group 12）
 
 CROB 始终使用 `Group12Var1`：
 
 | DataType | 值解析 | 说明 |
-|----------|--------|------|
+| --- | --- | --- |
 | `UInt8`（推荐） | value=u8（Control Code） | 产品级统一语义：下行 value 只接收数值控制码；但网关仅允许明确的安全子集（见 [`crob.md`](./crob.md)） |
 
 ### 2.3.1 CROB Control Code 位域语义
@@ -115,17 +118,19 @@ CROB 始终使用 `Group12Var1`：
 #### 常用控制码示例
 
 ::: warning 说明
+
 下表假设 `tcc=Nul`、`clear=false`、`queue=false`，因此控制码就是 op（低 4 位）。注意网关 **不允许 op=0(Nul)**。
 
 如果你需要 Trip/Close 或 queue/clear，请以网关允许值为准，完整取值表见 [`crob.md`](./crob.md)。
+
 :::
 
-| 语义 | op_type | control_code (十进制) | control_code (十六进制) |
-| --- | --- | ---:| ---:|
-| PulseOn | PulseOn | 1 | 0x01 |
-| PulseOff | PulseOff | 2 | 0x02 |
-| LatchOn | LatchOn | 3 | 0x03 |
-| LatchOff | LatchOff | 4 | 0x04 |
+| 语义     | op_type  | control_code (十进制) | control_code (十六进制) |
+| -------- | -------- | --------------------: | ----------------------: |
+| PulseOn  | PulseOn  |                     1 |                    0x01 |
+| PulseOff | PulseOff |                     2 |                    0x02 |
+| LatchOn  | LatchOn  |                     3 |                    0x03 |
+| LatchOff | LatchOff |                     4 |                    0x04 |
 
 ### 2.4 完整 Variation 参考表
 
@@ -133,52 +138,52 @@ CROB 始终使用 `Group12Var1`：
 
 #### Binary Input (Group 1/2)
 
-| Group | Var | 类型 | 说明 |
-|-------|-----|------|------|
-| 1 | 1 | Static | Packed Format (无 flags) |
-| 1 | 2 | Static | With Flags |
-| 2 | 1 | Event | Without Time |
-| 2 | 2 | Event | With Absolute Time |
-| 2 | 3 | Event | With Relative Time |
+| Group | Var | 类型   | 说明                     |
+| ----- | --- | ------ | ------------------------ |
+| 1     | 1   | Static | Packed Format (无 flags) |
+| 1     | 2   | Static | With Flags               |
+| 2     | 1   | Event  | Without Time             |
+| 2     | 2   | Event  | With Absolute Time       |
+| 2     | 3   | Event  | With Relative Time       |
 
 #### Analog Input (Group 30/32)
 
-| Group | Var | 类型 | 说明 |
-|-------|-----|------|------|
-| 30 | 1 | Static | 32-bit With Flag |
-| 30 | 2 | Static | 16-bit With Flag |
-| 30 | 3 | Static | 32-bit Without Flag |
-| 30 | 5 | Static | Single-precision (f32) With Flag |
-| 30 | 6 | Static | Double-precision (f64) With Flag |
-| 32 | 1 | Event | 32-bit Without Time |
-| 32 | 3 | Event | 32-bit With Time |
-| 32 | 5 | Event | Single-precision Without Time |
-| 32 | 7 | Event | Single-precision With Time |
+| Group | Var | 类型   | 说明                             |
+| ----- | --- | ------ | -------------------------------- |
+| 30    | 1   | Static | 32-bit With Flag                 |
+| 30    | 2   | Static | 16-bit With Flag                 |
+| 30    | 3   | Static | 32-bit Without Flag              |
+| 30    | 5   | Static | Single-precision (f32) With Flag |
+| 30    | 6   | Static | Double-precision (f64) With Flag |
+| 32    | 1   | Event  | 32-bit Without Time              |
+| 32    | 3   | Event  | 32-bit With Time                 |
+| 32    | 5   | Event  | Single-precision Without Time    |
+| 32    | 7   | Event  | Single-precision With Time       |
 
 #### Counter (Group 20/21/22)
 
-| Group | Var | 类型 | 说明 |
-|-------|-----|------|------|
-| 20 | 1 | Static | 32-bit With Flag |
-| 20 | 2 | Static | 16-bit With Flag |
-| 20 | 5 | Static | 32-bit Without Flag |
-| 21 | 1 | Frozen | 32-bit With Flag |
-| 21 | 5 | Frozen | 32-bit With Flag and Time |
-| 22 | 1 | Event | 32-bit With Flag |
-| 22 | 5 | Event | 32-bit With Flag and Time |
+| Group | Var | 类型   | 说明                      |
+| ----- | --- | ------ | ------------------------- |
+| 20    | 1   | Static | 32-bit With Flag          |
+| 20    | 2   | Static | 16-bit With Flag          |
+| 20    | 5   | Static | 32-bit Without Flag       |
+| 21    | 1   | Frozen | 32-bit With Flag          |
+| 21    | 5   | Frozen | 32-bit With Flag and Time |
+| 22    | 1   | Event  | 32-bit With Flag          |
+| 22    | 5   | Event  | 32-bit With Flag and Time |
 
 #### Analog Output (Group 40/41/42)
 
-| Group | Var | 类型 | 说明 |
-|-------|-----|------|------|
-| 40 | 1 | Status | 32-bit With Flag |
-| 40 | 2 | Status | 16-bit With Flag |
-| 40 | 3 | Status | Single-precision With Flag |
-| 41 | 1 | Command | 32-bit ← **DataType=Int32** |
-| 41 | 2 | Command | 16-bit ← **DataType=Int16** |
-| 41 | 3 | Command | Single-precision ← **DataType=Float32** |
-| 41 | 4 | Command | Double-precision ← **DataType=Float64** |
-| 42 | 7 | Event | Single-precision With Time |
+| Group | Var | 类型    | 说明                                    |
+| ----- | --- | ------- | --------------------------------------- |
+| 40    | 1   | Status  | 32-bit With Flag                        |
+| 40    | 2   | Status  | 16-bit With Flag                        |
+| 40    | 3   | Status  | Single-precision With Flag              |
+| 41    | 1   | Command | 32-bit ← **DataType=Int32**             |
+| 41    | 2   | Command | 16-bit ← **DataType=Int16**             |
+| 41    | 3   | Command | Single-precision ← **DataType=Float32** |
+| 41    | 4   | Command | Double-precision ← **DataType=Float64** |
+| 42    | 7   | Event   | Single-precision With Time              |
 
 ## 3) 扫描语义：Integrity vs Event
 

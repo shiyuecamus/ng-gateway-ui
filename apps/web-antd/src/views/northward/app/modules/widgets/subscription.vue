@@ -147,18 +147,18 @@ async function loadSubscription() {
   await handleRequest(
     () => fetchAppSubs(appId.value),
     async (resp) => {
-      const record = (resp?.records ?? [])[0] as AppSubInfo | undefined;
+      const record = resp?.records[0];
       if (!record) {
         subscriptionId.value = undefined;
         return;
       }
       subscriptionId.value = record.id;
-      const deviceKeys = (record.deviceIds ?? []).map((id) => toDeviceKey(id));
+      const deviceKeys = (record.device_ids ?? []).map((id) => toDeviceKey(id));
       await formApi.setValues(
         {
-          allDevices: record.allDevices,
-          deviceIds: record.allDevices ? [] : deviceKeys,
-          priority: record.priority ?? 0,
+          allDevices: record.all_devices,
+          deviceIds: record.all_devices ? [] : deviceKeys,
+          priority: record.priority,
         },
         false,
       );
@@ -181,24 +181,28 @@ async function handleSubmit(values: Record<string, any>) {
     return;
   }
 
-  const payload = {
-    appId: Number(appId.value),
-    allDevices,
-    deviceIds: allDevices
-      ? null
-      : deviceKeys.map((key) => Number(extractDeviceId(key))),
-    priority: values.priority ?? 0,
-  };
+  const deviceIds = allDevices
+    ? null
+    : deviceKeys.map((key) => Number(extractDeviceId(key)));
+  const priority = values.priority ?? 0;
 
   saving.value = true;
   const action =
     subscriptionId.value === undefined || subscriptionId.value === null
-      ? () => createAppSub(payload as AppSubInfo)
+      ? () =>
+          createAppSub({
+            appId: Number(appId.value),
+            allDevices,
+            deviceIds,
+            priority,
+          } as AppSubInfo)
       : () =>
           updateAppSub({
             id: Number(subscriptionId.value),
-            ...payload,
-          } as AppSubInfo);
+            all_devices: allDevices,
+            device_ids: deviceIds,
+            priority,
+          });
 
   await handleRequest(
     action,

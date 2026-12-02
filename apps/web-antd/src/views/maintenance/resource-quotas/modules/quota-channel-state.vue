@@ -66,7 +66,7 @@ const revisionPending = computed(
   () =>
     sample.value &&
     configuration.value &&
-    configuration.value.desiredRevision !== sample.value.configurationRevision,
+    configuration.value.desired_revision !== sample.value.configurationRevision,
 );
 
 function exactBytes(value: string) {
@@ -203,7 +203,7 @@ function exactBytes(value: string) {
           v-if="revisionPending"
           :label="quotaText('channels.desiredRevision')"
         >
-          {{ amount(configuration?.desiredRevision) }}
+          {{ amount(configuration?.desired_revision) }}
         </DescriptionsItem>
         <DescriptionsItem :label="quotaText('channels.configurationEpoch')">
           {{ amount(sample.configurationEpoch) }}

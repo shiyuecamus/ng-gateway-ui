@@ -13,7 +13,9 @@ Kafka 的并行度来自分区（partition），而你选择的 key 决定“同
 - **最大并行度**：key 为空或更均匀散列（但设备内顺序不保证）
 
 ::: tip 推荐
+
 绝大多数 IoT 场景，按设备有序是最合理平衡：同设备的状态/遥测更容易被平台侧正确解释。
+
 :::
 
 ---
@@ -43,4 +45,3 @@ Kafka 插件默认启用幂等 producer（`enableIdempotence=true`）。
 - `lingerMs`：提高吞吐但增加延迟
 - `batchSizeBytes` / `batchNumMessages`：提高吞吐但增加内存占用
 - `compression`：压缩可以省带宽，但会吃 CPU
-

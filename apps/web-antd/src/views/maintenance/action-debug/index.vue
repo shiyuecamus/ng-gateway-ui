@@ -111,7 +111,7 @@ async function recoverIntent() {
     () => findControlOperation(key),
     (details) => {
       if (owner !== principal.value) return;
-      if (details) displayOperation(details.operation.operationId, owner);
+      if (details) displayOperation(details.operation.operation_id, owner);
       else lookupMessage.value = $t('page.control.operationNotRegistered');
     },
   );
@@ -138,7 +138,7 @@ async function sendIntent(
         );
       },
       (operation) => {
-        if (operation) displayOperation(operation.operationId, owner);
+        if (operation) displayOperation(operation.operation_id, owner);
       },
     );
   } finally {

@@ -1,5 +1,10 @@
 import type { Slots } from 'vue';
 
+import type {
+  ControlHistoryPageView,
+  ControlHistoryRecord,
+} from '#/api/generated/control-history-page-view';
+
 import { flushPromises, mount } from '@vue/test-utils';
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -54,7 +59,6 @@ vi.mock('ant-design-vue', async () => {
     }),
     ListItem: (_: unknown, { slots }: { slots: Slots }) =>
       h('li', slots.default?.()),
-    recordSequence: '1',
     Alert: (props: { message: string }) => h('p', props.message),
     Button: (
       props: { disabled?: boolean; loading?: boolean },
@@ -88,17 +92,18 @@ vi.mock('ant-design-vue', async () => {
   };
 });
 
-function entry(operationId: string) {
+function entry(operationId: string): ControlHistoryRecord {
   return {
-    authorityId: '9ae19bf8-5672-4c0a-84db-45b7b2187cce',
-    channelId: 1,
-    createdAt: '2026-09-23T07:00:00.123456789+00:00',
-    deviceId: 2,
-    operationId,
+    authority_id: '9ae19bf8-5672-4c0a-84db-45b7b2187cce',
+    channel_id: 1,
+    created_at: '2026-09-23T07:00:00.123456789+00:00',
+    device_id: 2,
+    operation_id: operationId,
     principal: 'user:1',
+    record_sequence: '9007199254740993',
     scope: 'http:point-write',
     state: 'indeterminate',
-    updatedAt: '2026-09-23T07:00:01+00:00',
+    updated_at: '2026-09-23T07:00:01+00:00',
   };
 }
 
@@ -119,13 +124,11 @@ describe('control history pagination ownership', () => {
     api.list
       .mockResolvedValueOnce({
         items: [entry('original-operation')],
-        nextCursor: {
-          sequence: '1',
-        },
+        next_cursor: 'a'.repeat(66),
       })
       .mockResolvedValueOnce({
         items: [entry('new-filter')],
-        nextCursor: null,
+        next_cursor: null,
       });
     const view = mount(History, {
       props: { canReadAll: false, principal: 'user:1' },
@@ -147,21 +150,46 @@ describe('control history pagination ownership', () => {
     view.unmount();
   });
 
+  it('passes the continuation back unchanged and appends the older records', async () => {
+    const cursor = 'a'.repeat(66);
+    api.list
+      .mockResolvedValueOnce({ items: [entry('latest')], next_cursor: cursor })
+      .mockResolvedValueOnce({ items: [entry('older')], next_cursor: null });
+    const view = mount(History, {
+      props: { canReadAll: false, principal: 'user:1' },
+    });
+    await flushPromises();
+    const more = view
+      .findAll('button')
+      .find((button) => button.text() === 'page.control.history.more');
+    if (!more) throw new Error('History continuation is absent');
+    await more.trigger('click');
+    await flushPromises();
+    expect(api.list).toHaveBeenLastCalledWith({
+      audience: 'mine',
+      cursor,
+      limit: 25,
+      unresolved_only: true,
+    });
+    expect(view.text()).toContain('9007199254740993');
+    expect(view.text()).toContain('latest');
+    expect(view.text()).toContain('older');
+    expect(view.text()).not.toContain('page.control.history.more');
+    view.unmount();
+  });
+
   it('ignores an old operator response after the authenticated principal changes', async () => {
-    const oldPage = deferred<{
-      items: ReturnType<typeof entry>[];
-      nextCursor: null;
-    }>();
+    const oldPage = deferred<ControlHistoryPageView>();
     api.list.mockReturnValueOnce(oldPage.promise).mockResolvedValueOnce({
       items: [entry('new-operator')],
-      nextCursor: null,
+      next_cursor: null,
     });
     const view = mount(History, {
       props: { canReadAll: false, principal: 'user:1' },
     });
     await view.setProps({ principal: 'user:2' });
     await flushPromises();
-    oldPage.resolve({ items: [entry('old-operator')], nextCursor: null });
+    oldPage.resolve({ items: [entry('old-operator')], next_cursor: null });
     await flushPromises();
     expect(view.text()).toContain('new-operator');
     expect(view.text()).not.toContain('old-operator');

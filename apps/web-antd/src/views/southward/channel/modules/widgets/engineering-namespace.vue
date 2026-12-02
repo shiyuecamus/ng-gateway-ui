@@ -364,27 +364,32 @@ function stateColor(status: string) {
 .namespace-originals :deep(.ant-descriptions-item-label) {
   white-space: normal;
 }
+
 .namespace-facts :deep(.ant-descriptions-item-content),
 .namespace-originals :deep(.ant-descriptions-item-content) {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+
 .namespace-originals :deep(.ant-collapse-content-box) {
   padding-inline: 0 !important;
 }
+
 @media (max-width: 639px) {
   .namespace-card :deep(.ant-card-head-wrapper) {
     flex-wrap: wrap;
   }
+
   .namespace-card :deep(.ant-card-head-title) {
     flex-basis: 100%;
-    white-space: normal;
     padding-bottom: 4px;
+    white-space: normal;
   }
+
   .namespace-card :deep(.ant-card-extra) {
-    margin-inline-start: 0;
     padding-top: 0;
     padding-bottom: 12px;
+    margin-inline-start: 0;
   }
 }
 </style>

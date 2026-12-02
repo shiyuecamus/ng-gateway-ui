@@ -48,7 +48,7 @@ test('IEC104 operator sees precise timing metadata from the current native drive
     expect(address.rules.max.value).toBe(16_777_215);
   }
   for (const text of [
-    'TCP 连接建立期限（毫秒）',
+    'DNS 与全部 TCP 候选共享的端点建立期限（毫秒）',
     'I/U 帧确认期限（毫秒）',
     '接收确认延迟，必须小于 t1（毫秒）',
     '空闲后 TESTFR 探测间隔（毫秒）',
@@ -141,7 +141,7 @@ test('IEC104 operator sees precise timing metadata from the current native drive
     }),
   ).not.toBeVisible();
   for (const [label, help] of [
-    ['t0', 'TCP 连接建立期限（毫秒）'],
+    ['t0', 'DNS 与全部 TCP 候选共享的端点建立期限（毫秒）'],
     ['t1', 'I/U 帧确认期限（毫秒）'],
   ] as const) {
     const field = dialog
@@ -243,9 +243,11 @@ test('IEC104 operator sees precise timing metadata from the current native drive
   await dialog.getByRole('button', { name: /^提\s*交$/ }).click();
   const savedReply = await saved;
   expect(savedReply.status(), await savedReply.text()).toBe(200);
-  expect(savedReply.request().postDataJSON().driverConfig.sourceTime).toEqual({
-    kind: 'unknown',
+  const submitted = savedReply.request().postDataJSON();
+  expect(submitted).toMatchObject({
+    driver_config: { sourceTime: { kind: 'unknown' } },
   });
+  expect(submitted).not.toHaveProperty('driverConfig');
   await expect(dialog).not.toBeVisible();
   expect(errors).toEqual([]);
 });
@@ -814,7 +816,7 @@ for (const scenario of ['operator', 'confirmation', 'late'] as const) {
                 gateway,
                 token,
                 'GET',
-                `/control/operations/${receipt.operationId}`,
+                `/control/operations/${receipt.operation_id}`,
               );
               return details.operation.state;
             },
@@ -826,10 +828,10 @@ for (const scenario of ['operator', 'confirmation', 'late'] as const) {
           gateway,
           token,
           'GET',
-          `/control/operations/${receipt.operationId}`,
+          `/control/operations/${receipt.operation_id}`,
         );
         records.push(record);
-        expect(record.operation.binding.requiresTermination).toBe(true);
+        expect(record.operation.binding.requires_termination).toBe(true);
         const conclusion = record.events.find(
           (event: { state: string }) => event.state === expectedState,
         );
@@ -851,7 +853,7 @@ for (const scenario of ['operator', 'confirmation', 'late'] as const) {
                   gateway,
                   token,
                   'GET',
-                  `/control/operations/${receipt.operationId}`,
+                  `/control/operations/${receipt.operation_id}`,
                 );
                 return late.operation.state;
               },
@@ -863,7 +865,7 @@ for (const scenario of ['operator', 'confirmation', 'late'] as const) {
             gateway,
             token,
             'GET',
-            `/control/operations/${receipt.operationId}`,
+            `/control/operations/${receipt.operation_id}`,
           );
           expect(
             late.events.some(
@@ -885,7 +887,7 @@ for (const scenario of ['operator', 'confirmation', 'late'] as const) {
           '/point/write',
           intent,
         );
-        expect(duplicate.operationId).toBe(receipt.operationId);
+        expect(duplicate.operation_id).toBe(receipt.operation_id);
       }
       const normalized = points.find(
         (item: { key: string }) => item.key === 'normalized-control',
@@ -944,11 +946,11 @@ for (const scenario of ['operator', 'confirmation', 'late'] as const) {
       await page.getByRole('button', { name: 'login', exact: true }).click();
       await expect(page).toHaveURL(/\/home/);
       await page.goto(`${gateway.origin}/#/maintenance/action-debug`);
-      const last = records.at(-1) as { operation: { operationId: string } };
-      await page.getByPlaceholder('操作 ID').fill(last.operation.operationId);
+      const last = records.at(-1) as { operation: { operation_id: string } };
+      await page.getByPlaceholder('操作 ID').fill(last.operation.operation_id);
       await page.getByRole('button', { name: '查询操作', exact: true }).click();
       await expect(
-        page.locator('code').filter({ hasText: last.operation.operationId }),
+        page.locator('code').filter({ hasText: last.operation.operation_id }),
       ).toBeVisible();
       await expect(page.locator('.ant-notification-notice')).toHaveCount(0);
       await page.screenshot({

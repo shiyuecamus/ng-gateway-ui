@@ -1,4 +1,6 @@
-import type { MonitorPointEntry } from '@vben/types';
+import type { MonitorPointEntry, MonitorServerMessage } from '@vben/types';
+
+import type { NorthwardSample } from './mqtt-time-peer';
 
 import { Buffer } from 'node:buffer';
 import { execFile, spawn } from 'node:child_process';
@@ -63,22 +65,22 @@ for (const protocol of ['modbus', 'iec104'] as const) {
     const samples: MonitorPointEntry[] = [];
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
-    page.on('websocket', (socket) =>
+    page.on('websocket', (socket) => {
+      if (new URL(socket.url()).pathname !== '/api/ws/monitor') return;
       socket.on('framereceived', (frame) => {
         if (typeof frame.payload !== 'string') return;
-        const decoded: unknown = JSON.parse(frame.payload);
-        const messages = Array.isArray(decoded)
-          ? decoded
-          : ((decoded as { messages?: unknown[] }).messages ?? [decoded]);
+        const decoded = JSON.parse(frame.payload) as
+          | MonitorServerMessage
+          | { messages: MonitorServerMessage[]; type: 'batch' };
+        const messages =
+          decoded.type === 'batch' ? decoded.messages : [decoded];
         for (const message of messages) {
-          if (
-            message?.type === 'snapshot' &&
-            message.telemetry?.['steady-value']
-          )
-            samples.push(message.telemetry['steady-value']);
+          if (message.type !== 'snapshot') continue;
+          const sample = message.telemetry['steady-value'];
+          if (sample) samples.push(sample);
         }
-      }),
-    );
+      });
+    });
     try {
       const records = () =>
         output
@@ -233,7 +235,7 @@ for (const protocol of ['modbus', 'iec104'] as const) {
             );
             return suppliedTime
               ? current.length
-              : new Set(current.map((sample) => sample.receivedTime)).size;
+              : new Set(current.map((sample) => sample.received_time)).size;
           },
           { timeout: 20_000 },
         )
@@ -245,25 +247,27 @@ for (const protocol of ['modbus', 'iec104'] as const) {
       if (!first) throw new Error('Missing current native observation');
       const next = suppliedTime
         ? first
-        : observed.find((sample) => sample.receivedTime !== first.receivedTime);
+        : observed.find(
+            (sample) => sample.received_time !== first.received_time,
+          );
       if (!next) throw new Error('No repeated native observation');
       for (const sample of [first, next]) {
         expect(sample.value).toBe(suppliedTime ? true : 10);
-        expect(sample.sourceTime).toBe(
+        expect(sample.source_time).toBe(
           suppliedTime ? '2026-06-05T03:18:01.234Z' : null,
         );
-        expect(sample.sourceTimeStatus).toBe(
+        expect(sample.source_time_status).toBe(
           suppliedTime ? 'provided' : 'notProvided',
         );
-        expect(sample.dataTime).toMatchObject({
-          time: suppliedTime ? sample.sourceTime : sample.receivedTime,
+        expect(sample.data_time).toMatchObject({
+          time: suppliedTime ? sample.source_time : sample.received_time,
           origin: suppliedTime ? 'source' : 'gatewayReceived',
           fallback: suppliedTime
             ? null
             : { kind: 'unavailable', status: 'notProvided' },
         });
       }
-      expect(next.stateChangedAt).toBe(first.stateChangedAt);
+      expect(next.state_changed_at).toBe(first.state_changed_at);
       const brokerPort = await broker.start();
       await installNativeArtifact(
         request,
@@ -332,7 +336,7 @@ for (const protocol of ['modbus', 'iec104'] as const) {
       if (!publication?.sample.dataTime)
         throw new Error('Missing real MQTT data-time evidence');
       expect(publication.ts).toBe(Date.parse(publication.sample.dataTime.time));
-      expect(publication.sample.sourceTime).toBe(first.sourceTime);
+      expect(publication.sample.sourceTime).toBe(first.source_time);
       expect(publication.sample.dataTime.origin).toBe(
         suppliedTime ? 'source' : 'gatewayReceived',
       );
@@ -419,18 +423,18 @@ for (const protocol of ['modbus', 'iec104'] as const) {
           { timeout: 30_000, maxBuffer: 256 * 1024, encoding: 'utf8' },
         );
         return JSON.parse(result.stdout) as {
-          metadata: Omit<MonitorPointEntry, 'pointId' | 'pointKey' | 'value'>;
+          metadata: Pick<NorthwardSample, 'receivedTime' | 'sourceTime'>;
           serverTimestamp: string;
           sourceTimestamp: null | string;
         };
       }
       const uaCurrent = await uaFacts('current');
-      expect(uaCurrent.metadata.sourceTime).toBe(first.sourceTime);
+      expect(uaCurrent.metadata.sourceTime).toBe(first.source_time);
       expect(
         uaCurrent.sourceTimestamp
           ? Date.parse(uaCurrent.sourceTimestamp)
           : null,
-      ).toBe(first.sourceTime ? Date.parse(first.sourceTime) : null);
+      ).toBe(first.source_time ? Date.parse(first.source_time) : null);
       expect(Date.parse(uaCurrent.serverTimestamp)).toBe(
         Date.parse(uaCurrent.metadata.receivedTime ?? ''),
       );
@@ -466,14 +470,22 @@ for (const protocol of ['modbus', 'iec104'] as const) {
         await brokerPeers.resume();
         await brokerPeers.observe('stale', stale, testInfo, resumedAt);
       }
-      expect(stale.sourceTime).toBe(first.sourceTime);
-      expect(
-        samples.some(
-          (sample) =>
-            sample.freshness === 'current' &&
-            sample.receivedTime === stale.receivedTime,
-        ),
-      ).toBe(true);
+      expect(stale.source_time).toBe(first.source_time);
+      // Monitoring samples current state at acknowledged intervals.
+      // Its preceding frame may precede the final accepted observation.
+      const staleIndex = samples.indexOf(stale);
+      const precedingCurrent = samples
+        .slice(0, staleIndex)
+        .findLast((sample) => sample.freshness === 'current');
+      if (!precedingCurrent?.received_time || !stale.received_time)
+        throw new Error('Missing observed collection times');
+      expect(Date.parse(stale.received_time)).toBeGreaterThanOrEqual(
+        Date.parse(precedingCurrent.received_time),
+      );
+      expect(Date.parse(stale.state_changed_at)).toBeGreaterThanOrEqual(
+        Date.parse(stale.received_time),
+      );
+      expect(stale.state_changed_at).not.toBe(stale.received_time);
       await expect
         .poll(
           () =>
@@ -488,22 +500,22 @@ for (const protocol of ['modbus', 'iec104'] as const) {
         .find((entry) => entry.sample.freshness === 'stale');
       if (!stalePublication)
         throw new Error('Missing real MQTT freshness evidence');
-      expect(stalePublication.sample.receivedTime).toBe(stale.receivedTime);
-      expect(stalePublication.sample.sourceTime).toBe(stale.sourceTime);
-      expect(stalePublication.ts).toBe(Date.parse(stale.stateChangedAt));
+      expect(stalePublication.sample.receivedTime).toBe(stale.received_time);
+      expect(stalePublication.sample.sourceTime).toBe(stale.source_time);
+      expect(stalePublication.ts).toBe(Date.parse(stale.state_changed_at));
       const uaStale = await uaFacts('stale');
-      expect(uaStale.metadata.receivedTime).toBe(stale.receivedTime);
-      expect(uaStale.metadata.sourceTime).toBe(stale.sourceTime);
+      expect(uaStale.metadata.receivedTime).toBe(stale.received_time);
+      expect(uaStale.metadata.sourceTime).toBe(stale.source_time);
       expect(Date.parse(uaStale.serverTimestamp)).toBe(
-        Date.parse(stale.stateChangedAt),
+        Date.parse(stale.state_changed_at),
       );
       await writeFile(
         testInfo.outputPath('northward-opcua-stale.json'),
         JSON.stringify(uaStale, null, 2),
       );
-      expect(stale.updateKind).toBe('freshness');
-      expect(stale.dataTime).toMatchObject({
-        time: stale.stateChangedAt,
+      expect(stale.update_kind).toBe('freshness');
+      expect(stale.data_time).toMatchObject({
+        time: stale.state_changed_at,
         origin: 'gatewayStateChanged',
         fallback: null,
       });

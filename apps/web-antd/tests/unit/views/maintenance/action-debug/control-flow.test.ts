@@ -216,7 +216,7 @@ describe('control page identity and selection ownership', () => {
     api.channels.mockResolvedValue([]);
     api.status.mockResolvedValue({ available: false, fault: 'offline' });
     api.find.mockResolvedValue({
-      operation: { operationId: 'original-operation' },
+      operation: { operation_id: 'original-operation' },
     });
     const page = mount(ActionDebug);
     await flushPromises();
@@ -253,7 +253,7 @@ describe('control page identity and selection ownership', () => {
     const original = api.debug.mock.calls.at(0)?.[1];
     expect(original).toBeDefined();
     api.find.mockResolvedValue({
-      operation: { operationId: 'already-registered' },
+      operation: { operation_id: 'already-registered' },
     });
     await requiredButton(page, 'page.control.retryOriginalIntent').trigger(
       'click',

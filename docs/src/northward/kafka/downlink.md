@@ -37,8 +37,10 @@ consumer group id 固定为：
 - `auto.offset.reset=latest`
 
 ::: warning `auto.offset.reset=latest` 的含义
-当该 consumer group 没有 offset 时，会从 **latest** 开始消费（不会回溯历史）。  
+
+当该 consumer group 没有 offset 时，会从 **latest** 开始消费（不会回溯历史）。\
 如果你期望“从最早消费”，当前版本未提供该选项（需要平台侧/运维侧另行处理）。
+
 :::
 
 ---
@@ -74,4 +76,3 @@ Kafka 下行的“确认”对应 commit：
 - **topic 配了模板**：会被拒绝（downlink 必须精确 topic）
 - **同一 topic 混合多种 route，但 ack_policy 不一致**：构建路由表时会报错
 - **headers 非 UTF-8**：filter.mode=property 无法匹配（会被忽略）
-

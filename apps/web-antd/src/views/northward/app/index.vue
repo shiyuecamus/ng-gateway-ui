@@ -3,6 +3,7 @@ import type { VbenFormProps } from '@vben/common-ui';
 import type { AppInfo, IdType, PluginInfo, Recordable } from '@vben/types';
 
 import type { AppFormResult } from './modules/configuration';
+import type { AppGridRow } from './modules/schemas/table-columns';
 
 import type { OnActionClickParams, VxeGridProps } from '#/adapter/vxe-table';
 
@@ -17,6 +18,7 @@ import { CommonStatus, EntityType } from '@vben/types';
 
 import { Button, message, Switch, Tag, Tooltip } from 'ant-design-vue';
 
+import { gridPageTotal } from '#/adapter/page-total';
 import { useVbenVxeGrid } from '#/adapter/vxe-table';
 import {
   changeAppStatus,
@@ -84,7 +86,7 @@ const formOptions: VbenFormProps = {
   submitOnEnter: false,
 };
 
-const gridOptions: VxeGridProps<AppInfo> = {
+const gridOptions: VxeGridProps<AppGridRow> = {
   checkboxConfig: {
     highlight: true,
     labelField: 'name',
@@ -102,11 +104,16 @@ const gridOptions: VxeGridProps<AppInfo> = {
     },
     ajax: {
       query: async ({ page }, formValues) => {
-        return await fetchAppPage({
-          page: page.currentPage,
-          pageSize: page.pageSize,
-          ...formValues,
+        const result = await fetchAppPage({
+          page: String(page.currentPage),
+          page_size: String(page.pageSize),
+          name: formValues.name,
+          plugin_id: formValues.plugin_id,
+          status: formValues.status,
+          start_time: formValues.start_time,
+          end_time: formValues.end_time,
         });
+        return { ...result, total: gridPageTotal(result.total) };
       },
     },
   },
@@ -146,11 +153,11 @@ const [CertificateModal, certificateModalApi] = useVbenModal({
  * @param payload.code - Action code.
  * @param payload.row - Target row.
  */
-function onActionClick(payload: OnActionClickParams<AppInfo>) {
+function onActionClick(payload: OnActionClickParams<AppGridRow>) {
   const { code, row } = payload;
   switch (code) {
     case 'certificate': {
-      if (row.pluginType !== 'opcua-server') {
+      if (row.plugin_type !== 'opcua-server') {
         message.warning(
           $t('page.northward.app.exportPoints.unsupportedPluginType'),
         );
@@ -219,7 +226,7 @@ function handleCreate() {
  * Handle edit button click.
  * @param row - Target app row.
  */
-function handleEdit(row: AppInfo) {
+function handleEdit(row: AppGridRow) {
   formDrawerApi
     .setData({
       type: FormOpenType.EDIT,
@@ -233,7 +240,7 @@ function handleEdit(row: AppInfo) {
     .open();
 }
 
-function handleSubscription(row: AppInfo) {
+function handleSubscription(row: AppGridRow) {
   subModalApi
     .setData({
       id: row.id,
@@ -253,8 +260,8 @@ async function handleSubscriptionSubmit() {
  * Download materialized OPC UA Server points for an app.
  * @param row - Target app row.
  */
-async function handleExportPoints(row: AppInfo) {
-  if (row.pluginType !== 'opcua-server') {
+async function handleExportPoints(row: AppGridRow) {
+  if (row.plugin_type !== 'opcua-server') {
     message.warning(
       $t('page.northward.app.exportPoints.unsupportedPluginType'),
     );
@@ -337,13 +344,13 @@ async function handleFormSubmit(
  * Toggle app enablement status.
  * @param row - Target app row.
  */
-async function toggleStatus(row: AppInfo) {
+async function toggleStatus(row: AppGridRow) {
   const status =
     row.status === CommonStatus.ENABLED
       ? CommonStatus.DISABLED
       : CommonStatus.ENABLED;
   await handleRequest(
-    () => changeAppStatus(row.id, status, row.desiredRevision),
+    () => changeAppStatus(row.id, status, row.desired_revision),
     async () => {
       message.success($t('common.action.changeStatusSuccess'));
       await gridApi.query();
@@ -355,7 +362,7 @@ async function toggleStatus(row: AppInfo) {
  * Delete app after confirmation.
  * @param row - Target app row.
  */
-function handleDelete(row: AppInfo) {
+function handleDelete(row: AppGridRow) {
   confirm({
     content: $t('common.action.deleteConfirm', {
       entityType: $t(`entity.${EntityType.APP.toLowerCase()}`),
@@ -366,7 +373,7 @@ function handleDelete(row: AppInfo) {
   })
     .then(async () => {
       await handleRequest(
-        () => deleteApp(row.id, row.desiredRevision),
+        () => deleteApp(row.id, row.desired_revision),
         async () => {
           message.success(
             $t('common.action.deleteSuccessWithName', { name: row.name }),
@@ -395,24 +402,24 @@ onMounted(() => {
       <template #configurationState="{ row }">
         <Tooltip
           :title="
-            row.activationError ||
+            row.activation_error ||
             $t('page.northward.app.configuration.revision', {
-              desired: row.desiredRevision,
-              applied: row.appliedRevision ?? '—',
+              desired: row.desired_revision,
+              applied: row.applied_revision ?? '—',
             })
           "
         >
           <Tag
             :color="
-              row.configurationState === 'active'
+              row.configuration_state === 'active'
                 ? 'green'
-                : row.configurationState === 'failed'
+                : row.configuration_state === 'failed'
                   ? 'red'
                   : 'orange'
             "
           >
             {{
-              $t(`page.northward.app.configuration.${row.configurationState}`)
+              $t(`page.northward.app.configuration.${row.configuration_state}`)
             }}
           </Tag>
         </Tooltip>

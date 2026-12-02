@@ -7,10 +7,10 @@ description: 'bootstrap servers, client.id, PLAINTEXT/SSL/SASL_* configuration; 
 
 Kafka connection configuration is located at:
 
--   `config.connection`
+- `config.connection`
 
 | Field | Type | Description |
-| :--- | :--- | :--- |
+| :-- | :-- | :-- |
 | `bootstrapServers` | string | Broker list (comma separated), e.g., `kafka-1:9092,kafka-2:9092` |
 | `clientId` | string \| null | Optional client.id; defaults to `ng-gateway-app-{app_id}` if empty |
 | `security.protocol` | enum | `plaintext` / `ssl` / `sasl_plaintext` / `sasl_ssl` |
@@ -22,7 +22,7 @@ Kafka connection configuration is located at:
 ## 2. TLS Configuration (`security.tls`)
 
 | Field | Type | Description (Corresponds to librdkafka `ssl.*`) |
-| :--- | :--- | :--- |
+| :-- | :-- | :-- |
 | `caLocation` | string \| null | CA bundle path (`ssl.ca.location`) |
 | `certificateLocation` | string \| null | Client cert path (`ssl.certificate.location`) |
 | `keyLocation` | string \| null | Private key path (`ssl.key.location`) |
@@ -30,19 +30,20 @@ Kafka connection configuration is located at:
 | `endpointIdentificationAlgorithm` | string \| null | Hostname verification algorithm (`ssl.endpoint.identification.algorithm`), commonly `https` or empty string (disabled) |
 
 ::: warning Container Deployment Common Pitfall
-Certificate path must be **path inside container**.
-You need to mount certificates into the container via volume mount, and fill in the container internal path here.
+
+Certificate path must be **path inside container**. You need to mount certificates into the container via volume mount, and fill in the container internal path here.
+
 :::
 
 ---
 
 ## 3. SASL Configuration (`security.sasl`)
 
-| Field | Type | Description |
-| :--- | :--- | :--- |
-| `mechanism` | enum | `plain` / `scram_sha256` / `scram_sha512` |
-| `username` | string | SASL username |
-| `password` | string | SASL password |
+| Field       | Type   | Description                               |
+| :---------- | :----- | :---------------------------------------- |
+| `mechanism` | enum   | `plain` / `scram_sha256` / `scram_sha512` |
+| `username`  | string | SASL username                             |
+| `password`  | string | SASL password                             |
 
 ---
 

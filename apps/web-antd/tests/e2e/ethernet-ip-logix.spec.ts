@@ -23,10 +23,10 @@ type ReferenceManifest = {
 
 type Operation = {
   events: Array<{
-    completionFingerprint: null | string;
+    completion_fingerprint: null | string;
     evidence: null | { driverCompletion?: Record<string, unknown> };
   }>;
-  operation: { operationId: string; state: string };
+  operation: { operation_id: string; state: string };
 };
 
 test.use({
@@ -145,7 +145,7 @@ for (const direct of [false, true]) {
             productCode: 55,
             revisionMajor: 32,
             revisionMinor: 11,
-            serialNumber: 51966,
+            serialNumber: 51_966,
           },
           host: '127.0.0.1',
           port,
@@ -407,7 +407,7 @@ for (const direct of [false, true]) {
         timeoutMs: 3000,
       };
       const terminal = async (
-        receipt: { operationId: string },
+        receipt: { operation_id: string },
         state: string,
       ) => {
         await expect
@@ -417,12 +417,12 @@ for (const direct of [false, true]) {
               gateway,
               token,
               'GET',
-              `/control/operations/${receipt.operationId}`,
+              `/control/operations/${receipt.operation_id}`,
             )) as Operation;
             return {
               state: detail.operation.state,
               recorded: detail.events.some(
-                (event) => typeof event.completionFingerprint === 'string',
+                (event) => typeof event.completion_fingerprint === 'string',
               ),
             };
           })
@@ -432,7 +432,7 @@ for (const direct of [false, true]) {
           gateway,
           token,
           'GET',
-          `/control/operations/${receipt.operationId}`,
+          `/control/operations/${receipt.operation_id}`,
         )) as Operation;
         operations.push(detail);
         return detail;
@@ -508,7 +508,7 @@ for (const direct of [false, true]) {
       const response = await submitted;
       expect(response.status(), await response.text()).toBe(200);
       const submittedBody = await response.json();
-      const receipt = submittedBody.data as { operationId: string };
+      const receipt = submittedBody.data as { operation_id: string };
       await terminal(receipt, 'serviceAccepted');
       await showMonitor();
       await expect(valueCell('logix-array')).toHaveText('array-中');
@@ -572,7 +572,7 @@ for (const direct of [false, true]) {
       const refused = await terminal(refusal, 'failedBeforeDispatch');
       expect(
         refused.events.find(
-          (event) => typeof event.completionFingerprint === 'string',
+          (event) => typeof event.completion_fingerprint === 'string',
         )?.evidence?.driverCompletion,
       ).toMatchObject({
         kind: 'notSent',
@@ -588,7 +588,7 @@ for (const direct of [false, true]) {
       const uncertain = await write('uncertain');
       const unknown = await terminal(uncertain, 'indeterminate');
       const completion = unknown.events.find(
-        (event) => typeof event.completionFingerprint === 'string',
+        (event) => typeof event.completion_fingerprint === 'string',
       )?.evidence?.driverCompletion;
       expect(completion).toMatchObject({
         kind: 'indeterminate',
@@ -620,7 +620,7 @@ for (const direct of [false, true]) {
         fullPage: true,
       });
       await page.goto(`${gateway.origin}/#/maintenance/action-debug`);
-      await page.getByPlaceholder('操作 ID').fill(uncertain.operationId);
+      await page.getByPlaceholder('操作 ID').fill(uncertain.operation_id);
       await page
         .getByPlaceholder('操作 ID')
         .locator('..')
@@ -655,7 +655,7 @@ for (const direct of [false, true]) {
       const resolved = await terminal(uncertain, 'resolvedByOperator');
       expect(
         resolved.events.find(
-          (event) => typeof event.completionFingerprint === 'string',
+          (event) => typeof event.completion_fingerprint === 'string',
         )?.evidence?.driverCompletion,
       ).toEqual(completion);
       await terminal(await write('confirmed'), 'serviceAccepted');

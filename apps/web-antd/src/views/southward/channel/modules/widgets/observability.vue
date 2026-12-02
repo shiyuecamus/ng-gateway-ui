@@ -29,7 +29,7 @@ import {
 import { $t } from '@vben/locales';
 import { usePreferences } from '@vben/preferences';
 import { CollectionType, CommonStatus } from '@vben/types';
-import { parseChronoDurationToMs } from '@vben/utils';
+import { durationMilliseconds } from '@vben/utils';
 
 import { Input } from 'ant-design-vue';
 
@@ -126,7 +126,7 @@ function statusTextOf(s: string) {
 const channelState = computed(() => channelSnapshot.value?.state?.phase ?? '-');
 const channelMetrics = computed(() => channelSnapshot.value?.metrics ?? null);
 const controlMetrics = computed(
-  () => channelSnapshot.value?.controlMetrics ?? null,
+  () => channelSnapshot.value?.control_metrics ?? null,
 );
 // IMPORTANT: in this codebase CommonStatus.ENABLED === 0, DISABLED === 1.
 const channelEnabled = computed(() => {
@@ -155,11 +155,11 @@ const trendPublishDropped = ref<Array<{ ts: number; v: number }>>([]);
 const trendPublishFail = ref<Array<{ ts: number; v: number }>>([]);
 
 let prevChannelAt: null | number = null;
-let prevBytesOut: null | number = null;
-let prevBytesIn: null | number = null;
-let prevPublishOk: null | number = null;
-let prevPublishDropped: null | number = null;
-let prevPublishFail: null | number = null;
+let prevBytesOut: bigint | null = null;
+let prevBytesIn: bigint | null = null;
+let prevPublishOk: bigint | null = null;
+let prevPublishDropped: bigint | null = null;
+let prevPublishFail: bigint | null = null;
 const outSamples = ref<number[]>([]);
 const inSamples = ref<number[]>([]);
 function pushSample(buf: number[], v: number, maxLen = 6) {
@@ -193,7 +193,7 @@ watch(
     if (!m) return;
 
     // latency (ms)
-    const avgMs = parseChronoDurationToMs(m.averageResponseTime) ?? 0;
+    const avgMs = durationMilliseconds(m.average_response_time) ?? 0;
     avgLatencyMs.value = Math.max(0, avgMs);
     trendLatencyMs.value = pushTrend(trendLatencyMs.value, {
       ts,
@@ -201,47 +201,50 @@ watch(
     });
 
     // bytes rate (bps)
-    const bytesOut = Number(m.bytesSent ?? 0);
-    const bytesIn = Number(m.bytesReceived ?? 0);
-    const ok = Number(m.successfulOperations ?? 0);
-    const total = Number(m.totalOperations ?? 0);
+    const bytesOut = BigInt(m.bytes_sent);
+    const bytesIn = BigInt(m.bytes_received);
+    const ok = Number(m.successful_operations ?? 0);
+    const total = Number(m.total_operations ?? 0);
     successRate.value = total > 0 ? ok / total : 0;
 
     if (prevChannelAt && ts > prevChannelAt) {
       const dtSec = Math.max(0.05, (ts - prevChannelAt) / 1000);
       if (prevBytesOut !== null) {
-        const instant = Math.max(0, (bytesOut - prevBytesOut) / dtSec);
+        const instant = Math.max(0, Number(bytesOut - prevBytesOut) / dtSec);
         outSamples.value = pushSample(outSamples.value, instant);
         outBps.value = avgOf(outSamples.value);
       }
       if (prevBytesIn !== null) {
-        const instant = Math.max(0, (bytesIn - prevBytesIn) / dtSec);
+        const instant = Math.max(0, Number(bytesIn - prevBytesIn) / dtSec);
         inSamples.value = pushSample(inSamples.value, instant);
         inBps.value = avgOf(inSamples.value);
       }
 
       // report publish rates (msg/s)
-      const pubOk = Number(m.reportPublishSuccessTotal ?? 0);
-      const pubDrop = Number(m.reportPublishDroppedTotal ?? 0);
-      const pubFail = Number(m.reportPublishFailTotal ?? 0);
+      const pubOk = BigInt(m.report_publish_success_total);
+      const pubDrop = BigInt(m.report_publish_dropped_total);
+      const pubFail = BigInt(m.report_publish_fail_total);
       if (prevPublishOk !== null) {
-        publishOkPerSec.value = Math.max(0, (pubOk - prevPublishOk) / dtSec);
+        publishOkPerSec.value = Math.max(
+          0,
+          Number(pubOk - prevPublishOk) / dtSec,
+        );
       }
       if (prevPublishDropped !== null) {
         publishDroppedPerSec.value = Math.max(
           0,
-          (pubDrop - prevPublishDropped) / dtSec,
+          Number(pubDrop - prevPublishDropped) / dtSec,
         );
       }
       if (prevPublishFail !== null) {
         publishFailPerSec.value = Math.max(
           0,
-          (pubFail - prevPublishFail) / dtSec,
+          Number(pubFail - prevPublishFail) / dtSec,
         );
       }
-      if (Number.isFinite(pubOk)) prevPublishOk = pubOk;
-      if (Number.isFinite(pubDrop)) prevPublishDropped = pubDrop;
-      if (Number.isFinite(pubFail)) prevPublishFail = pubFail;
+      prevPublishOk = pubOk;
+      prevPublishDropped = pubDrop;
+      prevPublishFail = pubFail;
 
       trendPublishOk.value = pushTrend(trendPublishOk.value, {
         ts,
@@ -285,85 +288,85 @@ const isReportChannel = computed(() => {
 });
 
 const pointReadOk = computed(() =>
-  Number(channelMetrics.value?.pointReadSuccessTotal ?? 0),
+  BigInt(channelMetrics.value?.point_read_success_total ?? '0'),
 );
 const pointReadFail = computed(() =>
-  Number(channelMetrics.value?.pointReadFailTotal ?? 0),
+  BigInt(channelMetrics.value?.point_read_fail_total ?? '0'),
 );
 const pointReadTimeout = computed(() =>
-  Number(channelMetrics.value?.pointReadTimeoutTotal ?? 0),
+  BigInt(channelMetrics.value?.point_read_timeout_total ?? '0'),
 );
 const pointReadTotal = computed(
   () => pointReadOk.value + pointReadFail.value + pointReadTimeout.value,
 );
 const collectPointSuccessRate = computed(() => {
   const denom = pointReadTotal.value;
-  return denom > 0 ? pointReadOk.value / denom : 0;
+  return denom > 0n ? Number(pointReadOk.value) / Number(denom) : 0;
 });
 
 const publishOk = computed(() =>
-  Number(channelMetrics.value?.reportPublishSuccessTotal ?? 0),
+  BigInt(channelMetrics.value?.report_publish_success_total ?? '0'),
 );
 const publishDropped = computed(() =>
-  Number(channelMetrics.value?.reportPublishDroppedTotal ?? 0),
+  BigInt(channelMetrics.value?.report_publish_dropped_total ?? '0'),
 );
 const publishFail = computed(() =>
-  Number(channelMetrics.value?.reportPublishFailTotal ?? 0),
+  BigInt(channelMetrics.value?.report_publish_fail_total ?? '0'),
 );
 const publishTotal = computed(
   () => publishOk.value + publishDropped.value + publishFail.value,
 );
 const publishSuccessRate = computed(() => {
   const denom = publishTotal.value;
-  return denom > 0 ? publishOk.value / denom : 0;
+  return denom > 0n ? Number(publishOk.value) / Number(denom) : 0;
 });
 
 const reconnects = computed(() =>
-  Number(channelMetrics.value?.reconnectionCount ?? 0),
+  Number(channelMetrics.value?.reconnection_count ?? 0),
 );
 // const connectFailed = computed(() =>
-//   Number(channelMetrics.value?.connectFailedCount ?? 0),
+//   Number(channelMetrics.value?.connect_failed_count ?? 0),
 // );
 // const disconnects = computed(() =>
-//   Number(channelMetrics.value?.disconnectCount ?? 0),
+//   Number(channelMetrics.value?.disconnect_count ?? 0),
 // );
 
 const writeOk = computed(() =>
-  Number(controlMetrics.value?.writeSuccessTotal ?? 0),
+  BigInt(controlMetrics.value?.write_success_total ?? '0'),
 );
 const writeFail = computed(() =>
-  Number(controlMetrics.value?.writeFailTotal ?? 0),
+  BigInt(controlMetrics.value?.write_fail_total ?? '0'),
 );
 const writeTimeout = computed(() =>
-  Number(controlMetrics.value?.writeTimeoutTotal ?? 0),
+  BigInt(controlMetrics.value?.write_timeout_total ?? '0'),
 );
 const writeTotal = computed(
   () => writeOk.value + writeFail.value + writeTimeout.value,
 );
 const writeSuccessRate = computed(() => {
   const denom = writeTotal.value;
-  return denom > 0 ? writeOk.value / denom : 0;
+  return denom > 0n ? Number(writeOk.value) / Number(denom) : 0;
 });
 
 const execOk = computed(() =>
-  Number(controlMetrics.value?.executeSuccessTotal ?? 0),
+  BigInt(controlMetrics.value?.execute_success_total ?? '0'),
 );
 const execFail = computed(() =>
-  Number(controlMetrics.value?.executeFailTotal ?? 0),
+  BigInt(controlMetrics.value?.execute_fail_total ?? '0'),
 );
 const execTimeout = computed(() =>
-  Number(controlMetrics.value?.executeTimeoutTotal ?? 0),
+  BigInt(controlMetrics.value?.execute_timeout_total ?? '0'),
 );
 const execTotal = computed(
   () => execOk.value + execFail.value + execTimeout.value,
 );
 const execSuccessRate = computed(() => {
   const denom = execTotal.value;
-  return denom > 0 ? execOk.value / denom : 0;
+  return denom > 0n ? Number(execOk.value) / Number(denom) : 0;
 });
 
 const lastReportAgeSec = computed(() => {
-  const s = channelMetrics.value?.lastReportAt;
+  const s = channelMetrics.value?.last_report_at;
   if (!s) return null;
   const t = Date.parse(String(s));
   if (!Number.isFinite(t)) return null;
@@ -451,14 +454,14 @@ const secondaryChartOption = computed(() => {
 
 const kpiItems = computed<AnalysisOverviewItem[]>(() => {
   const m = channelMetrics.value;
-  // const totalOps = Number(m?.totalOperations ?? 0);
-  // const okOps = Number(m?.successfulOperations ?? 0);
+  // const totalOps = Number(m?.total_operations ?? 0);
+  // const okOps = Number(m?.successful_operations ?? 0);
   const baseItems: AnalysisOverviewItem[] = [
     {
       icon: SvgTxIcon,
       title: $t('page.southward.channel.observability.series.tx'),
       totalTitle: $t('page.southward.channel.observability.out'),
-      totalValue: Number(m?.bytesSent ?? 0),
+      totalValue: m?.bytes_sent ?? '0',
       totalSuffix: 'B',
       value: Math.max(0, outBps.value),
       valueSuffix: ` ${$t('page.southward.channel.observability.unit.bps')}`,
@@ -467,7 +470,7 @@ const kpiItems = computed<AnalysisOverviewItem[]>(() => {
       icon: SvgRxIcon,
       title: $t('page.southward.channel.observability.series.rx'),
       totalTitle: $t('page.southward.channel.observability.in'),
-      totalValue: Number(m?.bytesReceived ?? 0),
+      totalValue: m?.bytes_received ?? '0',
       totalSuffix: 'B',
       value: Math.max(0, inBps.value),
       valueSuffix: ` ${$t('page.southward.channel.observability.unit.bps')}`,
@@ -481,7 +484,7 @@ const kpiItems = computed<AnalysisOverviewItem[]>(() => {
           icon: SvgPublishOkIcon,
           title: $t('page.southward.channel.observability.publishSuccess'),
           totalTitle: $t('page.southward.channel.observability.publishTotal'),
-          totalValue: publishOk.value,
+          totalValue: publishOk.value.toString(),
           totalSuffix: `/${publishTotal.value}`,
           value: Math.max(0, publishSuccessRate.value * 100),
           valueSuffix: '%',
@@ -490,9 +493,9 @@ const kpiItems = computed<AnalysisOverviewItem[]>(() => {
           icon: SvgPublishDropIcon,
           title: $t('page.southward.channel.observability.publishDropped'),
           totalTitle: $t('page.southward.channel.observability.totals'),
-          totalValue: publishDropped.value,
+          totalValue: publishDropped.value.toString(),
           totalSuffix: '',
-          value: Math.max(0, publishDropped.value),
+          value: publishDropped.value.toString(),
           valueSuffix: '',
         },
         {
@@ -512,7 +515,7 @@ const kpiItems = computed<AnalysisOverviewItem[]>(() => {
           totalTitle: $t('page.southward.channel.observability.last'),
           totalValue: Math.max(
             0,
-            parseChronoDurationToMs(m?.lastOperationTime) ?? 0,
+            durationMilliseconds(m?.last_operation_time) ?? 0,
           ),
           totalSuffix: ` ${$t('page.southward.channel.observability.unit.ms')}`,
           value: Math.max(0, avgLatencyMs.value),
@@ -522,7 +525,7 @@ const kpiItems = computed<AnalysisOverviewItem[]>(() => {
           icon: SvgSuccessRateIcon,
           title: $t('page.southward.channel.observability.collectPointSuccess'),
           totalTitle: $t('page.southward.channel.observability.collectPoints'),
-          totalValue: pointReadOk.value,
+          totalValue: pointReadOk.value.toString(),
           totalSuffix: `/${pointReadTotal.value}`,
           value: Math.max(0, collectPointSuccessRate.value * 100),
           valueSuffix: '%',
@@ -531,9 +534,9 @@ const kpiItems = computed<AnalysisOverviewItem[]>(() => {
           icon: SvgTimeoutIcon,
           title: $t('page.southward.channel.observability.collectPointTimeout'),
           totalTitle: $t('page.southward.channel.observability.totals'),
-          totalValue: pointReadTimeout.value,
+          totalValue: pointReadTimeout.value.toString(),
           totalSuffix: '',
-          value: Math.max(0, pointReadTimeout.value),
+          value: pointReadTimeout.value.toString(),
           valueSuffix: '',
         },
       ];
@@ -573,7 +576,7 @@ const kpiItems = computed<AnalysisOverviewItem[]>(() => {
       icon: SvgWriteIcon,
       title: $t('page.southward.channel.observability.writeSuccess'),
       totalTitle: $t('page.southward.channel.observability.writeTotal'),
-      totalValue: writeOk.value,
+      totalValue: writeOk.value.toString(),
       totalSuffix: `/${writeTotal.value}`,
       value: Math.max(0, writeSuccessRate.value * 100),
       valueSuffix: '%',
@@ -582,7 +585,7 @@ const kpiItems = computed<AnalysisOverviewItem[]>(() => {
       icon: SvgExecuteIcon,
       title: $t('page.southward.channel.observability.executeSuccess'),
       totalTitle: $t('page.southward.channel.observability.executeTotal'),
-      totalValue: execOk.value,
+      totalValue: execOk.value.toString(),
       totalSuffix: `/${execTotal.value}`,
       value: Math.max(0, execSuccessRate.value * 100),
       valueSuffix: '%',
@@ -611,8 +614,8 @@ const filteredRows = computed(() => {
   if (!kw) return all;
   return all.filter((r) => {
     return (
-      r.deviceName.toLowerCase().includes(kw) ||
-      r.deviceType.toLowerCase().includes(kw)
+      r.device_name.toLowerCase().includes(kw) ||
+      r.device_type.toLowerCase().includes(kw)
     );
   });
 });

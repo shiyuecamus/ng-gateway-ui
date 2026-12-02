@@ -7,74 +7,78 @@ description: 'Driver Metadata Schema: Describe with a structured configuration, 
 
 In actual projects, users often need to create **a large number of similarly configured**:
 
--   Devices (Device)
--   Points (Point)
--   Actions (Action)
+- Devices (Device)
+- Points (Point)
+- Actions (Action)
 
 If relying entirely on manual entry via UI forms, the process is time-consuming and error-prone; problems are amplified in large-scale deployments (hundreds or thousands of devices/points).
 
 Therefore, we introduce **Driver Metadata Schema**:
 
--   Use a structured Schema of "Driver Specific Configuration" to **automatically map/render** corresponding UI forms.
--   Use the same Schema to **automatically generate Excel import templates** (Including dropdown enums, validation rules, hidden meta-information).
--   Perform consistent **validation/normalization/mapping** according to Schema during import, reducing error rates and improving throughput.
+- Use a structured Schema of "Driver Specific Configuration" to **automatically map/render** corresponding UI forms.
+- Use the same Schema to **automatically generate Excel import templates** (Including dropdown enums, validation rules, hidden meta-information).
+- Perform consistent **validation/normalization/mapping** according to Schema during import, reducing error rates and improving throughput.
 
 ::: tip Key Principle
+
 Schema is "Description of Driver Configuration", not business logic; its goal is to let UI/Import follow driver evolution without writing or changing extra frontend code.
+
 :::
 
 ## Data Structure
 
 The core type of Driver Metadata Schema is `ng-gateway-sdk::ui_schema::DriverSchemas`, split into 4 parts by entity:
 
--   **channel**: Channel-level driver configuration
--   **device**: Device-level driver configuration
--   **point**: Point-level driver configuration
--   **action**: Action Parameters-level driver configuration
+- **channel**: Channel-level driver configuration
+- **device**: Device-level driver configuration
+- **point**: Point-level driver configuration
+- **action**: Action Parameters-level driver configuration
 
 Each Schema is composed of `Node`, which has 3 forms:
 
--   **Field**: A field (Input box/Switch/Enum, etc.)
--   **Group**: A group (Used for UI folding/sorting/organization)
--   **Union**: A "Union Type/Branch" (Use discriminator to decide which group of sub-fields to display)
+- **Field**: A field (Input box/Switch/Enum, etc.)
+- **Group**: A group (Used for UI folding/sorting/organization)
+- **Union**: A "Union Type/Branch" (Use discriminator to decide which group of sub-fields to display)
 
 ### Key Fields of Field
 
 A `Field` mainly contains:
 
--   **path**: Field path
--   **label**: Field display name (Supports i18n)
--   **data_type**: Type (String/Integer/Float/Boolean/Enum/Any)
--   **default_value**: Default value (Optional)
--   **ui**: UI hints (placeholder/help/col_span/disabled, etc.)
--   **rules**: Validation rules (required/min/max/length/pattern, supports custom error messages)
--   **when**: Condition (Decide show/required/disabled etc. based on other field values)
+- **path**: Field path
+- **label**: Field display name (Supports i18n)
+- **data_type**: Type (String/Integer/Float/Boolean/Enum/Any)
+- **default_value**: Default value (Optional)
+- **ui**: UI hints (placeholder/help/col_span/disabled, etc.)
+- **rules**: Validation rules (required/min/max/length/pattern, supports custom error messages)
+- **when**: Condition (Decide show/required/disabled etc. based on other field values)
 
 ## Macro Usage
 
 ### `ui_text!` : Write localizable text in schema
 
--   **Purpose**: Provide i18n values for `label/description/help/placeholder/enum item` etc. (Recommend including at least `en-US` + `zh-CN`).
--   **Common Syntax**:
-    -   `ui_text!(en = "Port", zh = "端口")`
-    -   `ui_text!({ "en-US" => "Port", "zh-CN" => "端口" })`
-    -   `ui_text!("Port")` (When multi-language is not needed)
+- **Purpose**: Provide i18n values for `label/description/help/placeholder/enum item` etc. (Recommend including at least `en-US` + `zh-CN`).
+- **Common Syntax**:
+  - `ui_text!(en = "Port", zh = "端口")`
+  - `ui_text!({ "en-US" => "Port", "zh-CN" => "端口" })`
+  - `ui_text!("Port")` (When multi-language is not needed)
 
 ::: tip
+
 UI side will fallback according to current language (Current locale → base language → en-US → zh-CN → Any available).
+
 :::
 
 ### `ng_driver_factory!` : Export driver factory and static metadata (DriverSchemas)
 
--   **Purpose**: Export necessary C ABI symbols (version, driver_type, factory ctor, metadata JSON pointer, etc.) in the driver dynamic library for gateway to load during probe/install/runtime.
--   **Key Parameters**:
-    -   `name`: Driver name
-    -   `description`: Driver description (Optional)
-    -   `driver_type`: Driver unique identifier
-    -   `metadata_fn`: Function returning `DriverSchemas` (Usually `build_metadata`)
-    -   `component`: Driver component type (implements `Connector` / `Session` / `Handle`; `Connector::new` is `async` and is awaited by `ng_driver_factory!` on the driver's own `NG_RUNTIME`—see *Async runtime semantics* in the driver dev docs)
-    -   `model_convert`: Model converter (Implement `SouthwardModelConverter`, used for low-frequency model -> runtime structure conversion)
-    -   `channel_capacity`: Optional; Driver internal actor queue capacity
+- **Purpose**: Export necessary C ABI symbols (version, driver_type, factory ctor, metadata JSON pointer, etc.) in the driver dynamic library for gateway to load during probe/install/runtime.
+- **Key Parameters**:
+  - `name`: Driver name
+  - `description`: Driver description (Optional)
+  - `driver_type`: Driver unique identifier
+  - `metadata_fn`: Function returning `DriverSchemas` (Usually `build_metadata`)
+  - `component`: Driver component type (implements `Connector` / `Session` / `Handle`; `Connector::new` is `async` and is awaited by `ng_driver_factory!` on the driver's own `NG_RUNTIME`—see _Async runtime semantics_ in the driver dev docs)
+  - `model_convert`: Model converter (Implement `SouthwardModelConverter`, used for low-frequency model -> runtime structure conversion)
+  - `channel_capacity`: Optional; Driver internal actor queue capacity
 
 ## How Schema is Used by Gateway
 
@@ -82,8 +86,8 @@ UI side will fallback according to current language (Current locale → base lan
 
 Each southward driver crate provides a `build_metadata() -> DriverSchemas`, and exports it via `ng_driver_factory!` macro in `lib.rs`:
 
--   Driver basic info: name/description/driver_type/component/model_convert
--   **Static metadata (DriverSchemas)**: Exposed to gateway driver loader as JSON bytes via C ABI
+- Driver basic info: name/description/driver_type/component/model_convert
+- **Static metadata (DriverSchemas)**: Exposed to gateway driver loader as JSON bytes via C ABI
 
 ::: tip Minimal Example:
 
@@ -285,27 +289,27 @@ fn build_action_nodes() -> Vec<Node> {
     }))]
 }
 ```
+
 :::
 
 ### 2) Extracted and Stored during Gateway Probe/Install
 
 When gateway probes/installs driver, it will:
 
--   Dynamically load driver library and read exported metadata JSON
--   Parse into `DriverSchemas`
--   Store schemas into database
+- Dynamically load driver library and read exported metadata JSON
+- Parse into `DriverSchemas`
+- Store schemas into database
 
-![Driver install preview](./assets/driver-install-preview.png)
-![Driver install commit](./assets/driver-install-commit.png)
+![Driver install preview](./assets/driver-install-preview.png) ![Driver install commit](./assets/driver-install-commit.png)
 
 ### 3) UI Dynamically Renders Forms
 
 When user creates/edits in UI:
 
--   Channel's driver_config
--   Device's driver_config
--   Point's driver_config
--   Action's parameters and its driver_config
+- Channel's driver_config
+- Device's driver_config
+- Point's driver_config
+- Action's parameters and its driver_config
 
 Frontend will pull corresponding DriverSchemas, then dynamically render form controls according to schema structure, and use `rules/when/default_value` for validation and interaction.
 
@@ -321,42 +325,26 @@ Select **"Southward" -> "Driver"** in the left menu to enter driver management i
 
 Template Features:
 
--   First row is **Localized Header** (Match columns by header during import; do not change header)
--   Writes hidden `__meta__` sheet (Contains driver_type, entity, locale, boot_contract, etc.), used for boot-contract validation during import
--   Enum fields will generate dropdown boxes (Reduce spelling errors)
+- First row is **Localized Header** (Match columns by header during import; do not change header)
+- Writes hidden `__meta__` sheet (Contains driver_type, entity, locale, boot_contract, etc.), used for boot-contract validation during import
+- Enum fields will generate dropdown boxes (Reduce spelling errors)
 
 During import, backend will read `__meta__` to validate if template belongs to current driver, and perform the following for each row according to schemas:
 
--   Field required/range/format validation
--   Rough validation of conditional display fields (when) and Union discriminator
--   Type normalization (e.g., Enum label → Enum code)
--   Map to domain model and commit
+- Field required/range/format validation
+- Rough validation of conditional display fields (when) and Union discriminator
+- Type normalization (e.g., Enum label → Enum code)
+- Map to domain model and commit
 
-Import Entry:
-Select **"Southward" -> "Channel"** in the left menu to enter channel management interface
-![Import enter](./assets/import-enter.png)
+Import Entry: Select **"Southward" -> "Channel"** in the left menu to enter channel management interface ![Import enter](./assets/import-enter.png)
 
--   **Device (Belongs to Channel)**
-![Import device](./assets/device-import.png)
-![Import template](./assets/template-import.png)
-![Import prewview](./assets/import-preview.png)
+- **Device (Belongs to Channel)** ![Import device](./assets/device-import.png) ![Import template](./assets/template-import.png) ![Import prewview](./assets/import-preview.png)
 
--   **Device + Points (Belongs to Channel)**
-![Import device points](./assets/device-point-import.png)
-![Import template](./assets/template-import.png)
-![Import prewview](./assets/import-preview.png)
+- **Device + Points (Belongs to Channel)** ![Import device points](./assets/device-point-import.png) ![Import template](./assets/template-import.png) ![Import prewview](./assets/import-preview.png)
 
--   **Point (Belongs to Device)**
-![Import point step1](./assets/point-import-step1.png)
-![Import point step2](./assets/point-import-step2.png)
-![Import template](./assets/template-import.png)
-![Import prewview](./assets/import-preview.png)
+- **Point (Belongs to Device)** ![Import point step1](./assets/point-import-step1.png) ![Import point step2](./assets/point-import-step2.png) ![Import template](./assets/template-import.png) ![Import prewview](./assets/import-preview.png)
 
--   **Action (Belongs to Device)**
-![Import action step1](./assets/action-import-step1.png)
-![Import action step2](./assets/action-import-step2.png)
-![Import template](./assets/template-import.png)
-![Import prewview](./assets/import-preview.png)
+- **Action (Belongs to Device)** ![Import action step1](./assets/action-import-step1.png) ![Import action step2](./assets/action-import-step2.png) ![Import template](./assets/template-import.png) ![Import prewview](./assets/import-preview.png)
 
 ## FAQ
 

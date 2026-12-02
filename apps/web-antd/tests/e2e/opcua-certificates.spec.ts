@@ -1,3 +1,11 @@
+import type { Page } from '@playwright/test';
+
+import type {
+  MetricsServerMessage,
+  MetricsSnapshotMessage,
+  MetricsSubscribeMessage,
+} from '@vben/types';
+
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
@@ -7,6 +15,86 @@ import { createServer } from 'node:net';
 import { expect } from '@playwright/test';
 
 import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
+
+async function readMetrics(
+  page: Page,
+  ticket: { protocol: string; ticketProtocol: string },
+  channelId: number,
+  appId: number,
+) {
+  const url = new URL('/api/ws/metrics', page.url());
+  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+  return page.evaluate(
+    ({ appId, channelId, endpoint, ticket }) =>
+      new Promise<MetricsSnapshotMessage[]>((resolve, reject) => {
+        const socket = new WebSocket(endpoint, [
+          ticket.protocol,
+          ticket.ticketProtocol,
+        ]);
+        const subscriptions = [
+          { type: 'subscribe', scope: 'global', request_id: 'global' },
+          {
+            type: 'subscribe',
+            scope: 'channel',
+            request_id: 'channel',
+            id: channelId,
+          },
+          {
+            type: 'subscribe',
+            scope: 'device',
+            request_id: 'device',
+            id: channelId,
+          },
+          { type: 'subscribe', scope: 'app', request_id: 'app', id: appId },
+        ] satisfies MetricsSubscribeMessage[];
+        const snapshots = new Map<string, MetricsSnapshotMessage>();
+        const deadline = setTimeout(() => {
+          socket.close();
+          reject(new Error('Timed out waiting for all scoped metrics'));
+        }, 8000);
+        socket.addEventListener('open', () => {
+          for (const subscription of subscriptions) {
+            socket.send(JSON.stringify(subscription));
+          }
+        });
+        socket.addEventListener('close', () => {
+          clearTimeout(deadline);
+          if (snapshots.size !== subscriptions.length) {
+            reject(
+              new Error('Metrics stream closed before all scope snapshots'),
+            );
+          }
+        });
+        socket.addEventListener('message', (event) => {
+          const frame = JSON.parse(event.data) as
+            | MetricsServerMessage
+            | {
+                messages: MetricsServerMessage[];
+                sequence: string;
+                type: 'batch';
+              };
+          if (frame.type !== 'batch') return;
+          for (const message of frame.messages) {
+            if (
+              message.type === 'snapshot' &&
+              message.request_id === message.scope
+            ) {
+              snapshots.set(message.scope, message);
+            }
+          }
+          socket.send(
+            JSON.stringify({ type: 'ack', sequence: frame.sequence }),
+          );
+          if (snapshots.size === subscriptions.length) {
+            clearTimeout(deadline);
+            socket.close();
+            resolve([...snapshots.values()]);
+          }
+        });
+      }),
+    { appId, channelId, endpoint: url.href, ticket },
+  );
+}
 
 async function freePort() {
   const listener = createServer();
@@ -94,26 +182,44 @@ test('operator views northward and southward public certificates from the real g
   const serverDer = await serverResponse.body();
   const whitespaceTailDer = Buffer.from(serverDer);
   whitespaceTailDer[whitespaceTailDer.length - 1] = 0x09;
+  const attachment = {
+    name: 'signature-tail.der',
+    mimeType: 'application/pkix-cert',
+    buffer: whitespaceTailDer,
+  };
   const binaryPreview = await request.post(
     `${gateway.origin}/api/certificate/preview`,
     {
       headers: { ...headers, Authorization: `Bearer ${admin}` },
-      multipart: {
-        file: {
-          name: 'signature-tail.der',
-          mimeType: 'application/pkix-cert',
-          buffer: whitespaceTailDer,
-        },
-      },
+      multipart: { file: attachment },
     },
   );
   expect(binaryPreview.status(), 'DER signature octets must be preserved').toBe(
     200,
   );
   const binaryPreviewBody = await binaryPreview.json();
-  expect(Buffer.from(binaryPreviewBody.data.derBase64, 'base64')).toEqual(
+  expect(Buffer.from(binaryPreviewBody.data.der_base64, 'base64')).toEqual(
     whitespaceTailDer,
   );
+  expect(binaryPreviewBody.data).not.toHaveProperty('derBase64');
+  const namedPreview = await request.post(
+    `${gateway.origin}/api/certificate/preview`,
+    {
+      headers: { ...headers, Authorization: `Bearer ${admin}` },
+      multipart: { certificate: attachment },
+    },
+  );
+  expect(namedPreview.status()).toBe(200);
+  const namedPreviewBody = await namedPreview.json();
+  expect(namedPreviewBody.data).toEqual(binaryPreviewBody.data);
+  const repeatedPart = await request.post(
+    `${gateway.origin}/api/certificate/preview`,
+    {
+      headers: { ...headers, Authorization: `Bearer ${admin}` },
+      multipart: { file: attachment, extra: attachment },
+    },
+  );
+  expect(repeatedPart.status()).toBe(400);
 
   const channelConfig = {
     applicationName: 'browser-client',
@@ -168,9 +274,12 @@ test('operator views northward and southward public certificates from the real g
     'GET',
     `/channel/${secure.id}/opcua-client/certificate`,
   );
-  const clientDer = Buffer.from(secureIdentity.certificate.derBase64, 'base64');
+  const clientDer = Buffer.from(
+    secureIdentity.certificate.der_base64,
+    'base64',
+  );
   expect(createHash('sha256').update(clientDer).digest('hex')).toBe(
-    secureIdentity.certificate.sha256Hex,
+    secureIdentity.certificate.sha256_hex,
   );
 
   await page.goto(`${gateway.origin}/#/auth/login`);
@@ -204,7 +313,7 @@ test('operator views northward and southward public certificates from the real g
   await appRow.locator('button[code="edit"]').click();
   const appDrawer = page.getByRole('dialog');
   await expect(appDrawer).toBeVisible();
-  for (let step = 0; step < 3; step += 1) {
+  for (let step = 0; step < 2; step += 1) {
     await appDrawer.getByRole('button', { name: '下一步' }).click();
   }
   await expect(
@@ -234,8 +343,29 @@ test('operator views northward and southward public certificates from the real g
   expect(updatedApp.config.trusted_client_certs).toContain(
     clientDer.toString('base64'),
   );
+  await api(request, gateway, admin, 'POST', '/device', {
+    channelId: secure.id,
+    deviceName: 'Browser metrics device',
+    deviceType: 'OPC UA',
+    driverConfig: {},
+  });
+  const [device] = await api(
+    request,
+    gateway,
+    admin,
+    'GET',
+    `/channel/${secure.id}/sub-devices`,
+  );
+  expect(device).toMatchObject({ deviceName: 'Browser metrics device' });
+  const configured = await api(
+    request,
+    gateway,
+    admin,
+    'GET',
+    `/channel/detail/${secure.id}`,
+  );
   await api(request, gateway, admin, 'POST', `/channel/${secure.id}/activate`, {
-    expectedRevision: secure.configuration?.desiredRevision ?? '1',
+    expectedRevision: configured.configuration.desiredRevision,
   });
   await expect
     .poll(async () => {
@@ -250,6 +380,58 @@ test('operator views northward and southward public certificates from the real g
     })
     .toBe('Connected');
 
+  const ticket = await api(request, gateway, admin, 'POST', '/auth/ws-ticket', {
+    endpoint: 'metrics',
+  });
+  const snapshots = await readMetrics(page, ticket, secure.id, app.id);
+  expect(snapshots.every((snapshot) => /^\d+$/.test(snapshot.ts))).toBe(true);
+  const global = snapshots.find((snapshot) => snapshot.scope === 'global');
+  expect(global?.data.version).toEqual(expect.any(String));
+  expect(global?.data.state).toBe('running');
+  expect(
+    snapshots.find((snapshot) => snapshot.scope === 'channel'),
+  ).toMatchObject({
+    id: secure.id,
+    data: { channel_id: secure.id, name: secure.name, device_count: '1' },
+  });
+  expect(
+    snapshots.find((snapshot) => snapshot.scope === 'device'),
+  ).toMatchObject({
+    id: secure.id,
+    data: {
+      rows: [
+        {
+          device_id: device.id,
+          channel_id: secure.id,
+          device_name: device.deviceName,
+          collect_success_total: expect.stringMatching(/^\d+$/),
+        },
+      ],
+    },
+  });
+  const appMetrics = snapshots.find((snapshot) => snapshot.scope === 'app');
+  expect(appMetrics).toMatchObject({
+    id: app.id,
+    data: { app_id: app.id, name: app.name },
+  });
+
+  await page.goto(`${gateway.origin}/#/home`);
+  await expect(
+    page.getByText(`running · v${global?.data.version}`),
+  ).toBeVisible();
+  await page.goto(
+    `${gateway.origin}/#/southward/channel/${secure.id}/observability`,
+  );
+  await expect(
+    page.getByText(device.deviceName, { exact: true }),
+  ).toBeVisible();
+  await page.goto(`${gateway.origin}/#/northward/app/${app.id}/observability`);
+  await expect(
+    page.getByText(appMetrics?.data.connection_state.phase ?? '', {
+      exact: true,
+    }),
+  ).toBeVisible();
+
   await page.goto(`${gateway.origin}/#/southward/channel`);
   const secureRow = page
     .locator('tr')
@@ -259,12 +441,12 @@ test('operator views northward and southward public certificates from the real g
   const clientDialog = page.getByRole('dialog');
   await expect(clientDialog.getByText('urn:ng:browser:client')).toBeVisible();
   await expect(
-    clientDialog.getByTitle(secureIdentity.certificate.sha256Hex, {
+    clientDialog.getByTitle(secureIdentity.certificate.sha256_hex, {
       exact: true,
     }),
   ).toBeVisible();
   await expect(
-    clientDialog.getByText(secureIdentity.configurationRevision, {
+    clientDialog.getByText(configured.configuration.desiredRevision, {
       exact: true,
     }),
   ).toBeVisible();

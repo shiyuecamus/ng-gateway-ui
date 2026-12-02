@@ -5,20 +5,20 @@ description: 'Upload NG Gateway data to Kafka, and optionally receive downlink c
 
 ## 1. Applicable Scenarios
 
--   Write telemetry/attributes/online/offline events to **Kafka**, for consumption by data lake, stream computing, alarm system
--   Issue control messages via Kafka topic, implementing **WritePoint / Command / RPC Receipt** (Optional)
+- Write telemetry/attributes/online/offline events to **Kafka**, for consumption by data lake, stream computing, alarm system
+- Issue control messages via Kafka topic, implementing **WritePoint / Command / RPC Receipt** (Optional)
 
 ---
 
 ## 2. What You Need to Prepare
 
--   Kafka broker address (`bootstrap.servers`)
--   (Optional) TLS certificate file path (Path inside container)
--   (Optional) SASL username password and mechanism
--   Planning:
-    -   uplink topic naming rule
-    -   Partition strategy (key)
-    -   Whether downlink is needed (and control plane topic planning)
+- Kafka broker address (`bootstrap.servers`)
+- (Optional) TLS certificate file path (Path inside container)
+- (Optional) SASL username password and mechanism
+- Planning:
+  - uplink topic naming rule
+  - Partition strategy (key)
+  - Whether downlink is needed (and control plane topic planning)
 
 ---
 
@@ -47,7 +47,7 @@ description: 'Upload NG Gateway data to Kafka, and optionally receive downlink c
 
 Verification:
 
--   Consume `ng.uplink.telemetry`, see if messages are produced (Suggest verifying with single device first)
+- Consume `ng.uplink.telemetry`, see if messages are produced (Suggest verifying with single device first)
 
 ### 3.2 Enable Downlink (Optional)
 
@@ -57,9 +57,9 @@ Downlink details: [`Kafka Downlink`](/northward/kafka/downlink)
 
 ## 4. Navigation (Recommend reading in order)
 
--   Connection & Security: [`Kafka Connection & Security`](/northward/kafka/connection-security)
--   Uplink: [`Kafka Uplink Configuration & Payload`](/northward/kafka/uplink)
--   Partition & Ordering: [`Kafka Partition, Idempotency & Throughput Tuning`](/northward/kafka/partitions)
--   Downlink: [`Kafka Downlink (commit/ack semantics)`](/northward/kafka/downlink)
--   Examples: [`Kafka Configuration Examples`](/northward/kafka/examples)
--   Troubleshooting: [`Kafka Troubleshooting`](/northward/kafka/troubleshooting)
+- Connection & Security: [`Kafka Connection & Security`](/northward/kafka/connection-security)
+- Uplink: [`Kafka Uplink Configuration & Payload`](/northward/kafka/uplink)
+- Partition & Ordering: [`Kafka Partition, Idempotency & Throughput Tuning`](/northward/kafka/partitions)
+- Downlink: [`Kafka Downlink (commit/ack semantics)`](/northward/kafka/downlink)
+- Examples: [`Kafka Configuration Examples`](/northward/kafka/examples)
+- Troubleshooting: [`Kafka Troubleshooting`](/northward/kafka/troubleshooting)

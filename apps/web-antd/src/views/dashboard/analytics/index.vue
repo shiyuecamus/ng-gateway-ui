@@ -17,11 +17,7 @@ import {
 } from '@vben/icons';
 import { $t } from '@vben/locales';
 import { usePreferences } from '@vben/preferences';
-import {
-  formatBytesHuman,
-  formatMs,
-  parseChronoDurationToMs,
-} from '@vben/utils';
+import { durationMilliseconds, formatBytesHuman, formatMs } from '@vben/utils';
 
 import { VbenButton, VbenIcon } from '@vben-core/shadcn-ui';
 
@@ -117,28 +113,28 @@ const snap = computed(() => metrics.snapshot.value);
 const header = computed(() => {
   const s = snap.value;
   if (!s) return null;
-  const uptimeMs = parseChronoDurationToMs(s.metrics.uptime);
+  const uptimeMs = durationMilliseconds(s.metrics.uptime);
   return {
     state: s.state,
     version: s.version,
     uptimeMs,
-    hostname: s.systemInfo.hostname ?? '-',
-    os: `${s.systemInfo.osType} / ${s.systemInfo.osArch}`,
+    hostname: s.system_info.hostname ?? '-',
+    os: `${s.system_info.os_type} / ${s.system_info.os_arch}`,
   };
 });
 
 const connectedRate = computed(() => {
   const s = snap.value;
   if (!s) return 0;
-  const total = s.metrics.totalChannels || 0;
-  return total > 0 ? s.metrics.connectedChannels / total : 0;
+  const total = Number(s.metrics.total_channels);
+  return total > 0 ? Number(s.metrics.connected_channels) / total : 0;
 });
 
 const activeDeviceRate = computed(() => {
   const s = snap.value;
   if (!s) return 0;
-  const total = s.metrics.totalDevices || 0;
-  return total > 0 ? s.metrics.activeDevices / total : 0;
+  const total = Number(s.metrics.total_devices);
+  return total > 0 ? Number(s.metrics.active_devices) / total : 0;
 });
 
 /**
@@ -199,54 +195,56 @@ const overviewItems = computed<AnalysisOverviewItem[]>(() => {
       icon: SvgChannelIcon,
       title: $t('page.dashboard.gatewayOverview.kpi.connectedChannels'),
       totalTitle: $t('page.dashboard.gatewayOverview.kpi.totalChannels'),
-      totalValue: s.metrics.totalChannels,
+      totalValue: s.metrics.total_channels,
       totalSuffix: $t('common.unit.count'),
-      value: s.metrics.connectedChannels,
+      value: s.metrics.connected_channels,
       valueSuffix: $t('common.unit.count'),
     },
     {
       icon: SvgDeviceIcon,
       title: $t('page.dashboard.gatewayOverview.kpi.activeDevices'),
       totalTitle: $t('page.dashboard.gatewayOverview.kpi.totalDevices'),
-      totalValue: s.metrics.totalDevices,
+      totalValue: s.metrics.total_devices,
       totalSuffix: $t('common.unit.count'),
-      value: s.metrics.activeDevices,
+      value: s.metrics.active_devices,
       valueSuffix: $t('common.unit.count'),
     },
     {
       icon: SvgPointsIcon,
       title: $t('page.dashboard.gatewayOverview.kpi.totalPoints'),
       totalTitle: $t('page.dashboard.gatewayOverview.kpi.avgPerDevice'),
-      totalValue: Math.round(s.southwardMetrics.averagePointsPerDevice ?? 0),
+      totalValue: Math.round(
+        s.southward_metrics.average_points_per_device ?? 0,
+      ),
       totalSuffix: $t('common.unit.count'),
-      value: s.metrics.totalDataPoints,
+      value: s.metrics.total_data_points,
       valueSuffix: $t('common.unit.count'),
     },
     {
       icon: SvgAppIcon,
       title: $t('page.dashboard.gatewayOverview.kpi.runningApps'),
       totalTitle: $t('page.dashboard.gatewayOverview.kpi.totalApps'),
-      totalValue: s.northwardMetrics.totalApps,
+      totalValue: s.northward_metrics.total_apps,
       totalSuffix: $t('common.unit.count'),
-      value: s.northwardMetrics.activeApps,
+      value: s.northward_metrics.active_apps,
       valueSuffix: $t('common.unit.count'),
     },
     {
       icon: SvgCpuIcon,
       title: $t('page.dashboard.gatewayOverview.kpi.cpuUsage'),
       totalTitle: $t('page.dashboard.gatewayOverview.kpi.memoryUsage'),
-      totalValue: Math.round(s.systemInfo.memoryUsagePercent),
+      totalValue: Math.round(s.system_info.memory_usage_percent),
       totalSuffix: '%',
-      value: Math.round(s.systemInfo.cpuUsagePercent),
+      value: Math.round(s.system_info.cpu_usage_percent),
       valueSuffix: '%',
     },
     {
       icon: SvgDiskIcon,
       title: $t('page.dashboard.gatewayOverview.kpi.diskUsage'),
       totalTitle: $t('page.dashboard.gatewayOverview.kpi.processRssMb'),
-      totalValue: Math.round((s.metrics.memoryUsage ?? 0) / 1024 / 1024),
+      totalValue: Math.round(Number(s.metrics.memory_usage) / 1024 / 1024),
       totalSuffix: 'MB',
-      value: Math.round(s.systemInfo.diskUsagePercent),
+      value: Math.round(s.system_info.disk_usage_percent),
       valueSuffix: '%',
     },
     {
@@ -263,9 +261,9 @@ const overviewItems = computed<AnalysisOverviewItem[]>(() => {
       icon: SvgCollectorIcon,
       title: $t('page.dashboard.gatewayOverview.kpi.collectorAvgMs'),
       totalTitle: $t('page.dashboard.gatewayOverview.kpi.collectorActiveTasks'),
-      totalValue: s.metrics.activeTasks,
+      totalValue: s.metrics.active_tasks,
       totalSuffix: $t('common.unit.count'),
-      value: Math.round(s.collectorMetrics.averageCollectionTimeMs ?? 0),
+      value: Math.round(s.collector_metrics.average_collection_time_ms ?? 0),
       valueSuffix: 'ms',
     },
   ];
@@ -345,13 +343,13 @@ const quickFacts = computed(() => {
   const s = snap.value;
   if (!s) return null;
   return {
-    channels: `${s.metrics.connectedChannels}/${s.metrics.totalChannels} (${Math.round(connectedRate.value * 100)}%)`,
-    devices: `${s.metrics.activeDevices}/${s.metrics.totalDevices} (${Math.round(activeDeviceRate.value * 100)}%)`,
+    channels: `${s.metrics.connected_channels}/${s.metrics.total_channels} (${Math.round(connectedRate.value * 100)}%)`,
+    devices: `${s.metrics.active_devices}/${s.metrics.total_devices} (${Math.round(activeDeviceRate.value * 100)}%)`,
     uptime: formatMs(header.value?.uptimeMs ?? 0),
     netTx: formatKBpsFromBps(metrics.networkTxBps.value),
     netRx: formatKBpsFromBps(metrics.networkRxBps.value),
-    procMem: formatBytesHuman(s.metrics.memoryUsage ?? 0),
-    collectorMs: formatMs(s.collectorMetrics.averageCollectionTimeMs ?? 0),
+    procMem: formatBytesHuman(Number(s.metrics.memory_usage)),
+    collectorMs: formatMs(s.collector_metrics.average_collection_time_ms ?? 0),
   };
 });
 
@@ -495,8 +493,8 @@ function navTo(path: string) {
             {{ $t('page.dashboard.gatewayOverview.drilldown.north.title') }}
           </div>
           <div class="text-xs text-muted-foreground">
-            {{ snap?.northwardMetrics.activeApps ?? 0 }}/{{
-              snap?.northwardMetrics.totalApps ?? 0
+            {{ snap?.northward_metrics.active_apps ?? 0 }}/{{
+              snap?.northward_metrics.total_apps ?? 0
             }}
           </div>
         </div>

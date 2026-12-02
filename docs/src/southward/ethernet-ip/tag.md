@@ -20,5 +20,7 @@ Point/Action 的 `tagName` 是 PLC 变量名（由 PLC 程序定义）。常见�
 - UDT/结构体/数组等复杂类型：会返回 “Unsupported PlcValue type …”
 
 ::: tip
+
 如果你希望网关侧直接支持结构体/数组到 JSON/Binary 的映射，我们可以在后续版本中扩展。
+
 :::

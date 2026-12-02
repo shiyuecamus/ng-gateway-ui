@@ -27,8 +27,10 @@ description: 'ThingsBoard Provision 工作原理、TB 侧配置要点、重试�
 ![Tb provision](./assets/provision.png)
 
 ::: tip device_name 的来源
-当前实现中，ProvisionRequest 的 `device_name` 使用 **App 名称**（app_name）。  
+
+当前实现中，ProvisionRequest 的 `device_name` 使用 **App 名称**（app_name）。\
 因此建议：把 App 命名为你期望在 TB 中出现的网关名（稳定、可运维）。
+
 :::
 
 ---
@@ -44,7 +46,9 @@ Provision 配置字段：
 - `retry_delay_ms`：重试间隔
 
 ::: warning
+
 即使 `max_retries=0`，也会受 `timeout_ms` 约束，超时后会返回 Timeout。
+
 :::
 
 ---

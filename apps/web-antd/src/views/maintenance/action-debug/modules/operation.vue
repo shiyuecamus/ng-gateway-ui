@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ControlDetails } from '#/api/core/control';
+import type { ControlDetailView } from '#/api/generated/control-detail-view';
 
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 
@@ -32,7 +32,7 @@ import { generateControlIdempotencyKey } from './intent';
 import StateTag from './state-tag.vue';
 
 const props = defineProps<{ canReconcile: boolean; operationId: string }>();
-const details = ref<ControlDetails>();
+const details = ref<ControlDetailView>();
 const error = ref('');
 const reason = ref('');
 const evidence = ref('');
@@ -61,7 +61,7 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 let operationGeneration = 0;
 const state = computed(() => details.value?.operation.state);
 const target = computed(() => {
-  const snapshot = details.value?.operation.targetSnapshot;
+  const snapshot = details.value?.operation.target_snapshot;
   return snapshot && typeof snapshot === 'object' && !Array.isArray(snapshot)
     ? (snapshot as Record<string, unknown>)
     : {};
@@ -99,7 +99,7 @@ async function requestCancellation() {
   const original = details.value?.operation;
   if (
     !original ||
-    !details.value?.canCancel ||
+    !details.value?.can_cancel ||
     cancelAcknowledged.value !== original.fingerprint ||
     !validCancellationReason.value ||
     busy.value
@@ -107,7 +107,7 @@ async function requestCancellation() {
     return;
   const expected = operationGeneration;
   const attempt = cancelAttempt.value ?? {
-    id: original.operationId,
+    id: original.operation_id,
     fingerprint: original.fingerprint,
     key: generateControlIdempotencyKey(),
     reason: cancelReason.value.trim(),
@@ -154,7 +154,7 @@ async function reconcile() {
   busy.value = true;
   try {
     await reconcileControl(
-      original.operationId,
+      original.operation_id,
       original.fingerprint,
       reason.value,
       {
@@ -231,22 +231,22 @@ onBeforeUnmount(() => {
         </p>
         <Descriptions :column="{ xs: 1, sm: 2 }" size="small" class="mb-4">
           <DescriptionsItem :label="$t('page.control.channel')">
-            {{ details.operation.channelId }}
+            {{ details.operation.channel_id }}
           </DescriptionsItem>
           <DescriptionsItem :label="$t('page.control.device')">
-            {{ details.operation.deviceId }}
+            {{ details.operation.device_id }}
           </DescriptionsItem>
           <DescriptionsItem :label="$t('page.control.configuration')">
-            {{ details.operation.configurationRevision }}
+            {{ details.operation.configuration_revision }}
           </DescriptionsItem>
           <DescriptionsItem :label="$t('page.control.authorityId')">
             <code class="break-all text-xs">{{
-              details.operation.binding.authorityId
+              details.operation.binding.authority_id
             }}</code>
           </DescriptionsItem>
         </Descriptions>
         <JsonViewer
-          :value="details.operation.targetSnapshot"
+          :value="details.operation.target_snapshot"
           :sort="false"
           boxed
         />
@@ -258,7 +258,7 @@ onBeforeUnmount(() => {
         />
         <h4 class="my-2">{{ $t('page.control.originalRequest') }}</h4>
         <JsonViewer
-          :value="details.operation.clientRequest"
+          :value="details.operation.client_request"
           :sort="false"
           boxed
         />
@@ -282,10 +282,10 @@ onBeforeUnmount(() => {
               </span>
               <StateTag v-else :state="event.state" />
               <time
-                :datetime="event.recordedAt"
+                :datetime="event.recorded_at"
                 class="text-xs text-muted-foreground"
               >
-                <span>{{ event.recordedAt }}</span>
+                <span>{{ event.recorded_at }}</span>
               </time>
             </div>
             <p class="mt-1 break-words text-sm">{{ event.reason }}</p>
@@ -323,7 +323,7 @@ onBeforeUnmount(() => {
         />
       </Card>
       <Card
-        v-if="details.canCancel"
+        v-if="details.can_cancel"
         size="small"
         :title="$t('page.control.cancelControl')"
         role="region"
@@ -387,8 +387,8 @@ onBeforeUnmount(() => {
       </Card>
       <Card size="small" :title="$t('page.control.observation')">
         <JsonViewer
-          v-if="details.currentObservation"
-          :value="details.currentObservation"
+          v-if="details.current_observation"
+          :value="details.current_observation"
           :sort="false"
           boxed
         />

@@ -12,6 +12,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { expect } from '@playwright/test';
 
+import { channelUpdateRequest } from '../../src/api/core/channel-update';
 import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
 
 const peerBinary = process.env.NG_IEC61850_CONTROL_PEER_BIN;
@@ -653,36 +654,51 @@ test('operator cancellation fences Operate and releases both selections on their
           gateway,
           token,
           'GET',
-          `/control/operations/${receipt.operationId}`,
+          `/control/operations/${receipt.operation_id}`,
         );
       await expect.poll(() => proxy.heldSelectionResponses).toBe(index + 1);
       const before = await details();
       expect(before.operation.phase).toBe(
         model === 2 ? 'select' : 'selectWithValue',
       );
-      expect(before.canCancel).toBe(true);
+      expect(before.can_cancel).toBe(true);
       const anonymous = await request.post(
-        `${gateway.origin}/api/control/operations/${receipt.operationId}/cancel`,
+        `${gateway.origin}/api/control/operations/${receipt.operation_id}/cancel`,
         {
           headers: { 'X-Gateway-Contract': 'boot' },
           data: {
-            expectedFingerprint: before.operation.fingerprint,
-            idempotencyKey: randomUUID(),
+            expected_fingerprint: before.operation.fingerprint,
+            idempotency_key: randomUUID(),
             reason: 'Unauthenticated cancellation must be denied',
           },
         },
       );
       expect(anonymous.status()).toBe(401);
-      const wrongTarget = await request.post(
-        `${gateway.origin}/api/control/operations/${receipt.operationId}/cancel`,
+      const retired = await request.post(
+        `${gateway.origin}/api/control/operations/${receipt.operation_id}/cancel`,
         {
           headers: {
             'X-Gateway-Contract': 'boot',
             Authorization: `Bearer ${token}`,
           },
           data: {
-            expectedFingerprint: 'f'.repeat(64),
+            expectedFingerprint: before.operation.fingerprint,
             idempotencyKey: randomUUID(),
+            reason: 'Legacy fields must be rejected',
+          },
+        },
+      );
+      expect(retired.status()).toBe(400);
+      const wrongTarget = await request.post(
+        `${gateway.origin}/api/control/operations/${receipt.operation_id}/cancel`,
+        {
+          headers: {
+            'X-Gateway-Contract': 'boot',
+            Authorization: `Bearer ${token}`,
+          },
+          data: {
+            expected_fingerprint: 'f'.repeat(64),
+            idempotency_key: randomUUID(),
             reason: 'Another original target must be denied',
           },
         },
@@ -693,7 +709,7 @@ test('operator cancellation fences Operate and releases both selections on their
       expect(afterDenied.events).toEqual(before.events);
       await page
         .getByPlaceholder('操作 ID', { exact: true })
-        .fill(receipt.operationId);
+        .fill(receipt.operation_id);
       await page.getByRole('button', { name: '查询操作', exact: true }).click();
       const form = page.getByRole('region', {
         name: '取消原控制操作',
@@ -738,8 +754,8 @@ test('operator cancellation fences Operate and releases both selections on their
       );
       expect(recorded.operation.fingerprint).toBe(before.operation.fingerprint);
       const requestIdentity = {
-        expectedFingerprint: before.operation.fingerprint,
-        idempotencyKey: recorded.operation.cancellation.idempotencyKey,
+        expected_fingerprint: before.operation.fingerprint,
+        idempotency_key: recorded.operation.cancellation.idempotency_key,
         reason,
       };
       const originalAssociations = proxy.associationCount;
@@ -765,7 +781,7 @@ test('operator cancellation fences Operate and releases both selections on their
       await expect
         .poll(async () => {
           const detail = await details();
-          return detail.events.at(-1)?.completionFingerprint;
+          return detail.events.at(-1)?.completion_fingerprint;
         })
         .toEqual(expect.any(String));
       const finished = await details();
@@ -794,12 +810,12 @@ test('operator cancellation fences Operate and releases both selections on their
           (event: { cancellation: unknown }) => event.cancellation !== null,
         ),
       ).toHaveLength(1);
-      expect(finished.canCancel).toBe(false);
+      expect(finished.can_cancel).toBe(false);
       expect(proxy.operateRequestCount).toBe(0);
       expect(proxy.cancelRequestCount).toBe(index + 1);
       expect(proxy.associationCount).toBe(originalAssociations);
       const replayResponse = await request.post(
-        `${gateway.origin}/api/control/operations/${receipt.operationId}/cancel`,
+        `${gateway.origin}/api/control/operations/${receipt.operation_id}/cancel`,
         {
           headers: {
             'X-Gateway-Contract': 'boot',
@@ -811,12 +827,12 @@ test('operator cancellation fences Operate and releases both selections on their
       expect(replayResponse.status()).toBe(202);
       const replayBody = await replayResponse.json();
       const replay = replayBody.data;
-      expect(replay.operationId).toBe(receipt.operationId);
+      expect(replay.operation_id).toBe(receipt.operation_id);
       expect(replay.cancellation).toEqual(finished.operation.cancellation);
       const afterReplay = await details();
       expect(afterReplay.events).toEqual(finished.events);
       const conflict = await request.post(
-        `${gateway.origin}/api/control/operations/${receipt.operationId}/cancel`,
+        `${gateway.origin}/api/control/operations/${receipt.operation_id}/cancel`,
         {
           headers: {
             'X-Gateway-Contract': 'boot',
@@ -834,13 +850,13 @@ test('operator cancellation fences Operate and releases both selections on their
         '/point/write',
         intent,
       );
-      expect(duplicate.operationId).toBe(receipt.operationId);
+      expect(duplicate.operation_id).toBe(receipt.operation_id);
       expect(proxy.operateRequestCount).toBe(0);
       await expect(
         page.getByRole('region', { name: '取消请求记录', exact: true }),
       ).toBeVisible();
       completed.push({
-        id: receipt.operationId,
+        id: receipt.operation_id,
         cancellation: finished.operation.cancellation,
         events: finished.events,
       });
@@ -861,7 +877,7 @@ test('operator cancellation fences Operate and releases both selections on their
       expect(restored.operation.state).toBe('cancelled');
       expect(restored.operation.cancellation).toEqual(original.cancellation);
       expect(restored.events).toEqual(original.events);
-      expect(restored.canCancel).toBe(false);
+      expect(restored.can_cancel).toBe(false);
     }
     await page.reload();
     const restoredId = completed.at(-1)?.id;
@@ -1105,7 +1121,7 @@ test('IEC CO control persists four models, negative evidence and operator histor
           timeoutMs: 6000,
         },
       );
-      operationIds.push(receipt.operationId);
+      operationIds.push(receipt.operation_id);
       await expect
         .poll(
           async () => {
@@ -1114,7 +1130,7 @@ test('IEC CO control persists four models, negative evidence and operator histor
               gateway,
               token,
               'GET',
-              `/control/operations/${receipt.operationId}`,
+              `/control/operations/${receipt.operation_id}`,
             );
             return details.operation.state;
           },
@@ -1139,7 +1155,7 @@ test('IEC CO control persists four models, negative evidence and operator histor
           timeoutMs: 6000,
         },
       );
-      operationIds.push(receipt.operationId);
+      operationIds.push(receipt.operation_id);
       await expect
         .poll(
           async () => {
@@ -1148,7 +1164,7 @@ test('IEC CO control persists four models, negative evidence and operator histor
               gateway,
               token,
               'GET',
-              `/control/operations/${receipt.operationId}`,
+              `/control/operations/${receipt.operation_id}`,
             );
             return details.operation.state;
           },
@@ -1166,8 +1182,8 @@ test('IEC CO control persists four models, negative evidence and operator histor
     for (const operationId of operationIds) {
       expect(
         history.items.some(
-          (operation: { operationId: string }) =>
-            operation.operationId === operationId,
+          (operation: { operation_id: string }) =>
+            operation.operation_id === operationId,
         ),
       ).toBe(true);
     }
@@ -1405,7 +1421,7 @@ test('IEC CO control persists four models, negative evidence and operator histor
         gateway,
         token,
         'GET',
-        `/control/operations/${lateReceipt.operationId}`,
+        `/control/operations/${lateReceipt.operation_id}`,
       );
       return details.operation.state;
     };
@@ -1434,7 +1450,7 @@ test('IEC CO control persists four models, negative evidence and operator histor
         gateway,
         token,
         'GET',
-        `/control/operations/${negativeLateReceipt.operationId}`,
+        `/control/operations/${negativeLateReceipt.operation_id}`,
       );
       return details.operation.state;
     };
@@ -1679,7 +1695,7 @@ test('operateMany keeps the result and object occupied until a separately grante
           timeoutMs: 6000,
         },
       );
-      inspectedOperationId = receipt.operationId;
+      inspectedOperationId = receipt.operation_id;
       await expect
         .poll(
           async () => {
@@ -1688,7 +1704,7 @@ test('operateMany keeps the result and object occupied until a separately grante
               gateway,
               token,
               'GET',
-              `/control/operations/${receipt.operationId}`,
+              `/control/operations/${receipt.operation_id}`,
             );
             return current.operation.state;
           },
@@ -1700,7 +1716,7 @@ test('operateMany keeps the result and object occupied until a separately grante
         gateway,
         token,
         'GET',
-        `/control/operations/${receipt.operationId}`,
+        `/control/operations/${receipt.operation_id}`,
       );
       expect(details.operation.state).toBe(expected);
       const states = details.events.map(
@@ -1754,7 +1770,7 @@ test('operateMany keeps the result and object occupied until a separately grante
         gateway,
         token,
         'GET',
-        `/control/operations/${lateReceipt.operationId}`,
+        `/control/operations/${lateReceipt.operation_id}`,
       );
     await expect
       .poll(() => proxy.heldCancelResponses, { timeout: 5000 })
@@ -1767,7 +1783,7 @@ test('operateMany keeps the result and object occupied until a separately grante
       '/point/write',
       lateIntent,
     );
-    expect(sameIntent.operationId).toBe(lateReceipt.operationId);
+    expect(sameIntent.operation_id).toBe(lateReceipt.operation_id);
     const occupied = await request.post(`${gateway.origin}/api/point/write`, {
       headers: {
         'X-Gateway-Contract': 'boot',
@@ -1797,7 +1813,7 @@ test('operateMany keeps the result and object occupied until a separately grante
             gateway,
             token,
             'GET',
-            `/control/operations/${concurrent.operationId}`,
+            `/control/operations/${concurrent.operation_id}`,
           );
           return details.operation.state;
         },
@@ -1809,7 +1825,7 @@ test('operateMany keeps the result and object occupied until a separately grante
       gateway,
       token,
       'GET',
-      `/control/operations/${concurrent.operationId}`,
+      `/control/operations/${concurrent.operation_id}`,
     );
     expect(
       concurrentDetails.events.some(
@@ -1869,7 +1885,7 @@ test('operateMany keeps the result and object occupied until a separately grante
             gateway,
             token,
             'GET',
-            `/control/operations/${retry.operationId}`,
+            `/control/operations/${retry.operation_id}`,
           );
           return details.operation.state;
         },
@@ -1901,7 +1917,7 @@ test('operateMany keeps the result and object occupied until a separately grante
         gateway,
         token,
         'GET',
-        `/control/operations/${lostReceipt.operationId}`,
+        `/control/operations/${lostReceipt.operation_id}`,
       );
     await expect
       .poll(async () => {
@@ -1923,7 +1939,7 @@ test('operateMany keeps the result and object occupied until a separately grante
       '/point/write',
       lostIntent,
     );
-    expect(duplicate.operationId).toBe(lostReceipt.operationId);
+    expect(duplicate.operation_id).toBe(lostReceipt.operation_id);
     const connectionPhase = async () => {
       const current = await api(
         request,
@@ -1969,8 +1985,8 @@ test('operateMany keeps the result and object occupied until a separately grante
       testInfo.outputPath('operate-many-outage-recovery.json'),
       JSON.stringify(
         {
-          originalOperationId: lostReceipt.operationId,
-          idempotentOperationId: duplicate.operationId,
+          originalOperationId: lostReceipt.operation_id,
+          idempotentOperationId: duplicate.operation_id,
           offline: { status: offline.status(), body: offlineBody },
           reconnected: { status: conflict.status(), body: conflictBody },
           operateCount,
@@ -2195,38 +2211,44 @@ test('URCB keeps current observations and distinct controls live during late Can
       'GGIO1$OR$SPCSO2$opOk',
     ].map((item) => ({ variable: reference(item), selection: [] }));
     expect(
-      await api(request, gateway, token, 'PUT', '/channel', {
-        id: channel.id,
-        name: channelName,
-        driverId: driver.id,
-        collectionType: 0,
-        period: null,
-        reportType: 0,
-        connectionPolicy,
-        driverConfig: {
-          protocol: 'mms',
-          transport,
-          association,
-          limits,
-          reportSources: [
-            {
-              rcb: reference('LLN0$RP$ControlEventsRCB01'),
-              kind: 'unbuffered',
-              reportId: 'ControlEvents',
-              dataSet: reference('LLN0$ControlEvents'),
-              confRev: 1,
-              reservation: { kind: 'urUnreserved' },
-              members,
-              points: [2, 4].map((model) => ({
-                pointId: pointFor(`report-status-${model}`).id,
-                valueMember: model - 1,
-                qualityMember: null,
-                timeMember: null,
-              })),
-            },
-          ],
-        },
-      }),
+      await api(
+        request,
+        gateway,
+        token,
+        'PUT',
+        '/channel',
+        channelUpdateRequest(channel.id, {
+          name: channelName,
+          driverId: driver.id,
+          collectionType: 0,
+          period: null,
+          reportType: 0,
+          connectionPolicy,
+          driverConfig: {
+            protocol: 'mms',
+            transport,
+            association,
+            limits,
+            reportSources: [
+              {
+                rcb: reference('LLN0$RP$ControlEventsRCB01'),
+                kind: 'unbuffered',
+                reportId: 'ControlEvents',
+                dataSet: reference('LLN0$ControlEvents'),
+                confRev: 1,
+                reservation: { kind: 'urUnreserved' },
+                members,
+                points: [2, 4].map((model) => ({
+                  pointId: pointFor(`report-status-${model}`).id,
+                  valueMember: model - 1,
+                  qualityMember: null,
+                  timeMember: null,
+                })),
+              },
+            ],
+          },
+        }),
+      ),
     ).toBe(true);
     await expect
       .poll(
@@ -2363,7 +2385,7 @@ test('URCB keeps current observations and distinct controls live during late Can
       '/point/write',
       intent,
     );
-    expect(same.operationId).toBe(first.operationId);
+    expect(same.operation_id).toBe(first.operation_id);
     const occupied = await request.post(`${gateway.origin}/api/point/write`, {
       headers: {
         'X-Gateway-Contract': 'boot',
@@ -2383,7 +2405,7 @@ test('URCB keeps current observations and distinct controls live during late Can
     await expect
       .poll(
         async () => {
-          const operation = await details(second.operationId);
+          const operation = await details(second.operation_id);
           return operation.operation.state;
         },
         { timeout: 3000 },
@@ -2395,13 +2417,13 @@ test('URCB keeps current observations and distinct controls live during late Can
     await expect
       .poll(() => proxy.healthReadsWhileCancelHeld, { timeout: 2000 })
       .toBeGreaterThan(0);
-    const pending = await details(first.operationId);
+    const pending = await details(first.operation_id);
     expect(pending.operation.state).not.toBe('serviceAccepted');
     expect(proxy.associationCount).toBe(reportAssociation);
     await expect
       .poll(
         async () => {
-          const operation = await details(first.operationId);
+          const operation = await details(first.operation_id);
           return operation.operation.state;
         },
         { timeout: 10_000 },
@@ -2411,7 +2433,7 @@ test('URCB keeps current observations and distinct controls live during late Can
       await expect(
         reportedRow(model).getByText('当前', { exact: true }),
       ).toBeVisible();
-    const completed = await details(first.operationId);
+    const completed = await details(first.operation_id);
     expect(
       completed.events.map((event: { state: string }) => event.state),
     ).toContain('indeterminate');
@@ -2429,7 +2451,7 @@ test('URCB keeps current observations and distinct controls live during late Can
     );
     await expect
       .poll(async () => {
-        const operation = await details(lost.operationId);
+        const operation = await details(lost.operation_id);
         return operation.operation.state;
       })
       .toBe('indeterminate');
@@ -2450,14 +2472,14 @@ test('URCB keeps current observations and distinct controls live during late Can
       '/point/write',
       lostIntent,
     );
-    expect(duplicateUnknown.operationId).toBe(lost.operationId);
+    expect(duplicateUnknown.operation_id).toBe(lost.operation_id);
     expect(proxy.operateRequestCount).toBe(sentBeforeLoss + 1);
     proxy.resumeReconnects();
     for (const model of [2, 4])
       await expect(
         reportedRow(model).getByText('当前', { exact: true }),
       ).toBeVisible({ timeout: 20_000 });
-    const stillUnknown = await details(lost.operationId);
+    const stillUnknown = await details(lost.operation_id);
     expect(stillUnknown.operation.state).toBe('indeterminate');
     expect(proxy.operateRequestCount).toBe(sentBeforeLoss + 1);
     const unknownOccupancy = await request.post(
@@ -2475,10 +2497,10 @@ test('URCB keeps current observations and distinct controls live during late Can
     await page.goto(`${gateway.origin}/#/maintenance/action-debug`);
     await page
       .getByPlaceholder('操作 ID', { exact: true })
-      .fill(lost.operationId);
+      .fill(lost.operation_id);
     await page.getByRole('button', { name: '查询操作', exact: true }).click();
     await expect(
-      page.locator('code').filter({ hasText: lost.operationId }),
+      page.locator('code').filter({ hasText: lost.operation_id }),
     ).toBeVisible();
     await expect(page.getByText('操作结果已记录，正在释放选择')).toBeVisible();
     await expect(
@@ -2707,7 +2729,7 @@ test('negative Cancel retains the original Operate result and physical occupancy
         gateway,
         token,
         'GET',
-        `/control/operations/${receipt.operationId}`,
+        `/control/operations/${receipt.operation_id}`,
       );
     await expect
       .poll(async () => {
@@ -2740,7 +2762,7 @@ test('negative Cancel retains the original Operate result and physical occupancy
       '/point/write',
       intent,
     );
-    expect(duplicate.operationId).toBe(receipt.operationId);
+    expect(duplicate.operation_id).toBe(receipt.operation_id);
     await delay(3000);
     const afterExecution = await detail();
     expect(afterExecution.operation.state).toBe('indeterminate');
@@ -2946,17 +2968,17 @@ test('SBOw rejection is durable and subsequent control remains available', async
         '/point/write',
         intent,
       );
-      ids.push(receipt.operationId);
+      ids.push(receipt.operation_id);
       await expect
         .poll(
           async () => {
-            const state = await details(receipt.operationId);
+            const state = await details(receipt.operation_id);
             return state.operation.state;
           },
           { timeout: 10_000 },
         )
         .toBe('protocolRejected');
-      const record = await details(receipt.operationId);
+      const record = await details(receipt.operation_id);
       const conclusion = record.events.find(
         (event: { state: string }) => event.state === 'protocolRejected',
       );
@@ -2973,7 +2995,7 @@ test('SBOw rejection is durable and subsequent control remains available', async
         '/point/write',
         intent,
       );
-      expect(duplicate.operationId).toBe(receipt.operationId);
+      expect(duplicate.operation_id).toBe(receipt.operation_id);
       const currentState = await current();
       expect(currentState.configuration.state).toBe('active');
       expect(currentState.configuration.appliedRevision).toBe(
@@ -2992,7 +3014,7 @@ test('SBOw rejection is durable and subsequent control remains available', async
     await expect
       .poll(
         async () => {
-          const state = await details(success.operationId);
+          const state = await details(success.operation_id);
           return state.operation.state;
         },
         {

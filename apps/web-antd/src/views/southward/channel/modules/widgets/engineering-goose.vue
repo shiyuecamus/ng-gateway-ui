@@ -160,7 +160,7 @@ const serverOptions = computed(
     observation.value?.servers.map((server) => ({
       label: $t(`${key}.serverOption`, {
         index: server.index,
-        name: server.iedName ?? $t(`${key}.unknown`),
+        name: server.ied_name ?? $t(`${key}.unknown`),
       }),
       value: server.index,
     })) ?? [],
@@ -442,16 +442,16 @@ function typeText(value: GooseMemberType): string {
           size="small"
         >
           <DescriptionsItem :label="$t(`${key}.channel`)">
-            {{ observation.asset.source.channelId }}
+            {{ observation.asset.source.channel_id }}
           </DescriptionsItem>
           <DescriptionsItem :label="$t(`${key}.revision`)">
-            {{ observation.asset.source.configurationRevision }}
+            {{ observation.asset.source.configuration_revision }}
           </DescriptionsItem>
           <DescriptionsItem :label="$t(`${key}.association`)">
-            {{ observation.asset.source.associationEpoch }}
+            {{ observation.asset.source.association_epoch }}
           </DescriptionsItem>
           <DescriptionsItem :label="$t(`${key}.capturedAt`)">
-            {{ observation.asset.source.completedAt }}
+            {{ observation.asset.source.completed_at }}
           </DescriptionsItem>
           <DescriptionsItem
             :label="
@@ -473,7 +473,7 @@ function typeText(value: GooseMemberType): string {
                   'page.southward.channel.engineering.captureDeclarationsRecorded',
                 )
               }}
-              / {{ observation.asset.source.declarations.snapshotDigest }}
+              / {{ observation.asset.source.declarations.snapshot_digest }}
             </span>
           </DescriptionsItem>
         </Descriptions>

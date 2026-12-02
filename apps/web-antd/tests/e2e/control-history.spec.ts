@@ -1,3 +1,5 @@
+import type { ControlHistoryPageView } from '../../src/api/generated/control-history-page-view';
+
 import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
@@ -262,7 +264,7 @@ test('real Modbus control evidence is discoverable and an unresolved operation s
             gateway,
             token,
             'GET',
-            `/control/operations/${accepted.operationId}`,
+            `/control/operations/${accepted.operation_id}`,
           );
           return details.operation.state;
         },
@@ -270,9 +272,24 @@ test('real Modbus control evidence is discoverable and an unresolved operation s
       )
       .toBe('serviceAccepted');
     expect(writes).toEqual([{ address: 0, value: 123 }]);
+    const lookup = new URL('/api/control/operations/by-key', gateway.origin);
+    const auth = {
+      Authorization: `Bearer ${token}`,
+      'X-Gateway-Contract': 'boot',
+    };
+    lookup.searchParams.set('idempotencyKey', accepted.idempotency_key);
+    const retiredLookup = await request.get(lookup.href, { headers: auth });
+    expect(retiredLookup.status()).toBe(400);
+    lookup.search = '';
+    lookup.searchParams.set('idempotency_key', accepted.idempotency_key);
+    const lookupResponse = await request.get(lookup.href, { headers: auth });
+    expect(lookupResponse.status()).toBe(200);
+    const lookupBody = await lookupResponse.json();
+    expect(lookupBody.data.operation.operation_id).toBe(accepted.operation_id);
 
     disconnectNextWrite = true;
     const uncertain = await write(234);
+    const unresolvedPath = `/control/operations/${uncertain.operation_id}`;
     await expect
       .poll(
         async () => {
@@ -281,44 +298,83 @@ test('real Modbus control evidence is discoverable and an unresolved operation s
             gateway,
             token,
             'GET',
-            `/control/operations/${uncertain.operationId}`,
+            unresolvedPath,
           );
           return details.operation.state;
         },
         { timeout: 10_000 },
       )
       .toBe('indeterminate');
-    expect(writes).toEqual([
-      { address: 0, value: 123 },
-      { address: 0, value: 234 },
-    ]);
-    const pending = await api(
+    const original = await api(request, gateway, token, 'GET', unresolvedPath);
+    const retired = await request.post(
+      `${gateway.origin}/api${unresolvedPath}/reconcile`,
+      {
+        headers: auth,
+        data: {
+          expectedFingerprint: original.operation.fingerprint,
+          reason: 'Legacy field must be rejected',
+          evidence: { source: 'Modbus peer' },
+        },
+      },
+    );
+    expect(retired.status()).toBe(400);
+    expect(await retired.json()).toMatchObject({ error: 'JsonMalformed' });
+    const retiredCancel = await request.post(
+      `${gateway.origin}/api${unresolvedPath}/cancel`,
+      {
+        headers: auth,
+        data: {
+          expectedFingerprint: original.operation.fingerprint,
+          idempotencyKey: randomUUID(),
+          reason: 'Legacy cancellation fields must be rejected',
+        },
+      },
+    );
+    expect(retiredCancel.status()).toBe(400);
+    expect(await retiredCancel.json()).toMatchObject({
+      error: 'JsonMalformed',
+    });
+    const afterRetired = await api(
       request,
       gateway,
       token,
       'GET',
-      '/control/operations?audience=mine&unresolvedOnly=true',
+      unresolvedPath,
     );
-    expect(
-      pending.items.map((item: { operationId: string }) => item.operationId),
-    ).toEqual([uncertain.operationId]);
-    const history = await api(
+    expect(afterRetired.events).toEqual(original.events);
+    expect(writes).toEqual([
+      { address: 0, value: 123 },
+      { address: 0, value: 234 },
+    ]);
+    const pending: ControlHistoryPageView = await api(
+      request,
+      gateway,
+      token,
+      'GET',
+      '/control/operations?audience=mine&unresolved_only=true',
+    );
+    expect(pending.items.map((item) => item.operation_id)).toEqual([
+      uncertain.operation_id,
+    ]);
+    const history: ControlHistoryPageView = await api(
       request,
       gateway,
       token,
       'GET',
       '/control/operations?audience=mine&limit=1',
     );
-    expect(history.items[0].operationId).toBe(uncertain.operationId);
-    expect(history.nextCursor).toBeTruthy();
-    const older = await api(
+    expect(history.items.at(0)?.operation_id).toBe(uncertain.operation_id);
+    const cursor = history.next_cursor;
+    if (!cursor) throw new Error('The first history page has no continuation');
+    const older: ControlHistoryPageView = await api(
       request,
       gateway,
       token,
       'GET',
-      `/control/operations?audience=mine&limit=1&beforeSequence=${history.nextCursor.sequence}`,
+      `/control/operations?audience=mine&limit=1&cursor=${encodeURIComponent(cursor)}`,
     );
-    expect(older.items[0].operationId).toBe(accepted.operationId);
+    expect(older.items.at(0)?.operation_id).toBe(accepted.operation_id);
+    expect(older.next_cursor).toBeNull();
 
     await page.goto(`${gateway.origin}/#/auth/login`);
     await page
@@ -331,9 +387,9 @@ test('real Modbus control evidence is discoverable and an unresolved operation s
     const historyCard = page
       .locator('.ant-card')
       .filter({ hasText: '操作历史与未决记录' });
-    await expect(historyCard.getByText(uncertain.operationId)).toBeVisible();
+    await expect(historyCard.getByText(uncertain.operation_id)).toBeVisible();
     await historyCard
-      .getByRole('button', { name: uncertain.operationId })
+      .getByRole('button', { name: uncertain.operation_id })
       .click();
     await expect(
       page.getByText('结果未知。请核实现场', { exact: false }),
@@ -358,7 +414,7 @@ test('real Modbus control evidence is discoverable and an unresolved operation s
           gateway,
           token,
           'GET',
-          `/control/operations/${uncertain.operationId}`,
+          `/control/operations/${uncertain.operation_id}`,
         );
         return current.operation.state;
       })
@@ -368,7 +424,7 @@ test('real Modbus control evidence is discoverable and an unresolved operation s
       gateway,
       token,
       'GET',
-      `/control/operations/${uncertain.operationId}`,
+      `/control/operations/${uncertain.operation_id}`,
     );
     expect(
       details.events.some(
@@ -385,13 +441,13 @@ test('real Modbus control evidence is discoverable and an unresolved operation s
       .getByText('全部状态', { exact: true })
       .click();
     await historyCard.getByRole('button', { name: '查询历史' }).click();
-    await expect(historyCard.getByText(uncertain.operationId)).toBeVisible();
-    await expect(historyCard.getByText(accepted.operationId)).toBeVisible();
+    await expect(historyCard.getByText(uncertain.operation_id)).toBeVisible();
+    await expect(historyCard.getByText(accepted.operation_id)).toBeVisible();
     await historyCard
-      .getByRole('button', { name: accepted.operationId })
+      .getByRole('button', { name: accepted.operation_id })
       .click();
     await expect(
-      page.locator('code').filter({ hasText: accepted.operationId }),
+      page.locator('code').filter({ hasText: accepted.operation_id }),
     ).toBeVisible();
   } finally {
     const closed = once(peer, 'close');

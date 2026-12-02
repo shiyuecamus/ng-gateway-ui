@@ -77,7 +77,9 @@ Action 用于封装一组"下行命令"的操作；**Action 本身不承载协�
 - **`index`**：目标索引（`CROB`/`AnalogOutputCommand` 必填；重启类可忽略）
 
 ::: tip
+
 group/index 详细见 [对象组/索引/命令类型](./groups.md)
+
 :::
 
 ## 3. 数据类型映射表
@@ -92,7 +94,9 @@ group/index 详细见 [对象组/索引/命令类型](./groups.md)
 | OctetString | bytes | Binary / String | `String` 会尝试 UTF-8，失败回退 Binary |
 
 ::: warning 注意
+
 DNP3 的对象组很多，完整列表与建模建议见 [对象组/索引/命令类型](./groups.md)。上表给出最常见、最稳定的组合。
+
 :::
 
 ### 3.2 WritePoint（下行写点）DataType 选择
@@ -113,15 +117,17 @@ WritePoint 只支持写以下 group：
 
 **核心机制**：`DataType` 直接决定 DNP3 写入命令使用的 Variation：
 
-| DataType | DNP3 Variation | 协议含义 | 值范围 |
-| --- | --- | --- | --- |
-| Int16 / UInt16 | Group41Var2 | 16-bit Analog Output | -32768 ~ 32767 |
-| Int32 / UInt32 | Group41Var1 | 32-bit Analog Output | -2^31 ~ 2^31-1 |
-| Float32 | Group41Var3 | Single-precision Float | IEEE 754 float |
-| Float64 | Group41Var4 | Double-precision Float | IEEE 754 double |
+| DataType       | DNP3 Variation | 协议含义               | 值范围          |
+| -------------- | -------------- | ---------------------- | --------------- |
+| Int16 / UInt16 | Group41Var2    | 16-bit Analog Output   | -32768 ~ 32767  |
+| Int32 / UInt32 | Group41Var1    | 32-bit Analog Output   | -2^31 ~ 2^31-1  |
+| Float32        | Group41Var3    | Single-precision Float | IEEE 754 float  |
+| Float64        | Group41Var4    | Double-precision Float | IEEE 754 double |
 
 ::: tip 为什么不需要配置 Variation？
+
 NG Gateway 采用**简化建模**策略，这种设计简化了配置，用户无需了解协议细节，同时保证了协议兼容性。详见 [DataType 与 Variation 映射](./groups.md#_2-datatype-与-dnp3-variation-的映射关系)。
+
 :::
 
 ### 3.3 Action Parameter（下行动作参数）DataType 选择
@@ -129,13 +135,18 @@ NG Gateway 采用**简化建模**策略，这种设计简化了配置，用户�
 Action Parameter 与 WritePoint 规则一致：每个参数携带 `group/index`，并按其 `data_type` 解析 value。
 
 - `group=CROB`：推荐 `data_type=UInt8`，value 作为 **CROB Control Code(u8)**（从网关允许取值表中选择）
+
 ::: warning 说明
+
 value 的类型是 u8，但驱动只接受其中 **48 个明确组合**（其余会拒绝），详见 [`crob.md`](./crob.md)。
+
 :::
+
 - `group=AnalogOutputCommand`：value仅支持 `Int16/Int32/Float32/Float64`（否则 driver 返回错误）
 
 #### 3.3.1 CROB 参数的“协议级字段”如何配置？
 
 为保证 **WritePoint 简单、安全**，WritePoint 路径 **不提供** CROB 的 count/on/off 等“协议级字段”控制能力：
+
 - **WritePoint（BinaryOutput）**：仅支持下发 `value=ControlCode(u8)`，无法控制 `crobCount/crobOnTimeMs/crobOffTimeMs`
 - **Action（CROB）**：通过 **Parameter 级别**的建模字段控制 `crobCount/crobOnTimeMs/crobOffTimeMs`（因此同一个 Action 内不同 input 可配置不同脉冲时序及次数）

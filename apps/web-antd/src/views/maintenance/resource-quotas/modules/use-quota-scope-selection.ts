@@ -1,12 +1,10 @@
-import type {
-  CommonPageRequest,
-  CommonPageResponse,
-  IdType,
-} from '@vben/types';
+import type { IdType } from '@vben/types';
 
 import { computed, ref, shallowRef, useId, watch } from 'vue';
 
 import { useDocumentVisibility, useIntervalFn } from '@vueuse/core';
+
+import { gridPageTotal } from '#/adapter/page-total';
 
 interface QuotaScopeTarget {
   id: IdType;
@@ -16,9 +14,9 @@ interface QuotaScopeTarget {
 interface QuotaScopeSource<Target, Sample> {
   active: () => boolean;
   loadPage: (
-    params: CommonPageRequest & { name?: string },
+    params: { name?: string; page: string; page_size: string },
     signal: AbortSignal,
-  ) => Promise<CommonPageResponse<Target>>;
+  ) => Promise<{ pages: number; records: Target[]; total: string }>;
   loadSample: (id: string, signal: AbortSignal) => Promise<null | Sample>;
   sampleId: (sample: Sample) => IdType;
 }
@@ -79,11 +77,15 @@ export function useQuotaScopeSelection<
         async () => {
           try {
             const result = await loadPage(
-              { name: name || undefined, page: requestedPage, pageSize },
+              {
+                name: name || undefined,
+                page: String(requestedPage),
+                page_size: String(pageSize),
+              },
               request.signal,
             );
             if (request.signal.aborted) return;
-            total.value = result.total;
+            total.value = gridPageTotal(result.total);
             const lastPage = Math.max(1, result.pages);
             if (requestedPage > lastPage) {
               page.value = lastPage;

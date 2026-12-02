@@ -39,12 +39,16 @@ export function interfaceKindIcon(kind: InterfaceKind): string {
   }
 }
 
-export function formatBytes(bytes: null | number | undefined): string {
-  if (bytes === null || bytes === undefined || bytes === 0) return '0 B';
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+export function formatBytes(bytes: null | string | undefined): string {
+  const count = Number(bytes ?? 0);
+  if (count === 0) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB', 'EB'];
   const k = 1024;
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return `${(bytes / k ** i).toFixed(1)} ${units[i]}`;
+  const i = Math.min(
+    units.length - 1,
+    Math.floor(Math.log(count) / Math.log(k)),
+  );
+  return `${(count / k ** i).toFixed(1)} ${units[i]}`;
 }
 
 export function prefixToSubnetMask(prefix: null | number | undefined): string {

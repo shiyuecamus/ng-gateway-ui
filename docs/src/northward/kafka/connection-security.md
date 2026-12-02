@@ -30,19 +30,21 @@ Kafka 连接配置位于：
 | `endpointIdentificationAlgorithm` | string \| null | hostname 校验算法（`ssl.endpoint.identification.algorithm`），常见为 `https` 或空字符串（关闭） |
 
 ::: warning 容器部署常见坑
-证书路径必须是 **容器内路径**。  
+
+证书路径必须是 **容器内路径**。\
 你需要把证书通过 volume mount 到容器中，并在这里填写容器内路径。
+
 :::
 
 ---
 
 ## 3. SASL 配置（`security.sasl`）
 
-| 字段 | 类型 | 说明 |
-| --- | --- | --- |
-| `mechanism` | enum | `plain` / `scram_sha256` / `scram_sha512` |
-| `username` | string | SASL 用户名 |
-| `password` | string | SASL 密码 |
+| 字段        | 类型   | 说明                                      |
+| ----------- | ------ | ----------------------------------------- |
+| `mechanism` | enum   | `plain` / `scram_sha256` / `scram_sha512` |
+| `username`  | string | SASL 用户名                               |
+| `password`  | string | SASL 密码                                 |
 
 ---
 
@@ -80,4 +82,3 @@ Kafka 连接配置位于：
   }
 }
 ```
-

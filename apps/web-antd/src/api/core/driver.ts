@@ -1,16 +1,12 @@
 import type {
-  CommonPageRequest,
-  CommonPageResponse,
-  CommonStatus,
-  CommonTimeRangeRequest,
   DriverInfo,
   DriverProbeInfo,
-  DriverSource,
   DriverTemplateEntity,
   IdType,
-  OsArch,
-  OsType,
 } from '@vben/types';
+
+import type { DriverPageRequest } from '#/api/generated/driver-page-request';
+import type { DriverPageView } from '#/api/generated/driver-page-view';
 
 import { downloadFileFromBlob } from '@vben/utils';
 
@@ -30,19 +26,6 @@ export namespace DriverApi {
     entity: (typeof DriverTemplateEntity)[keyof typeof DriverTemplateEntity],
   ) => `${base}/template/${id}/${entity}`;
 
-  /** driver page params */
-  export interface DriverPageParams
-    extends CommonPageRequest, CommonTimeRangeRequest {
-    name?: string;
-    driver_type?: string;
-    source?: (typeof DriverSource)[keyof typeof DriverSource];
-    version?: string;
-    sdk_version?: string;
-    os_type?: (typeof OsType)[keyof typeof OsType];
-    os_arch?: (typeof OsArch)[keyof typeof OsArch];
-    status?: (typeof CommonStatus)[keyof typeof CommonStatus];
-  }
-
   export interface InstallDriverParams {
     file: File;
     onError?: (error: Error) => void;
@@ -56,10 +39,8 @@ export namespace DriverApi {
  * @param params - Driver page params
  * @returns Promise with driver page response
  */
-export async function fetchDriverPage(params: DriverApi.DriverPageParams) {
-  return requestClient.get<CommonPageResponse<DriverInfo>>(DriverApi.page, {
-    params,
-  });
+export async function fetchDriverPage(params: DriverPageRequest) {
+  return requestClient.get<DriverPageView>(DriverApi.page, { params });
 }
 
 /**

@@ -1,7 +1,11 @@
 import type { MmsAlternateAccess } from '#/api/core/capability';
-import type { GooseSourceRequest } from '#/api/core/engineering';
+import type {
+  BrowseAlternateAccess,
+  GooseSourceRequest,
+} from '#/api/core/engineering';
 
 import { $t } from '@vben/locales';
+import { kebabToCamelCase } from '@vben/utils';
 
 export type EngineeringDiagnostic =
   | string
@@ -72,11 +76,18 @@ export function validNamespaceBasis(
   return true;
 }
 
-export function describeAccess(access: MmsAlternateAccess | null): string {
+export function engineeringLabelKey(value: string): string {
+  return kebabToCamelCase(value.replaceAll('_', '-'));
+}
+
+export function describeAccess(
+  access: BrowseAlternateAccess | MmsAlternateAccess | null,
+): string {
   if (!access) return '';
   const entries = access.entries.map((entry) => {
     let selected: string;
     switch (entry.selection.kind) {
+      case 'all_elements':
       case 'allElements': {
         selected = '[*]';
         break;
@@ -89,6 +100,7 @@ export function describeAccess(access: MmsAlternateAccess | null): string {
         selected = `(${entry.selection.index})`;
         break;
       }
+      case 'index_range':
       case 'indexRange': {
         selected = `[${entry.selection.low_index}, count=${entry.selection.count}]`;
         break;

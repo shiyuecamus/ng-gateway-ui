@@ -14,6 +14,7 @@ description: 以 Modbus 为 Demo，讲清楚如何在 NG Gateway 中从 0 到 1 
 ## 0. 前置条件与硬性约束
 
 ### 0.1 关键概念
+
 在 NG Gateway 中，“南向驱动”不是一个单纯的协议解析库，而是一个 **被网关托管生命周期** 的组件：
 
 - **网关侧 - Host** 负责：
@@ -33,11 +34,13 @@ description: 以 Modbus 为 Demo，讲清楚如何在 NG Gateway 中从 0 到 1 
 ### 0.3 硬性约束
 
 ::: warning 必须遵守的契约
+
 1. **`metadata_fn` 必须纯**：不得读文件、环境变量或网络。Probe 阶段必须可复现且零副作用。
 2. **`Connector::new(ctx)` 是 `async`，且在驱动自己的 `NG_RUNTIME` 上被 poll**：SDK FFI Wrapper 会负责把构造 future spawn 到驱动 runtime，并用 `AbortOnDropHandle` 守护 `JoinHandle`，因此你可以放心使用 `tokio::spawn`、`tokio::time`、`tokio::fs`、`tokio::task::spawn_blocking` 等任意 tokio 原语；所有连接器范围（cross-attempt）的长生命周期资源都应该在这里完成初始化，让 `connect()` 窗口尽可能短。
 3. **`Connector::new` 必须 cancel-safe**：host 侧若 drop 构造 future（API 超时、上层取消），inner 任务会在下一个 `.await` 处被 abort；任何半成品（连接池、已 spawn 的任务、已分配的 channel）必须由 `Drop` 链清理（推荐 RAII 守护 `CancellationToken`）。
 4. **热路径（`SouthwardHandle`）禁止阻塞**：`collect_data` / `write_point` 必须是异步非阻塞的，禁止长时间持锁或同步 I/O。
 5. **严禁 `unwrap()` / `expect()`**：生产级代码必须处理所有错误，返回 `Result` 并携带上下文。
+
 :::
 
 ## 1. 创建插件 crate
@@ -79,6 +82,7 @@ bytes = "1"
 ```bash
 cargo build --release
 ```
+
 产物位于 `target/release/`，根据平台不同为 `*.so` (Linux), `*.dylib` (macOS), `*.dll` (Windows)。
 
 ## 2. 创建插件模块
@@ -191,12 +195,14 @@ pub(super) fn build_metadata() -> DriverSchemas {
 ## 4. 实现 Model Convert
 
 ::: tip `职责`
+
 - 解析/归一化地址（例如 0/1 基换算、字符串 trim）
 - 预编译表达式（例如映射/过滤/模板）
 - 预计算寄存器 span、固定长度、字节序策略
 - 预分配/缓存 Planner 的静态结构（例如按函数码分组的索引）
 
 > 这样可以显著降低每次采集的 CPU 与分配开销
+
 :::
 
 ::: details `converter.rs`
@@ -236,7 +242,7 @@ impl SouthwardModelConverter for YourConverter {
         let driver_config = device.driver_config.as_ref().ok_or(DriverError::ConfigurationError(
             "Driver config is required".to_string(),
         ))?;
-        
+
         let slave_id = driver_config.get("slaveId")
             .and_then(|v| v.as_u64())
             .ok_or(DriverError::ConfigurationError("slaveId is required".into()))? as u8;
@@ -275,13 +281,17 @@ impl SouthwardModelConverter for YourConverter {
 ### 5.1 Connector
 
 #### 5.1.1 Connector 职责、生产级建议
+
 ::: tip `职责`
+
 - 保存初始化上下文（配置、runtime 视图、observer、策略等）
 - 实现 `connect(ctx)`：建立一个 `Session`
 - 实现 `classify_error(phase, err)`：告诉 supervision loop 这个错误要不要重试
+
 :::
 
 ::: warning 生产级建议
+
 - 在 `classify_error` 里把常见错误做“可控分类”
   - **Retryable**：短暂网络波动、超时、连接被重置、串口临时不可用
   - **Fatal/Stop**：配置错误（非法地址/非法证书路径）、鉴权失败（明确不可恢复）
@@ -290,6 +300,7 @@ impl SouthwardModelConverter for YourConverter {
   - `error_code`：稳定、低基数（例如 `tcp_connect_timeout` / `auth_failed` / `config_invalid` / `protocol_decode_error`）
 - 这里**只做错误分类**，不做网络/阻塞 I/O（具体的会话建立属于 `connect()`）
 - 把“高频细节”留给 `tracing`，把“低频聚合维度”留给 `error_code/error_summary`
+
 :::
 
 ::: details `connector.rs`
@@ -324,7 +335,7 @@ impl Connector for YourConnector {
         let stream = tokio::net::TcpStream::connect((self.config.ip.as_str(), self.config.port))
             .await
             .map_err(|e| DriverError::SessionError(e.to_string()))?;
-            
+
         Ok(YourSession::new(self.handle.clone(), stream))
     }
 
@@ -342,19 +353,24 @@ impl Connector for YourConnector {
 > `Session` 表示“一次 attempt（连接尝试）成功创建后的生命周期”
 
 #### 5.2.1 Session 职责、生产级建议
+
 ::: tip `职责`
+
 - `handle()`：返回 `Arc<Handle>`（热路径接口）
 - `init(&ctx)`：完成“定义 Ready 的初始化”（例如读设备信息、订阅、写入初始状态）
 - `run(ctx)`：驱动会话直到断开/取消/请求重连
+
 :::
 
 ::: warning 生产级建议
+
 - `init()` 里做“短平快”的握手校验（超时可控），不要把长循环塞进 `init()`
 - `run()` 里使用 `tokio::select!` 同时处理：
   - cancel（优雅退出）
   - 心跳/保活
   - 上行/下行任务的 join
   - 监听内部“请求重连”信号：当协议层检测到不可恢复的 transport 异常/长时间超时，调用 `ctx.reconnect.try_request_reconnect(reason)` 触发监督循环重连（**不 await**）
+
 :::
 
 ::: details `生命周期语义速查`
@@ -373,8 +389,8 @@ impl Connector for YourConnector {
   - **做什么**：驱动会话直到断开/取消/请求重连，负责 attempt 级资源边界与清理
   - **返回值**：优先 `Disconnected` 或 `ReconnectRequested(reason)`；只有明确不可恢复时才用 `Fatal(FailureReport)`
   - **必须**：退出时释放连接/订阅/后台任务；确保 cancel 路径快速、幂等
-:::
 
+:::
 
 ::: details `session.rs`
 
@@ -430,23 +446,28 @@ impl Session for YourSession {
 #### 5.3.1 Handle 职责、生产级建议、热路径契约
 
 ::: tip `职责`
+
 - **采集规划**：根据 `CollectItem` 制定最优的协议请求策略（例如合并相邻寄存器、分批请求），减少网络 I/O 次数。
 - **协议交互**：获取连接，执行协议请求，并处理超时与重试。
 - **数据映射**：将协议响应（bytes/words）解码为 `NGValue`，并封装为 `NorthwardData`。
 - **动作/写点**：处理写请求，执行必要的编码转换，并返回执行结果。
 - **分组策略**：(可选) 实现 `collection_group_key`，将同属一个物理连接的多个逻辑设备聚合采集。
+
 :::
 
 ::: warning 生产级建议
+
 - **不要在热路径里阻塞**：避免长时间持锁、避免大分配、避免同步 I/O；必要时把慢工作下沉到内部 actor/worker。
 - **超时控制**：所有 I/O 操作必须有超时。
 - **失败语义要清晰**：`ServiceUnavailable/Timeout/ExecutionError` 等错误应可诊断；遇到 transport-level 异常应尽快触发 `try_request_reconnect(...)`，让内核 supervision loop 统一治理退避与重连。
+
 :::
 
 #### 5.3.2 Handle 函数清单及详解
 
 - `collect_data`: 批量采集数据。
 - `collection_group_key`: (可选) 定义如何对设备进行分组采集。
+
 ::: details 什么时候应该使用 `group collection`
 
 当且仅当你能回答一句话：**这些业务 Device 是否共享同一个“物理会话语义”，并且协议侧存在可用的批量能力？**
@@ -493,17 +514,23 @@ impl Session for YourSession {
 > 经验法则：**宁可少分组，也不要错分组**。错分组会导致协议语义错误（例如把不同 slave/不同 endpoint 混到同一批次），通常比“不分组导致慢一些”更难排障。
 
 :::
+
 - `collector_concurrency_profile(&self) -> CollectorConcurrencyProfile`（可选，声明采集并发能力：跨组并发 / 组内并发 / lane 数；用于保护设备/总线并让 Collector 自动适配）
 - `write_point`: 写点位值。
 - `execute_action`: 执行动作指令。
+
 ::: details `write_point/execute_action` 语义要点
+
 - **超时**：`write_point(..., timeout_ms)` 应作为“单次操作上限”，避免无限等待（常用 `tokio::time::timeout`）
 - **重连**：遇到 transport error/连续超时，应触发 `try_request_reconnect(reason)`，并返回可诊断错误（不要在热路径里 await 重连）
 - **返回值**：使用 `WriteResult/ExecuteResult` 表达业务语义（Completed/Queued），不要把“排队成功”误报为“执行完成”
+
 :::
+
 - `apply_runtime_delta(delta) -> DriverResult<()>`
 
 ::: details `apply_runtime_delta(delta)` 深入说明
+
 `apply_runtime_delta(delta)` 用于**在驱动运行过程中**接收来自 Host（网关）的**运行期模型增量变更**通知，并把这些变更**应用到驱动内部的长期状态**里（缓存、采集规划、订阅集、动作路由表等），从而做到：
 
 - 不重启驱动/不重连设备（或尽量减少重连）就能让新增/删除/更新的设备、点位、动作生效
@@ -516,6 +543,7 @@ impl Session for YourSession {
 - **`ActionsChanged`**：某个设备下动作新增/更新/移除（命令定义、参数等）
 
 **`什么时候必须实现？`**
+
 - **订阅/上报（Report）模式几乎必须实现**：因为你通常会维护一个“订阅集/回调映射/点位快照（snapshot）/过滤规则”，点位变化后如果不更新，后果通常比采集模式更严重（漏报、错报、重复报、一直报已删除点位）。
 - **采集（Collection）模式建议实现（非强制，且内置 polling 驱动也可能先做 no-op）**：因为 `collect_data()` 每次都会拿到最新的 `(device, points)`（`CollectItem`），所以很多纯 polling 驱动即使不实现 `apply_runtime_delta` 也能保持“功能正确”。但当你引入 Planner（批量合并策略）、地址/编解码缓存、设备会话表/连接池或后台 worker，并希望设备/点位变更能**快速生效**且尽量减少重启/重连时，实现 `apply_runtime_delta` 会显著提升一致性、性能与运维体验。
 
@@ -556,11 +584,13 @@ impl Session for YourSession {
 - `UpdateSnapshot { new_snapshot }`：原子替换回调处理所依赖的快照（点位元数据/transform/路由）
 
 **`常见坑`**
+
 - **只更新内存点位表，但忘记更新订阅集**：表现为新增点不上报、删点仍在报、或回调里找不到 point_id。
 - **在 `apply_runtime_delta` 里同步做 I/O**（取消/创建订阅、探测设备能力等）：会把控制面阻塞成“慢路径”，在高频变更或弱网环境下容易拖垮驱动。
 - **用一把大锁保护所有状态**：热路径会被 runtime delta 频繁阻塞；建议用快照/分层锁/actor 消息化降低争用。
 
 一句话：`apply_runtime_delta` 是让驱动“**在线演进**”的关键入口；在订阅/上报模式下，它决定了你的订阅/映射集与点位模型的始终一致性。
+
 :::
 
 ::: details `handle.rs`
@@ -588,16 +618,16 @@ impl YourHandle {
             reconnect: Arc::new(Mutex::new(None)),
         }
     }
-    
+
     pub fn attach_transport(&self, stream: TcpStream, reconnect: ReconnectHandle) {
         *self.transport.blocking_lock() = Some(stream);
         *self.reconnect.blocking_lock() = Some(reconnect);
     }
-    
+
     pub fn detach_transport(&self) {
         *self.transport.blocking_lock() = None;
     }
-    
+
     fn request_reconnect(&self, reason: &str) {
         if let Some(h) = self.reconnect.blocking_lock().as_ref() {
             h.try_request_reconnect(reason);
@@ -610,16 +640,16 @@ impl SouthwardHandle for YourHandle {
     async fn collect_data(&self, items: &[CollectItem]) -> DriverResult<Vec<NorthwardData>> {
         let mut guard = self.transport.lock().await;
         let stream = guard.as_mut().ok_or(DriverError::ServiceUnavailable)?;
-        
+
         // 1. 组装报文
         // 2. 发送请求 (带超时)
         // 3. 接收响应 (带超时)
         // 4. 解析数据
-        
+
         // 示例：遇到 I/O 错误
         // self.request_reconnect("IO Error");
         // return Err(DriverError::SessionError(...));
-        
+
         Ok(vec![])
     }
 
@@ -653,7 +683,7 @@ impl SouthwardHandle for YourHandle {
             applied_value: Some(value.clone()),
         })
     }
-    
+
     async fn execute_action(
         &self,
         device: Arc<dyn RuntimeDevice>,
@@ -663,11 +693,11 @@ impl SouthwardHandle for YourHandle {
          // 1. Downcast
          let device = device.downcast_ref::<YourProtoDevice>()
             .ok_or(DriverError::ConfigurationError("Invalid device type".into()))?;
-         
+
          // 2. Resolve Parameters：将通用参数列表转换为驱动强类型参数
          //    (SDK 提供了辅助函数 downcast_parameters)
          let typed_params = ng_gateway_sdk::downcast_parameters::<YourProtoParameter>(params)?;
-         
+
          // 3. Build Command：根据动作定义和参数构建协议指令
          // let cmd_frame = codec::build_action_frame(&typed_params)?;
 
@@ -687,6 +717,7 @@ impl SouthwardHandle for YourHandle {
 #### 5.3.4 最佳实践
 
 ::: details `热路径性能清单`
+
 - **零拷贝优先**：尽量在 `&[u8]`/`Bytes` 上解析；避免在循环中反复 `Vec::new()`
 - **预分配**：`Vec::with_capacity(items.len())`、`HashMap::with_capacity(n)`
 - **减少锁争用**：优先无锁读（如 ArcSwap / watch），必要锁要缩短临界区
@@ -694,25 +725,29 @@ impl SouthwardHandle for YourHandle {
 - **并发受控**：
   - RTU/RS-485：通常必须单飞（避免总线冲突）
   - TCP：可用连接池/并发在飞，但要尊重设备能力与网关资源
-> 驱动开发时你需要把批量处理/合并请求这些策略抽象为可配置的 Planner，并把默认值设计成“保守但不太慢”。
+    > 驱动开发时你需要把批量处理/合并请求这些策略抽象为可配置的 Planner，并把默认值设计成“保守但不太慢”。
+
 :::
 
 ::: details `正确处理超时、重试与退避`
+
 驱动端一般会遇到两类重试：
 
 - **连接生命周期重试（交给网关内核的 supervision loop）**  
-由 `connection_policy.backoff` 驱动（宏已经把 policy 注入到 `SupervisorParams.retry_policy`）。  
-驱动要做的是：**正确分类错误**（Retryable vs Fatal）。
+  由 `connection_policy.backoff` 驱动（宏已经把 policy 注入到 `SupervisorParams.retry_policy`）。\
+  驱动要做的是：**正确分类错误**（Retryable vs Fatal）。
 
 - **协议请求级别重试（谨慎使用）**  
-例如单次读写请求超时后立刻重试 1 次。  
-建议原则：
+  例如单次读写请求超时后立刻重试 1 次。\
+  建议原则：
   - 限制次数（例如最多 1-2 次）
   - 退避 + jitter（避免风暴）
   - 只对明确的瞬时错误重试（超时/连接重置），不要对“非法响应/协议错误”重试
+
 :::
 
 ::: details `错误分类与上下文（Retryable vs Fatal，合并「严禁 unwrap/expect」）`
+
 驱动是网关稳定性的底座。你需要把错误分成**可重试（Retryable）**与**不可重试（Fatal）**，让 supervision loop 能做出正确决策；同时必须保证任何 I/O、解析、类型转换都通过 `Result` 返回，**严禁** `unwrap()` / `expect()` 导致 panic。
 
 建议把错误至少分为三层（从“系统动作”视角定义）：
@@ -746,9 +781,11 @@ impl SouthwardHandle for YourHandle {
   - 底层错误链：io error、timeout error、decode error（保持原始错误作为 source）
 
 > 经验法则：如果你在日志/错误里看不到“**哪台设备、哪条链路、哪次请求、哪段协议**”，那这个错误等同于“不可观测”。
+
 :::
 
 ::: details `背压边界（Backpressure）：把压力挡在驱动边界之外`
+
 网关的稳定性来自“明确的背压边界”。驱动需要保证：当上游（采集调度/写入请求）变大时，驱动不会无限制创建任务、无限制堆积内存、也不会把设备/链路打爆。
 
 推荐的背压策略（按优先级从强到弱）：
@@ -770,9 +807,11 @@ impl SouthwardHandle for YourHandle {
 
 - **背压必须可观测**：记录 backpressure 的触发次数、拒绝次数、队列长度/等待时间（注意避免高基数字段）。
 - **背压错误应该是“可重试但需要降速”**：上游看到 Backpressure 应减少频率/并发，而不是立刻重试风暴。
+
 :::
 
 ::: details `TLS / 凭据 / 日志：安全与可运维性底线`
+
 驱动一旦涉及网络（TCP/TLS/HTTP/MQTT 桥接等），安全与可运维性是“默认要求”，不是加分项。
 
 - **TLS（建议基于 rustls/系统信任库）**
@@ -791,6 +830,7 @@ impl SouthwardHandle for YourHandle {
   - 记录足够上下文（device/channel/endpoint/request），但避免高基数（不要把 point value、全量 payload、随机 id 当字段）
   - 原始 payload（hex dump/json）只允许在 `trace` 级别、必须限长、并且必须确认不包含凭据/隐私数据
   - 对“可预期的瞬时错误”（例如短暂超时）使用 `warn`；对“不可恢复/需要人工介入”的错误使用 `error`
+
 :::
 
 ## 6. 可观测性
@@ -829,7 +869,7 @@ ng_driver_factory!(
     driver_type = "your-proto", // 全局唯一标识
     component = YourConnector,
     metadata_fn = build_metadata,
-    model_convert = YourConverter 
+    model_convert = YourConverter
 );
 ```
 
@@ -861,14 +901,14 @@ ng_driver_factory!(
 
 ### 9.1 完整流程
 
-1) 启动后端（建议 debug + 跳过 UI build，加快迭代）
+1. 启动后端（建议 debug + 跳过 UI build，加快迭代）
    - 详见：[`本地开发`](/dev/local-dev)
-2) 启动 WebUI（推荐 dev server 联调后端）
-3) 在 WebUI 完成 **驱动安装 → 探测（probe）→ 启用**
+2. 启动 WebUI（推荐 dev server 联调后端）
+3. 在 WebUI 完成 **驱动安装 → 探测（probe）→ 启用**
    - 重点关注：版本信息、`boot_contract`/`sdk_version`、架构与 checksum 是否符合预期
-4) 在 WebUI 创建并配置 **Channel/Device/Point/Action**
+4. 在 WebUI 创建并配置 **Channel/Device/Point/Action**
    - 用最小可用配置先跑通（能连上、能采集/能写回）
-5) 观测与排障（只看“低频、可聚合”的关键信号）
+5. 观测与排障（只看“低频、可聚合”的关键信号）
    - 失败分类是否稳定（`error_code/error_summary`）
    - `FailurePhase` 与重连原因（`try_request_reconnect(reason)`）是否低基数/可统计
    - 吞吐/延迟是否按“批/次”聚合（严禁 per-point）
@@ -904,7 +944,9 @@ ng_driver_factory!(
 这保证了热路径不需要在每次采集时做重复校验（性能与稳定性收益都很大）。
 
 关键代码：
+
 ::: details 点击展开：`关键片段`
+
 ```rust
 fn extract_point_driver_config(
     driver_config: serde_json::Value,
@@ -937,6 +979,7 @@ fn extract_point_driver_config(
     Ok((function_code, address, quantity))
 }
 ```
+
 :::
 
 ### 2) Connector：TCP/RTU 的“连接池策略”怎么落地？
@@ -951,6 +994,7 @@ Modbus 的 `connect_pool()` 做了两件生产级必须做的事：
 关键代码：
 
 ::: details 点击展开：`关键片段`
+
 ```rust
 async fn connect_pool(
     &self,
@@ -1000,6 +1044,7 @@ async fn connect_pool(
     }
 }
 ```
+
 :::
 
 ### 3) Session：Ready 的定义要“明确、低成本”
@@ -1014,6 +1059,7 @@ Modbus 没有复杂握手，session 的 Ready 定义就是“连接/连接池已
 关键代码：
 
 ::: details 点击展开：`关键片段`
+
 ```rust
 async fn init(&mut self, ctx: &SessionContext) -> Result<(), Self::Error> {
     self.handle.set_reconnect(ctx.reconnect.clone());
@@ -1029,6 +1075,7 @@ async fn run(self, ctx: SessionContext) -> Result<RunOutcome, Self::Error> {
     Ok(RunOutcome::Disconnected)
 }
 ```
+
 :::
 
 ### 4) Handle：超时/传输错误如何触发重连？
@@ -1046,6 +1093,7 @@ Modbus handle 的核心是 `run_op()`：
 关键代码：
 
 ::: details 点击展开：`关键片段`
+
 ```rust
 #[inline]
 fn try_request_reconnect(&self, reason: &'static str) {
@@ -1098,4 +1146,5 @@ where
     }
 }
 ```
+
 :::

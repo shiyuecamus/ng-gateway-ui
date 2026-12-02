@@ -79,4 +79,3 @@ MappedJson 允许你把输入 JSON 映射成网关期望的事件结构，然后
 - 如果必须混合：
   - EnvelopeJson：用 `event.kind` 路由（最稳定）
   - MappedJson：务必加 `filter`，否则会有大量“映射失败噪声”
-

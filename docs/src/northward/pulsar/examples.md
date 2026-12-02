@@ -64,4 +64,3 @@ description: '可复制的 Pulsar App 配置示例：Telemetry 上送、启用 b
   }
 }
 ```
-

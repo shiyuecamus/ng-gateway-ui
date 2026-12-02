@@ -1,7 +1,5 @@
 import type { Recordable, UserInfo } from '@vben/types';
 
-import type { AuthApi } from '#/api/core/auth';
-
 import { ref } from 'vue';
 import { useRouter } from 'vue-router';
 
@@ -32,7 +30,7 @@ export const useAuthStore = defineStore('auth', () => {
    * Performs the shared login workflow and stores the issued access token.
    */
   async function performLogin(
-    params: AuthApi.LoginParams | Recordable<any>,
+    params: Recordable<any>,
   ): Promise<null | UserInfo> {
     loginLoading.value = true;
 

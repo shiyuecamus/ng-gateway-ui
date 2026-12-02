@@ -23,8 +23,10 @@ Channel 是 OPC UA 会话边界：一个 Channel 对应一个 OPC UA Server（�
 #### 2.1.2 `url`（Endpoint URL）
 
 ::: tip 示例
+
 - `opc.tcp://192.168.1.10:4840`
 - `opc.tcp://server-hostname:4840`
+
 :::
 
 #### 2.1.3 `auth.kind`（认证方式）
@@ -35,7 +37,9 @@ Channel 是 OPC UA 会话边界：一个 Channel 对应一个 OPC UA Server（�
 - **certificate**：证书方式（`privateKey` + `certificate`）
 
 ::: warning 注意
+
 证书内容通常以 PEM 字符串存储。
+
 :::
 
 #### 2.1.4 安全策略与安全模式
@@ -44,8 +48,10 @@ Channel 是 OPC UA 会话边界：一个 Channel 对应一个 OPC UA Server（�
 - **`securityMode`**：None / Sign / SignAndEncrypt
 
 ::: tip 最佳实践
+
 - 生产环境建议至少 `Sign`，优先 `SignAndEncrypt`。
 - 如果 Server 只开放某些 policy/mode 组合，请按 Server 的 endpoint 配置对齐。
+
 :::
 
 #### 2.1.5 采集模式：`readMode`
@@ -54,7 +60,9 @@ Channel 是 OPC UA 会话边界：一个 Channel 对应一个 OPC UA Server（�
 - **Read（周期采集）**：按采集周期主动 Read（适合少量点或 Server 不支持订阅/限制订阅）
 
 ::: warning 注意
+
 Subscribe 模式更“事件驱动”，对高频变化点位更高效，但要关注 subscription 的批量与保活参数。
+
 :::
 
 #### 2.1.6 会话与保活参数
@@ -65,8 +73,10 @@ Subscribe 模式更“事件驱动”，对高频变化点位更高效，但要�
 - **`subscribeBatchSize`**：订阅批量大小（默认 256）
 
 ::: tip 调参建议
+
 - 点位很多时，适当增大 `subscribeBatchSize` 能减少 create/modify 请求次数，但过大可能触发服务端限制。
 - `keepAliveInterval` 不要太小（会增加 Server 压力），也不要太大（故障检测慢）；默认值通常是合理起点。
+
 :::
 
 ### 2.2 Device（设备）配置
@@ -74,11 +84,15 @@ Subscribe 模式更“事件驱动”，对高频变化点位更高效，但要�
 OPC UA 驱动的 device 驱动配置为空。
 
 ::: tip 建模建议
+
 - 你可以把“一个生产线/一个工段/一个子系统”建模为一个 Device，用于组织点位与北向主题路由。
+
 :::
 
 :::: tip Grouped collection（分组采集）
+
 当 OPC UA 采用 Read（周期采集）模式，且同一 Channel 下存在多个业务 Device 时，OPC UA driver 会启用 **grouped collection**：Collector 会把这些 Device 的点位合并成一次 `collect_data(items)` 调用，驱动会合并 NodeId 做一次批量 Read，再按 `device_id` 拆分为各自的 `NorthwardData` 输出。
+
 ::::
 
 ### 2.3 Point（点位）配置
@@ -96,7 +110,9 @@ Action 用于封装一组“写入节点”的操作；**Action 本身不承载�
 - **`nodeId`**：OPC UA NodeId 字符串
 
 ::: tip
+
 NodeId 的格式与选取方式见，见 [NodeId语法](./nodeid.md)。
+
 :::
 
 ## 3. 数据类型映射表
@@ -129,7 +145,9 @@ NodeId 的格式与选取方式见，见 [NodeId语法](./nodeid.md)。
 - `Variant::Array`：当前版本不支持，会返回空（点位不会产生值）
 
 ::: tip 重要
+
 如果你需要数组/结构体，建议在 Server 侧提供标量节点，或在边缘侧扩展“结构体/数组”到 JSON 的映射能力。
+
 :::
 
 ### 3.2 写路径
@@ -137,6 +155,8 @@ NodeId 的格式与选取方式见，见 [NodeId语法](./nodeid.md)。
 写入时按 Point 的 `data_type` 做强制转换并生成 Variant；`Timestamp` 会转换为 UA `DateTime`（如果时间戳非法则写入失败）。
 
 :::: tip 最佳实践
+
 - **尽量让 Point/Parameter 的 `data_type` 与 Server 节点的真实类型一致**，避免隐式转换导致的精度/范围问题。
 - 如果 Server 节点是数组/结构体：建议在 Server 侧提供标量节点，或在边缘侧扩展“结构体/数组 → JSON”的能力；当前版本不会输出数组值。
+
 ::::

@@ -1,53 +1,24 @@
+import type { AuthLoginRequest } from '#/api/generated/auth-login-request';
+import type { AuthLoginView } from '#/api/generated/auth-login-view';
+import type { AuthPasswordRequest } from '#/api/generated/auth-password-request';
+import type { AuthPasswordView } from '#/api/generated/auth-password-view';
+
 import { requestClient } from '#/api/request';
 
-export namespace AuthApi {
-  export const base = '/auth';
-  export const login = `${base}/login`;
-  export const logout = `${base}/logout`;
-
-  /** 登录接口参数 */
-  export interface LoginParams {
-    requestId: string;
-    password?: string;
-    username?: string;
-  }
-
-  /** 登录接口返回值 */
-  export interface LoginResult {
-    mustChangePassword: boolean;
-    jti?: string;
-    sub: string;
-    iss: string;
-    aud: string[] | undefined;
-    exp: number;
-    nbf: number;
-    iat: number;
-    user_id: string;
-    username: string;
-    token: string;
-    access_token_expire: number;
-  }
+export async function loginApi(data: AuthLoginRequest) {
+  return requestClient.post<AuthLoginView>('/auth/login', data);
 }
 
-/**
- * 登录
- */
-export async function loginApi(data: AuthApi.LoginParams) {
-  return requestClient.post<AuthApi.LoginResult>(AuthApi.login, data);
-}
-
-/** Revoke the actual authenticated session before clearing local state. */
+/** Revoke the current session before clearing local state. */
 export async function logoutApi() {
-  return requestClient.post<boolean>(AuthApi.logout);
+  return requestClient.post<boolean>('/auth/logout');
 }
 
-/** A successful password change invalidates every previous session. */
+/** A successful password change invalidates previous sessions. */
 export async function changePasswordApi(
   oldPassword: string,
   newPassword: string,
 ) {
-  return requestClient.put<boolean>('/auth/password', {
-    oldPassword,
-    newPassword,
-  });
+  const body: AuthPasswordRequest = { oldPassword, newPassword };
+  return requestClient.put<AuthPasswordView>('/auth/password', body);
 }

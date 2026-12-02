@@ -1,16 +1,7 @@
-import type {
-  CommonPageRequest,
-  CommonPageResponse,
-  CommonStatus,
-  CommonTimeRangeRequest,
-  IdType,
-  OsArch,
-  OsType,
-  PluginInfo,
-  PluginProbeInfo,
-  PluginSource,
-} from '@vben/types';
+import type { IdType, PluginInfo, PluginProbeInfo } from '@vben/types';
 
+import type { PluginPageRequest } from '#/api/generated/plugin-page-request';
+import type { PluginPageView } from '#/api/generated/plugin-page-view';
 import type { PluginConfigSchemas } from '#/shared/dynamic-schema';
 
 import { requestClient } from '#/api/request';
@@ -25,19 +16,6 @@ export namespace PluginApi {
   export const getById = (id: IdType) => `${base}/detail/${id}`;
   export const getSchemasById = (id: IdType) => `${base}/metadata/${id}`;
 
-  /** northward plugin page params */
-  export interface PluginPageParams
-    extends CommonPageRequest, CommonTimeRangeRequest {
-    name?: string;
-    plugin_type?: string;
-    source?: (typeof PluginSource)[keyof typeof PluginSource];
-    version?: string;
-    sdk_version?: string;
-    os_type?: (typeof OsType)[keyof typeof OsType];
-    os_arch?: (typeof OsArch)[keyof typeof OsArch];
-    status?: (typeof CommonStatus)[keyof typeof CommonStatus];
-  }
-
   export interface InstallPluginParams {
     file: File;
     onError?: (error: Error) => void;
@@ -51,10 +29,8 @@ export namespace PluginApi {
  * @param params - Plugin page params
  * @returns Promise with plugin page response
  */
-export async function fetchPluginPage(params: PluginApi.PluginPageParams) {
-  return requestClient.get<CommonPageResponse<PluginInfo>>(PluginApi.page, {
-    params,
-  });
+export async function fetchPluginPage(params: PluginPageRequest) {
+  return requestClient.get<PluginPageView>(PluginApi.page, { params });
 }
 
 /**

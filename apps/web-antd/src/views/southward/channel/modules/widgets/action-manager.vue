@@ -1,6 +1,8 @@
 <script lang="ts" setup>
 import type { ActionInfo, IdType } from '@vben/types';
 
+import type { ActionGridRow } from '../schemas/table-columns';
+
 import type { OnActionClickParams, VxeGridProps } from '#/adapter/vxe-table';
 
 import { nextTick } from 'vue';
@@ -13,6 +15,7 @@ import { EntityType } from '@vben/types';
 
 import { Button, message } from 'ant-design-vue';
 
+import { gridPageTotal } from '#/adapter/page-total';
 import { useVbenVxeGrid } from '#/adapter/vxe-table';
 import {
   batchDeleteAction,
@@ -51,10 +54,9 @@ const [Modal, modalApi] = useVbenModal({
   },
 });
 
-const gridOptions: VxeGridProps<ActionInfo> = {
+const gridOptions: VxeGridProps<ActionGridRow> = {
   checkboxConfig: {
     highlight: true,
-    labelField: 'name',
   },
   columns: useActionColumns(onActionClick),
   exportConfig: {},
@@ -70,14 +72,25 @@ const gridOptions: VxeGridProps<ActionInfo> = {
     ajax: {
       query: async ({ page, sort }, formValues) => {
         const { deviceId } = modalApi.getData<{ deviceId: IdType }>();
-        return await fetchActionPage({
-          page: page.currentPage,
-          pageSize: page.pageSize,
-          deviceId,
-          sortBy: sort.field || undefined,
-          sortOrder: sort.order || undefined,
-          ...formValues,
+        const { total, ...result } = await fetchActionPage({
+          page: String(page.currentPage),
+          page_size: String(page.pageSize),
+          device_id: deviceId,
+          sort_by: sort.field || undefined,
+          sort_order:
+            sort.order === 'asc' || sort.order === 'desc'
+              ? sort.order
+              : undefined,
+          name: formValues?.name,
+          command: formValues?.command,
         });
+        const records = result.records.map(({ id, name, command, inputs }) => ({
+          id,
+          name,
+          command,
+          inputCount: inputs.length,
+        }));
+        return { ...result, records, total: gridPageTotal(total) };
       },
     },
     sort: true,
@@ -121,7 +134,7 @@ const [Grid, gridApi] = useVbenVxeGrid({
   gridOptions,
 });
 
-function onActionClick({ code, row }: OnActionClickParams<ActionInfo>) {
+function onActionClick({ code, row }: OnActionClickParams<ActionGridRow>) {
   switch (code) {
     case 'delete': {
       handleDelete(row);
@@ -158,7 +171,7 @@ const handleCreate = () => {
     .open();
 };
 
-const handleEdit = (row: ActionInfo) => {
+const handleEdit = (row: ActionGridRow) => {
   const { deviceId, driverId } = modalApi.getData<{
     deviceId: IdType;
     driverId: IdType;
@@ -177,7 +190,7 @@ const handleEdit = (row: ActionInfo) => {
     .open();
 };
 
-const handleDelete = async (row: ActionInfo) => {
+const handleDelete = async (row: ActionGridRow) => {
   confirm({
     content: $t('common.action.deleteConfirm', {
       entityType: $t(`entity.${EntityType.ACTION.toLowerCase()}`),
@@ -201,7 +214,7 @@ const handleDelete = async (row: ActionInfo) => {
 };
 
 const handleBatchDelete = async () => {
-  const records = gridApi.getCheckboxRecords() as ActionInfo[];
+  const records = gridApi.getCheckboxRecords() as ActionGridRow[];
   if (records.length === 0) {
     message.warning($t('common.action.selectData') as string);
     return;

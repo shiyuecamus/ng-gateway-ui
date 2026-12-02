@@ -41,9 +41,9 @@ export function useMonitorWs() {
     baselineDevices.clear();
     sendMessage({
       type: 'subscribe',
-      channelId,
-      deviceIds: [...subscribedDeviceIds.value],
-      requestId: subscriptionId,
+      channel_id: channelId,
+      device_ids: [...subscribedDeviceIds.value],
+      request_id: subscriptionId,
     });
   }
   function subscribe(ids: number | number[], channel?: number) {
@@ -61,7 +61,7 @@ export function useMonitorWs() {
     snapshots.value = new Map();
     updateHints.value = [];
     baselineAccepted.value = false;
-    sendMessage({ type: 'unsubscribe', requestId: subscriptionId });
+    sendMessage({ type: 'unsubscribe', request_id: subscriptionId });
   }
   function handleServerMessage(message: MonitorServerMessage) {
     switch (message.type) {
@@ -76,19 +76,19 @@ export function useMonitorWs() {
       case 'snapshot': {
         // Frames for the previous selection cannot repopulate a newly selected device view.
         if (
-          message.requestId !== subscriptionId ||
+          message.request_id !== subscriptionId ||
           !subscribedDeviceIds.value.includes(message.meta.id)
         )
           return;
         snapshots.value.set(message.meta.id, {
           deviceId: message.meta.id,
-          deviceName: message.meta.deviceName,
-          channelId: message.meta.channelId,
+          deviceName: message.meta.device_name,
+          channelId: message.meta.channel_id,
           telemetry: message.telemetry,
           clientAttributes: message.attributes.client,
           sharedAttributes: message.attributes.shared,
           serverAttributes: message.attributes.server,
-          lastUpdate: message.lastUpdate ?? '',
+          lastUpdate: message.last_update ?? '',
         });
         baselineDevices.add(message.meta.id);
         baselineAccepted.value = subscribedDeviceIds.value.every((id) =>

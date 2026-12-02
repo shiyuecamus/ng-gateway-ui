@@ -278,8 +278,8 @@ async function capture() {
   await operation(async (signal) => {
     const source = await captureEngineeringSnapshot(
       {
-        channelId: Number(channelId.value),
-        configurationRevision: revision,
+        channel_id: Number(channelId.value),
+        configuration_revision: revision,
         domains: [selected],
       },
       signal,

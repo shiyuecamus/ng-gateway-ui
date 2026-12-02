@@ -65,6 +65,7 @@ description: 以 MQTT 为 Demo，按 1、2、3... 的步骤讲清楚如何在 NG
 ### 0.3 硬性约束
 
 ::: warning 必须遵守的契约
+
 1. **`metadata_fn` 必须纯**：不得读文件、环境变量或网络。
 2. **`Connector::new(ctx)` 是 `async`，且在插件自己的 `NG_RUNTIME` 上被 poll**：SDK FFI Wrapper 会负责把构造 future spawn 到插件 runtime，并用 `AbortOnDropHandle` 守护 `JoinHandle`，因此你可以放心使用 `tokio::spawn`、`tokio::time`、`tokio::fs`、`tokio::task::spawn_blocking` 等任意 tokio 原语；所有连接器范围（cross-attempt）的长生命周期资源（PKI、监控任务、模式注册）都应该在这里完成初始化，让 `connect()` 窗口尽可能短。
 3. **`Connector::new` 必须 cancel-safe**：host 侧若 drop 构造 future（API 超时、上层取消），inner 任务会在下一个 `.await` 处被 abort；任何半成品（临时文件、已 spawn 的任务、已分配的 channel）必须由 `Drop` 链清理（推荐 RAII 守护 `CancellationToken`）。
@@ -72,6 +73,7 @@ description: 以 MQTT 为 Demo，按 1、2、3... 的步骤讲清楚如何在 NG
 5. **严禁 `unwrap()` / `expect()`**：生产级代码必须处理所有错误，返回 `Result` 并携带上下文。
 6. **队列必须有界**：任何用于缓冲数据的 channel/queue 必须 bounded，并明确满了之后的策略（拒绝/丢弃/合并）。
 7. **日志不能泄密**：token/密码/证书/私钥不得进入日志、错误字符串、Debug 输出。
+
 :::
 
 ---
@@ -121,6 +123,7 @@ rumqttc = { version = "0.25", default-features = false, features = ["use-rustls"
 ```bash
 cargo build --release
 ```
+
 产物位于 `target/release/`，根据平台不同为 `*.so` (Linux), `*.dylib` (macOS), `*.dll` (Windows)。
 
 ## 2. 创建插件模块
@@ -587,14 +590,17 @@ fn build_uplink_group() -> Node {
 
 ## 4. 实现 Model Convert
 
-插件库导出的工厂需要能把 UI 提交的 JSON 配置转成可 downcast 的强类型对象 `Arc<dyn PluginConfig>`。  
+插件库导出的工厂需要能把 UI 提交的 JSON 配置转成可 downcast 的强类型对象 `Arc<dyn PluginConfig>`。
+
 ::: tip `职责`
+
 - 解析/归一化配置（trim 字符串、空字符串→None、默认值补齐、字段名兼容等）
 - 前置校验（必填项、范围约束：keep_alive、capacity、max_inflight、broker/topic 合法性）
 - 预编译/预校验表达式（例如 `mapped_json` 的 JMESPath 表达式在这里编译一次，避免把失败拖到运行期）
 - 限幅与防爆（对 `capacity/max_inflight` 这类资源上限字段做 clamp，避免配置把网关/下游打爆）
 
 > 这样可以显著降低热路径（`process_data`）的 CPU 与分配开销，并把错误尽早暴露在“保存配置/启用插件”阶段
+
 :::
 
 ::: details `converter.rs`
@@ -738,6 +744,7 @@ fn validate_uplink_payload(payload: &UplinkPayloadConfig) -> NorthwardResult<()>
 :::
 
 ::: warning 生产级建议
+
 - 在 `classify_error` 里把常见错误做“可控分类”
   - **Retryable**：短暂网络波动、超时、连接被重置、串口临时不可用
   - **Fatal/Stop**：配置错误（非法地址/非法证书路径）、鉴权失败（明确不可恢复）
@@ -746,6 +753,7 @@ fn validate_uplink_payload(payload: &UplinkPayloadConfig) -> NorthwardResult<()>
   - `error_code`：稳定、低基数（例如 `tcp_connect_timeout` / `auth_failed` / `config_invalid` / `protocol_decode_error`）
 - 这里**只做错误分类**，不做网络/阻塞 I/O（具体的会话建立属于 `connect()`）
 - 把“高频细节”留给 `tracing`，把“低频聚合维度”留给 `error_code/error_summary`
+
 :::
 
 ::: details `connector.rs`
@@ -968,14 +976,17 @@ impl Connector for MqttConnector {
 #### 5.2.1 Session 职责、生产级建议
 
 ::: tip `职责`
+
 - `handle()`：返回 `Arc<Handle>`（数据面热路径接口）
 - `init(&ctx)`：定义 Ready 边界（短平快、可控超时）
 - `run(ctx)`：
   - 启动 `attempt-scoped I/O worker`，驱动直到断开/取消/请求重连
   - **下行订阅/消费、消息解码为 `NorthwardEvent`，以及通过 `events_tx` 转发回网关也应放在这里**
+
 :::
 
 ::: warning 生产级建议
+
 - `init()` 里做“短平快”的握手校验（超时可控），不要把长循环塞进 `init()`
 - `run()` 里使用 `tokio::select!` 同时处理：
   - cancel（优雅退出）
@@ -986,6 +997,7 @@ impl Connector for MqttConnector {
 - 对 publish/subscribe 失败实现可控重试（有限次数 + jitter），避免重试风暴
 - 批量/压缩（减少带宽与连接开销）
 - 幂等键（防止下游重复消费）
+
 :::
 
 ::: details `生命周期语义速查`
@@ -1460,14 +1472,16 @@ Host 会在加载插件时：
 **调参对照表**
 
 | 层级 | 参数/位置 | 作用 | 典型症状 | 推荐做法 |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | Host → Plugin（per-app）队列 | App 的 `QueuePolicy.capacity`（网关侧） | 控制“网关→插件”的投递背压边界 | app 队列 drop 增多；上行变少 | 作为系统级保护优先治理；按业务重要性选择 DropPolicy |
 | Plugin actor mailbox | `ng_plugin_factory!(..., channel_capacity=...)` | 控制 RuntimeAwarePlugin 的 actor mailbox（网关→插件第二层） | 插件明显跟不上；投递失败 | 保持有界；不要盲目设很大；结合 CPU/下游能力评估 |
 | Handle → I/O worker 内部队列 | `uplink.outboundQueueCapacity`（插件配置） | 保证 `process_data()` CPU-only，把 I/O 下沉到 worker | `PublishFailed: outbound queue rejected` | 插件侧最常见调参点；需配合 max_inflight 与批量策略 |
 | I/O 并发上限 | `connection.maxInflight`（插件配置） | 限制 worker 同时 in-flight 的 publish | PUBACK backlog、端到端时延飙升、Broker 断连/限流 | 先限并发，再做批量/压缩；避免对 Broker 造成放大打击 |
 
 :::: tip 经验法则
+
 **优先保证有界 + 可解释**，其次才是“吞吐更高”。吞吐要靠批量/压缩/更低的 per-item overhead，而不是把队列无限放大。
+
 ::::
 
 ## 7. `lib.rs`：导出 ABI Factory
@@ -1525,12 +1539,12 @@ ng_plugin_factory!(
 
 目标：把一个 **自定义北向插件** 通过 WebUI 完成 **上传 → Probe → Install → 绑定 App → 启用 → 北向验证** 的闭环。
 
-1) **编译插件产物（cdylib）**
+1. **编译插件产物（cdylib）**
 
 - `cargo build --release`
 - 产物位于 `target/release/`（Linux `.so` / macOS `.dylib` / Windows `.dll`）
 
-2) **WebUI 上传插件并 Probe**
+2. **WebUI 上传插件并 Probe**
 
 - 在 WebUI 进入「插件 / Plugins」页面，上传产物
 - Probe 页重点确认：
@@ -1539,20 +1553,20 @@ ng_plugin_factory!(
   - `boot_contract` / `sdk_version`
   - 静态元数据（UI Schema）是否能正确渲染配置表单
 
-3) **Install 并绑定到 App**
+3. **Install 并绑定到 App**
 
 - 点击 Install（安装为自定义插件）
 - 创建/选择一个 App，将该插件绑定到 App
 - 填写最小可用配置（先跑通再扩展），并启用插件实例
 
-4) **观测与排障（闭环的一部分）**
+4. **观测与排障（闭环的一部分）**
 
 - 在 UI/日志中确认：
   - 插件状态与 attempt 生命周期是否稳定（是否重连、重连原因是否低基数）
   - 背压/拒绝是否可解释（`PublishFailed`、queue rejected 统计）
   - 错误分类是否正确（配置/鉴权应 Fatal，瞬时 I/O 才 Retryable）
 
-5) **按 9.3 执行北向验证**
+5. **按 9.3 执行北向验证**
 
 - uplink：订阅预期 topic，确认能收到 publish
 - downlink（如启用）：向订阅 topic 发布一条命令/写点 envelope，确认网关能收到并路由
@@ -1668,6 +1682,7 @@ mosquitto_pub -h 127.0.0.1 -p 1883 -q 1 -t 'ng/v1/demo-app/downlink/write-point'
 低频路径四步：反序列化→归一化→校验→限幅+预编译：
 
 :::: details 点击展开：`关键片段`
+
 ```rust
 fn convert_plugin_config(&self, config: serde_json::Value) -> NorthwardResult<Arc<dyn PluginConfig>> {
     let mut cfg: MqttPluginConfig =
@@ -1735,6 +1750,7 @@ fn validate_uplink_payload(payload: &UplinkPayloadConfig) -> NorthwardResult<()>
     }
 }
 ```
+
 ::::
 
 ### 2) Connector：attempt 级资源边界在哪里建立？（队列/客户端必须 attempt-scoped）
@@ -1748,6 +1764,7 @@ fn validate_uplink_payload(payload: &UplinkPayloadConfig) -> NorthwardResult<()>
 把 attempt 资源限定在 session 生命周期内：
 
 :::: details 点击展开：`关键片段（可直接拷贝）`
+
 ```rust
 async fn connect(&self, _ctx: SessionContext) -> Result<Self::Session, <Self::Session as Session>::Error> {
     // Attempt-scoped bounded queue for send-path side effects.
@@ -1775,6 +1792,7 @@ async fn connect(&self, _ctx: SessionContext) -> Result<Self::Session, <Self::Se
     }))
 }
 ```
+
 ::::
 
 ### 3) Session：Ready 的定义要“明确、低成本”，I/O worker 放在 `run()`
@@ -1789,6 +1807,7 @@ async fn connect(&self, _ctx: SessionContext) -> Result<Self::Session, <Self::Se
 init：定义 Ready；run：单 I/O 泵 + 有界 publish + 下行转发：
 
 :::: details 点击展开：`关键片段（可直接拷贝）`
+
 ```rust
 async fn init(&mut self, ctx: &SessionContext) -> Result<(), Self::Error> {
     // Define "Ready" for this attempt:
@@ -1896,6 +1915,7 @@ async fn run(mut self, ctx: SessionContext) -> Result<RunOutcome, Self::Error> {
     Ok(RunOutcome::Disconnected)
 }
 ```
+
 ::::
 
 ### 4) Handle：为什么 `process_data()` 必须 CPU-only + `try_send`？
@@ -1911,6 +1931,7 @@ async fn run(mut self, ctx: SessionContext) -> Result<RunOutcome, Self::Error> {
 热路径：encode + render + try_send；绝不在此处 publish：
 
 :::: details 点击展开：`关键片段（可直接拷贝）`
+
 ```rust
 async fn process_data(&self, data: Arc<NorthwardData>) -> NorthwardResult<()> {
     if !self.config.uplink.enabled {
@@ -1959,6 +1980,7 @@ async fn process_data(&self, data: Arc<NorthwardData>) -> NorthwardResult<()> {
     })
 }
 ```
+
 ::::
 
 ---

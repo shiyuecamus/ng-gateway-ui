@@ -1,27 +1,26 @@
 import type { VxeTableGridOptions } from '@vben/plugins/vxe-table';
-import type { PluginInfo } from '@vben/types';
 
 import type { OnActionClickFn } from '#/adapter/vxe-table';
+import type { PluginPageRecord } from '#/api/generated/plugin-page-view';
 
 import { $t } from '@vben/locales';
 import { OsArch, OsType, PluginSource } from '@vben/types';
-import {
-  formatBytes,
-  osArchColor,
-  osTypeColor,
-  sourceColor,
-} from '@vben/utils';
+import { osArchColor, osTypeColor, sourceColor } from '@vben/utils';
+
+import { formatArtifactBytes } from '#/adapter/artifact-bytes';
+
+export type PluginGridRow = Omit<PluginPageRecord, 'metadata'>;
 
 export function useColumns(
-  onActionClick: OnActionClickFn<PluginInfo>,
-): VxeTableGridOptions<PluginInfo>['columns'] {
+  onActionClick: OnActionClickFn<PluginGridRow>,
+): VxeTableGridOptions<PluginGridRow>['columns'] {
   return [
     {
       field: 'name',
       title: $t('page.northward.plugin.name'),
     },
     {
-      field: 'pluginType',
+      field: 'plugin_type',
       title: $t('page.northward.plugin.pluginType'),
     },
     {
@@ -37,15 +36,15 @@ export function useColumns(
       title: $t('page.northward.plugin.version'),
     },
     {
-      field: 'bootContract',
+      field: 'boot_contract',
       title: $t('page.northward.plugin.bootContract'),
     },
     {
-      field: 'sdkVersion',
+      field: 'sdk_version',
       title: $t('page.northward.plugin.sdkVersion'),
     },
     {
-      field: 'osType',
+      field: 'os_type',
       title: $t('page.southward.driver.osType.title'),
       cellRender: {
         name: 'CellTag',
@@ -53,7 +52,7 @@ export function useColumns(
       },
     },
     {
-      field: 'osArch',
+      field: 'os_arch',
       title: $t('page.southward.driver.osArch.title'),
       cellRender: {
         name: 'CellTag',
@@ -63,10 +62,10 @@ export function useColumns(
     {
       field: 'size',
       title: $t('page.northward.plugin.size'),
-      formatter: ({ row }) => formatBytes(row.size as number),
+      formatter: ({ row }) => formatArtifactBytes(row.size),
     },
     {
-      field: 'createdAt',
+      field: 'created_at',
       formatter: 'formatDateTime',
       title: $t('common.baseInfo.createdAt'),
     },
@@ -84,7 +83,7 @@ export function useColumns(
             icon: 'entypo:uninstall',
             tooltip: $t('common.uninstall'),
             danger: true,
-            disabled: (row: PluginInfo) => row.source !== 1,
+            disabled: (row: PluginGridRow) => row.source !== 1,
           },
         ],
       },

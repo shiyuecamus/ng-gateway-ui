@@ -165,11 +165,11 @@ export {
   isFunction,
   isHttpUrl,
   isMacOs,
+  isNullOrUndefined,
   isNumber,
   isObject,
   isString,
   isUndefined,
-  isNullOrUndefined,
   isWindow,
   isWindowsOs,
 };

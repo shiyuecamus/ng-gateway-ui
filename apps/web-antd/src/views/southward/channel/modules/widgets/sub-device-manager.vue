@@ -1,6 +1,8 @@
 <script lang="ts" setup>
 import type { DeviceInfo, IdType, Recordable } from '@vben/types';
 
+import type { DeviceGridRow } from '../schemas/table-columns';
+
 import type { OnActionClickParams, VxeGridProps } from '#/adapter/vxe-table';
 
 import { nextTick, ref } from 'vue';
@@ -13,6 +15,7 @@ import { CommonStatus, EntityType } from '@vben/types';
 
 import { Button, Dropdown, Menu, message, Switch } from 'ant-design-vue';
 
+import { gridPageTotal } from '#/adapter/page-total';
 import { useVbenVxeGrid } from '#/adapter/vxe-table';
 import {
   batchDeleteDevice,
@@ -70,10 +73,9 @@ const [Modal, modalApi] = useVbenModal({
   },
 });
 
-const gridOptions: VxeGridProps<DeviceInfo> = {
+const gridOptions: VxeGridProps<DeviceGridRow> = {
   checkboxConfig: {
     highlight: true,
-    labelField: 'deviceName',
   },
   columns: useDeviceColumns(onActionClick),
   exportConfig: {},
@@ -89,14 +91,20 @@ const gridOptions: VxeGridProps<DeviceInfo> = {
     ajax: {
       query: async ({ page, sort }, formValues) => {
         const { channelId } = modalApi.getData<{ channelId: IdType }>();
-        return await fetchDevicePage({
-          page: page.currentPage,
-          pageSize: page.pageSize,
-          channelId,
-          sortBy: sort.field || undefined,
-          sortOrder: sort.order || undefined,
-          ...formValues,
+        const { total, ...result } = await fetchDevicePage({
+          page: String(page.currentPage),
+          page_size: String(page.pageSize),
+          channel_id: channelId,
+          sort_by: sort.field || undefined,
+          sort_order:
+            sort.order === 'asc' || sort.order === 'desc'
+              ? sort.order
+              : undefined,
+          device_name: formValues?.deviceName,
+          device_type: formValues?.deviceType,
         });
+        const records: DeviceGridRow[] = result.records;
+        return { ...result, records, total: gridPageTotal(total) };
       },
     },
     sort: true,
@@ -178,7 +186,7 @@ const [ActionModal, actionModalApi] = useVbenModal({
   connectedComponent: ActionManager,
 });
 
-function onActionClick({ code, row }: OnActionClickParams<DeviceInfo>) {
+function onActionClick({ code, row }: OnActionClickParams<DeviceGridRow>) {
   switch (code) {
     case 'actionManagement': {
       handleActionManagement(row);
@@ -222,7 +230,7 @@ const handleCreate = () => {
     .open();
 };
 
-const handleEdit = (row: DeviceInfo) => {
+const handleEdit = (row: DeviceGridRow) => {
   const { channelId, driverId } = modalApi.getData<{
     channelId: IdType;
     driverId: IdType;
@@ -236,44 +244,44 @@ const handleEdit = (row: DeviceInfo) => {
       driverId,
     })
     .setState({
-      title: $t('common.editWithName', { name: row.deviceName }),
+      title: $t('common.editWithName', { name: row.device_name }),
     })
     .open();
 };
 
-const handlePointManagement = (row: DeviceInfo) => {
+const handlePointManagement = (row: DeviceGridRow) => {
   const { driverId } = modalApi.getData<{ driverId: IdType }>();
   pointModalApi
     .setData({
       deviceId: row.id,
       driverId,
-      deviceName: row.deviceName,
+      deviceName: row.device_name,
     })
     .setState({
-      title: `${row.deviceName} - ${$t('page.southward.point.title')}`,
+      title: `${row.device_name} - ${$t('page.southward.point.title')}`,
     })
     .open();
 };
 
-const handleActionManagement = (row: DeviceInfo) => {
+const handleActionManagement = (row: DeviceGridRow) => {
   const { driverId } = modalApi.getData<{ driverId: IdType }>();
   actionModalApi
     .setData({
       deviceId: row.id,
       driverId,
-      deviceName: row.deviceName,
+      deviceName: row.device_name,
     })
     .setState({
-      title: `${row.deviceName} - ${$t('page.southward.action.title')}`,
+      title: `${row.device_name} - ${$t('page.southward.action.title')}`,
     })
     .open();
 };
 
-const handleDelete = async (row: DeviceInfo) => {
+const handleDelete = async (row: DeviceGridRow) => {
   confirm({
     content: $t('common.action.deleteConfirm', {
       entityType: $t(`entity.${EntityType.DEVICE.toLowerCase()}`),
-      name: row.deviceName,
+      name: row.device_name,
     }),
     icon: 'warning',
     title: $t('common.tips'),
@@ -283,7 +291,9 @@ const handleDelete = async (row: DeviceInfo) => {
         () => deleteDevice(row.id),
         async () => {
           message.success(
-            $t('common.action.deleteSuccessWithName', { name: row.deviceName }),
+            $t('common.action.deleteSuccessWithName', {
+              name: row.device_name,
+            }),
           );
         },
       );
@@ -293,7 +303,7 @@ const handleDelete = async (row: DeviceInfo) => {
 };
 
 const handleBatchDelete = async () => {
-  const records = gridApi.getCheckboxRecords() as DeviceInfo[];
+  const records = gridApi.getCheckboxRecords() as DeviceGridRow[];
   if (records.length === 0) {
     message.warning($t('common.action.selectData') as string);
     return;
@@ -344,7 +354,7 @@ const handleClear = async () => {
     .catch(() => {});
 };
 
-const toggleStatus = async (row: DeviceInfo) => {
+const toggleStatus = async (row: DeviceGridRow) => {
   const status =
     row.status === CommonStatus.ENABLED
       ? CommonStatus.DISABLED
@@ -374,7 +384,14 @@ const handleFormSubmit = async (
         },
       )
     : handleRequest(
-        () => updateDevice({ ...(payload as any), id } as any),
+        () =>
+          updateDevice({
+            id: Number(id),
+            channel_id: Number(payload.channelId),
+            device_name: payload.deviceName,
+            device_type: payload.deviceType,
+            driver_config: payload.driverConfig,
+          }),
         async () => {
           formDrawerApi.close();
           message.success($t('common.action.updateSuccess') as string);

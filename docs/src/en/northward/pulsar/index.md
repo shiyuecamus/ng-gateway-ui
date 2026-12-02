@@ -5,9 +5,9 @@ description: 'Upload NG Gateway data to Apache Pulsar, and optionally receive do
 
 ## 1. Applicable Scenarios
 
--   Use Pulsar as message bus/data pipeline (Multi-tenant, Namespace, Persistent Topic)
--   Write telemetry/attributes/online/offline events to Pulsar, for consumption by stream computing/lakehouse/alarm system
--   (Optional) Issue control messages via Pulsar, implementing WritePoint/Command/RPC Receipt
+- Use Pulsar as message bus/data pipeline (Multi-tenant, Namespace, Persistent Topic)
+- Write telemetry/attributes/online/offline events to Pulsar, for consumption by stream computing/lakehouse/alarm system
+- (Optional) Issue control messages via Pulsar, implementing WritePoint/Command/RPC Receipt
 
 ---
 

@@ -1,23 +1,40 @@
 import type { VxeTableGridOptions } from '@vben/plugins/vxe-table';
-import type { AppInfo } from '@vben/types';
 
 import type { OnActionClickFn } from '#/adapter/vxe-table';
+import type { AppPageRecord } from '#/api/generated/app-page-view';
 
 import { $t } from '@vben/locales';
+
+/** Generated application fields used by this grid and its row actions. */
+export type AppGridRow = Pick<
+  AppPageRecord,
+  | 'activation_error'
+  | 'applied_revision'
+  | 'configuration_state'
+  | 'connection_state'
+  | 'created_at'
+  | 'desired_revision'
+  | 'id'
+  | 'name'
+  | 'plugin_type'
+  | 'status'
+  | 'updated_at'
+>;
+
 /**
  * Build VXE grid column definitions for northward apps.
  * @param onActionClick - Row action callback.
  */
 export function useColumns(
-  onActionClick: OnActionClickFn<AppInfo>,
-): VxeTableGridOptions<AppInfo>['columns'] {
+  onActionClick: OnActionClickFn<AppGridRow>,
+): VxeTableGridOptions<AppGridRow>['columns'] {
   return [
     {
       field: 'name',
       title: $t('page.northward.app.name'),
     },
     {
-      field: 'pluginType',
+      field: 'plugin_type',
       title: $t('page.northward.app.plugin'),
     },
     {
@@ -26,25 +43,25 @@ export function useColumns(
       slots: { default: 'status' },
     },
     {
-      field: 'connectionState',
+      field: 'connection_state',
       title: $t('ui.connectionState.title'),
       cellRender: {
         name: 'CellConnectionState',
       },
     },
     {
-      field: 'configurationState',
+      field: 'configuration_state',
       title: $t('page.northward.app.configuration.title'),
       slots: { default: 'configurationState' },
       width: 200,
     },
     {
-      field: 'createdAt',
+      field: 'created_at',
       formatter: 'formatDateTime',
       title: $t('common.baseInfo.createdAt'),
     },
     {
-      field: 'updatedAt',
+      field: 'updated_at',
       formatter: 'formatDateTime',
       title: $t('common.baseInfo.updatedAt'),
     },

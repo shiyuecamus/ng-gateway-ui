@@ -234,7 +234,7 @@ for (const mode of ['readWindow', 'tooManyOperations'] as const) {
               return {
                 value: entry?.value,
                 freshness: entry?.freshness,
-                quality: entry?.sourceQuality.validity,
+                quality: entry?.source_quality.validity,
               };
             }),
           { timeout: 20_000 },

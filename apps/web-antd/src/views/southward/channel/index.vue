@@ -2,6 +2,8 @@
 import type { VbenFormProps } from '@vben/common-ui';
 import type { ChannelInfo, IdType, Recordable } from '@vben/types';
 
+import type { ChannelGridRow } from './modules/schemas/table-columns';
+
 import type { OnActionClickParams, VxeGridProps } from '#/adapter/vxe-table';
 
 import { ref, watch } from 'vue';
@@ -16,6 +18,7 @@ import { CommonStatus, EntityType } from '@vben/types';
 import { useIntervalFn } from '@vueuse/core';
 import { Button, message, Switch } from 'ant-design-vue';
 
+import { gridPageTotal } from '#/adapter/page-total';
 import { useVbenVxeGrid } from '#/adapter/vxe-table';
 import {
   changeChannelStatus,
@@ -25,6 +28,7 @@ import {
   updateChannel,
 } from '#/api';
 import { activateChannel } from '#/api/core/channel';
+import { channelUpdateRequest } from '#/api/core/channel-update';
 
 import { useChannelSearchFormSchema, useColumns } from './modules/schemas';
 import OpcuaClientCertificateModal from './modules/widgets/certificate.vue';
@@ -53,10 +57,9 @@ const formOptions: VbenFormProps = {
   submitOnEnter: false,
 };
 
-const gridOptions: VxeGridProps<ChannelInfo> = {
+const gridOptions: VxeGridProps<ChannelGridRow> = {
   checkboxConfig: {
     highlight: true,
-    labelField: 'name',
   },
   columns: useColumns(onActionClick),
   exportConfig: {},
@@ -71,19 +74,22 @@ const gridOptions: VxeGridProps<ChannelInfo> = {
     },
     ajax: {
       query: async ({ page, sort }, formValues) => {
+        const sortOrder = sort.order;
         const result = await fetchChannelPage({
-          page: page.currentPage,
-          pageSize: page.pageSize,
-          sortBy: sort.field || undefined,
-          sortOrder: sort.order || undefined,
-          ...formValues,
+          page: String(page.currentPage),
+          page_size: String(page.pageSize),
+          sort_by: sort.field || undefined,
+          sort_order:
+            sortOrder === 'asc' || sortOrder === 'desc' ? sortOrder : undefined,
+          name: formValues.name,
+          status: formValues.status,
         });
         pendingConfigurations.value = result.records.some((channel) =>
           ['activating', 'pending'].includes(
             channel.configuration?.state ?? '',
           ),
         );
-        return result;
+        return { ...result, total: gridPageTotal(result.total) };
       },
     },
     sort: true,
@@ -104,7 +110,7 @@ type ChannelGridApi = {
   query: () => Promise<unknown>;
   setState: (state: {
     formOptions: Pick<VbenFormProps, 'schema'>;
-    gridOptions: Pick<VxeGridProps<ChannelInfo>, 'columns'>;
+    gridOptions: Pick<VxeGridProps<ChannelGridRow>, 'columns'>;
   }) => void;
 };
 
@@ -173,13 +179,14 @@ useIntervalFn(async () => {
   }
 }, 2000);
 
-async function handleActivate(row: ChannelInfo) {
-  if (!row.canActivate || !row.configuration || activating.value.has(row.id))
+async function handleActivate(row: ChannelGridRow) {
+  const configuration = row.configuration;
+  if (!row.can_activate || !configuration || activating.value.has(row.id))
     return;
   activating.value.add(row.id);
   try {
     const result = await handleRequest(() =>
-      activateChannel(row.id, row.configuration!.desiredRevision),
+      activateChannel(row.id, configuration.desired_revision),
     );
     if (result?.state === 'failed') {
       message.warning(
@@ -194,7 +201,7 @@ async function handleActivate(row: ChannelInfo) {
   }
 }
 
-function onActionClick({ code, row }: OnActionClickParams<ChannelInfo>) {
+function onActionClick({ code, row }: OnActionClickParams<ChannelGridRow>) {
   switch (code) {
     case 'certificate': {
       certificateModalApi
@@ -272,11 +279,11 @@ const handleCreate = () => {
     .open();
 };
 
-const handleConfigView = (row: ChannelInfo) => {
-  configViewerModalApi.setData(row.driverConfig).open();
+const handleConfigView = (row: ChannelGridRow) => {
+  configViewerModalApi.setData(row.driver_config).open();
 };
 
-const handleEdit = (row: ChannelInfo) => {
+const handleEdit = (row: ChannelGridRow) => {
   formDrawerApi
     .setData({
       type: FormOpenType.EDIT,
@@ -290,7 +297,7 @@ const handleEdit = (row: ChannelInfo) => {
     .open();
 };
 
-const handleDelete = async (row: ChannelInfo) => {
+const handleDelete = async (row: ChannelGridRow) => {
   confirm({
     content: $t('common.action.deleteConfirm', {
       entityType: $t(`entity.${EntityType.CHANNEL.toLowerCase()}`),
@@ -313,7 +320,7 @@ const handleDelete = async (row: ChannelInfo) => {
     .catch(() => {});
 };
 
-const toggleStatus = async (row: ChannelInfo) => {
+const toggleStatus = async (row: ChannelGridRow) => {
   const status =
     row.status === CommonStatus.ENABLED
       ? CommonStatus.DISABLED
@@ -327,11 +334,11 @@ const toggleStatus = async (row: ChannelInfo) => {
   );
 };
 
-const handleSubDevice = async (row: ChannelInfo) => {
+const handleSubDevice = async (row: ChannelGridRow) => {
   deviceModalApi
     .setData({
       channelId: row.id,
-      driverId: row.driverId,
+      driverId: row.driver_id,
       channelName: row.name,
     })
     .setState({
@@ -355,11 +362,7 @@ const handleFormSubmit = async (
         },
       )
     : handleRequest(
-        () =>
-          updateChannel({
-            id,
-            ...values,
-          } as ChannelInfo),
+        () => updateChannel(channelUpdateRequest(id, values as ChannelInfo)),
         async (_) => {
           formDrawerApi.close();
           message.success($t('common.action.updateSuccess'));
@@ -391,26 +394,26 @@ const handleFormSubmit = async (
           <span class="text-xs text-muted-foreground">
             {{
               $t('page.southward.channel.activation.revisions', {
-                desired: row.configuration.desiredRevision,
-                applied: row.configuration.appliedRevision ?? '—',
+                desired: row.configuration.desired_revision,
+                applied: row.configuration.applied_revision ?? '—',
               })
             }}
           </span>
           <span
-            v-if="row.configuration.lastError"
+            v-if="row.configuration.last_error"
             class="text-xs text-destructive"
           >
-            {{ row.configuration.lastError }}
+            {{ row.configuration.last_error }}
           </span>
           <code
-            v-if="row.engineeringPublication"
+            v-if="row.engineering_publication"
             class="block max-w-full truncate text-xs"
-            :title="row.engineeringPublication.sourceDigest"
-            >SHA-256: {{ row.engineeringPublication.sourceDigest }}
+            :title="row.engineering_publication.source_digest"
+            >SHA-256: {{ row.engineering_publication.source_digest }}
           </code>
           <Button
             v-if="
-              row.canActivate &&
+              row.can_activate &&
               ['failed', 'pending'].includes(row.configuration.state)
             "
             size="small"

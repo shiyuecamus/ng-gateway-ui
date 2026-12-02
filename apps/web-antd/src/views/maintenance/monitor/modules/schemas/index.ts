@@ -118,8 +118,8 @@ function sourceTypeTagOptions() {
 function formatSampleValue(row: MonitorRow): string {
   const value = row.value;
   if (value === null || value === undefined) return '';
-  if (typeof value === 'object' && 'ieee754Bits' in value) {
-    const bits = value.ieee754Bits;
+  if (typeof value === 'object' && 'ieee754_bits' in value) {
+    const bits = value.ieee754_bits;
     let width = 0;
     if (row.valueType === DataType.Float32) width = 4;
     else if (row.valueType === DataType.Float64) width = 8;

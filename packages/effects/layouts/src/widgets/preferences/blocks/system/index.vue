@@ -5,12 +5,12 @@ import { $t } from '@vben/locales';
 
 import { VbenButton } from '@vben-core/shadcn-ui';
 
-import { useV1Api } from '../../api/v1';
+import { useBootApi } from '../../api/boot';
 import Collector from './collector.vue';
 import Northward from './northward.vue';
 import Southward from './southward.vue';
 
-const { request } = useV1Api();
+const { request } = useBootApi();
 
 const overview = ref<any | null>(null);
 const overviewLoading = ref(false);

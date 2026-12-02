@@ -31,8 +31,10 @@ EnvelopeJson 追求三件事：
 ```
 
 ::: tip 重要约束
-`payload.data` 内部 **不会再出现 enum tag**（例如 `{"Telemetry": {...}}` 这种形状不会出现）。  
+
+`payload.data` 内部 **不会再出现 enum tag**（例如 `{"Telemetry": {...}}` 这种形状不会出现）。\
 **唯一判别字段是 `event.kind`**。
+
 :::
 
 ---
@@ -56,7 +58,9 @@ EnvelopeJson 追求三件事：
 - `rpc_response_received`
 
 ::: warning
+
 不同插件可能只实现其中一部分事件类型。你应以具体插件文档为准。
+
 :::
 
 ---
@@ -73,9 +77,10 @@ EnvelopeJson 追求三件事：
 
 ## 5. `payload.data` 里是什么
 
-`payload.data` 的具体字段取决于事件类型（对应 `NorthwardData` 或 `NorthwardEvent` 的具体结构）。  
+`payload.data` 的具体字段取决于事件类型（对应 `NorthwardData` 或 `NorthwardEvent` 的具体结构）。
 
 ::: tip 最佳实践
-对接初期，先固定用 EnvelopeJson，把链路跑通并稳定可观测；确认无误后再考虑 Kv/TimeseriesRows/MappedJson。
-:::
 
+对接初期，先固定用 EnvelopeJson，把链路跑通并稳定可观测；确认无误后再考虑 Kv/TimeseriesRows/MappedJson。
+
+:::

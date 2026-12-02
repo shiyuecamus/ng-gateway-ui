@@ -26,20 +26,23 @@ Downlink EnvelopeJson allows omitting `envelope` meta information (Optional):
 ```
 
 ::: tip
+
 `valueType: 0` declares a Boolean value. `requestId` correlates the reply; `idempotencyKey` identifies the physical control intent. Reusing the key returns the recorded operation and must not send a second control.
 
 Parsing will first use `event.kind` for routing matching:
--   kind mismatch → Directly ignore (Not treated as error)
--   kind match but payload shape incorrect → Treated as "Decoding Error"
+
+- kind mismatch → Directly ignore (Not treated as error)
+- kind match but payload shape incorrect → Treated as "Decoding Error"
+
 :::
 
 ---
 
 ## 2. Supported Downlink kind
 
--   `write_point`
--   `command_received`
--   `rpc_response_received`
+- `write_point`
+- `command_received`
+- `rpc_response_received`
 
 Different plugins support different ranges, please refer to plugin specific documentation.
 
@@ -47,7 +50,7 @@ Different plugins support different ranges, please refer to plugin specific docu
 
 ## 3. Production Suggestion
 
--   **One control plane topic carries only one kind**: Simplest, least noise
--   If mixing is necessary: EnvelopeJson is still usable because `event.kind` is routable
+- **One control plane topic carries only one kind**: Simplest, least noise
+- If mixing is necessary: EnvelopeJson is still usable because `event.kind` is routable
 
 More strategies see: [`Downlink Overview`](/northward/downlink/overview)

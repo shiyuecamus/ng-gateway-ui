@@ -435,7 +435,7 @@ for (const mode of [
         };
         const controls: unknown[] = [];
         const completed = async (
-          receipt: { operationId: string },
+          receipt: { operation_id: string },
           state = 'serviceAccepted',
         ) => {
           await expect
@@ -445,13 +445,13 @@ for (const mode of [
                 gateway,
                 token,
                 'GET',
-                `/control/operations/${receipt.operationId}`,
+                `/control/operations/${receipt.operation_id}`,
               );
               return {
                 state: operation.operation.state,
                 recorded: operation.events.some(
-                  (event: { completionFingerprint?: null | string }) =>
-                    typeof event.completionFingerprint === 'string',
+                  (event: { completion_fingerprint?: null | string }) =>
+                    typeof event.completion_fingerprint === 'string',
                 ),
               };
             })
@@ -461,7 +461,7 @@ for (const mode of [
             gateway,
             token,
             'GET',
-            `/control/operations/${receipt.operationId}`,
+            `/control/operations/${receipt.operation_id}`,
           );
           controls.push(result);
           return result;
@@ -558,7 +558,7 @@ for (const mode of [
           gateway,
           token,
           'GET',
-          `/control/operations/${original.operation.operationId}`,
+          `/control/operations/${original.operation.operation_id}`,
         );
         expect(restored.events).toEqual(original.events);
         expect(writes()).toBe(writesBeforeReindex);

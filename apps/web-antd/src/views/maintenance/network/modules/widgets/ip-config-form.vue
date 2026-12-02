@@ -48,7 +48,7 @@ watch(
     if (ipv4) {
       form.value.method = ipv4.method;
       form.value.ipAddress = ipv4.addresses?.[0]?.address ?? '';
-      form.value.prefixLength = ipv4.addresses?.[0]?.prefixLength ?? 24;
+      form.value.prefixLength = ipv4.addresses?.[0]?.prefix_length ?? 24;
       form.value.gateway = (ipv4.gateway as string) ?? '';
       form.value.dns = ipv4.dns?.join('\n') ?? '';
     } else {
@@ -89,23 +89,28 @@ async function applyConfig() {
     .map((s) => s.trim())
     .filter(Boolean);
 
-  const ipConfig: IpConfig = isStatic.value
-    ? {
-        method: 'static' as const,
-        ipAddress: form.value.ipAddress,
-        prefixLength: form.value.prefixLength,
-        gateway: form.value.gateway || null,
-        dns: dnsServers.length > 0 ? dnsServers : null,
-      }
-    : {
-        method: form.value.method as 'dhcp' | 'disabled',
-        dns: dnsServers.length > 0 ? dnsServers : null,
-      };
+  let ipConfig: IpConfig;
+  if (isStatic.value) {
+    ipConfig = {
+      method: 'static',
+      ip_address: form.value.ipAddress,
+      prefix_length: form.value.prefixLength,
+      gateway: form.value.gateway || null,
+      dns: dnsServers.length > 0 ? dnsServers : null,
+    };
+  } else if (form.value.method === 'disabled') {
+    ipConfig = { method: 'disabled' };
+  } else {
+    ipConfig = {
+      method: 'dhcp',
+      dns: dnsServers.length > 0 ? dnsServers : null,
+    };
+  }
 
   await handleRequest(
     () =>
       configureNetworkInterface(props.interfaceName!, {
-        ipConfig,
+        ip_config: ipConfig,
       }),
     () => {
       message.success($t('page.maintenance.network.wiredConfig.applySuccess'));

@@ -13,7 +13,7 @@ import { CipTimeoutBridge } from './ethernet-ip-bridge';
 import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
 
 type CompletionEvent = {
-  completionFingerprint: null | string;
+  completion_fingerprint: null | string;
   evidence: null | {
     driverCompletion?: {
       evidence?: Record<string, unknown>;
@@ -494,7 +494,7 @@ for (const direct of [false, true]) {
         timeoutMs: 3000,
       };
       const terminal = async (
-        receipt: { operationId: string },
+        receipt: { operation_id: string },
         state: string,
       ) => {
         await expect
@@ -504,12 +504,12 @@ for (const direct of [false, true]) {
               gateway,
               token,
               'GET',
-              `/control/operations/${receipt.operationId}`,
+              `/control/operations/${receipt.operation_id}`,
             );
             return {
               completionRecorded: detail.events.some(
                 (event: CompletionEvent) =>
-                  typeof event.completionFingerprint === 'string',
+                  typeof event.completion_fingerprint === 'string',
               ),
               state: detail.operation.state,
             };
@@ -520,7 +520,7 @@ for (const direct of [false, true]) {
           gateway,
           token,
           'GET',
-          `/control/operations/${receipt.operationId}`,
+          `/control/operations/${receipt.operation_id}`,
         );
         records.push(detail);
         return detail;
@@ -565,7 +565,7 @@ for (const direct of [false, true]) {
       );
       const unsentCompletion = unsent.events.find(
         (event: CompletionEvent) =>
-          typeof event.completionFingerprint === 'string',
+          typeof event.completion_fingerprint === 'string',
       )?.evidence?.driverCompletion;
       expect(unsentCompletion).toMatchObject({
         evidence: {
@@ -586,7 +586,7 @@ for (const direct of [false, true]) {
       const partial = await terminal(partialReceipt, 'partialServiceAccepted');
       const partialCompletion = partial.events.find(
         (event: CompletionEvent) =>
-          typeof event.completionFingerprint === 'string',
+          typeof event.completion_fingerprint === 'string',
       )?.evidence?.driverCompletion;
       expect(partialCompletion).toMatchObject({
         evidence: {
@@ -609,10 +609,10 @@ for (const direct of [false, true]) {
         fullPage: true,
       });
       await page.goto(`${gateway.origin}/#/maintenance/action-debug`);
-      await page.getByPlaceholder('操作 ID').fill(partialReceipt.operationId);
+      await page.getByPlaceholder('操作 ID').fill(partialReceipt.operation_id);
       await page.getByRole('button', { name: '查询操作', exact: true }).click();
       await expect(
-        page.locator('code').filter({ hasText: partialReceipt.operationId }),
+        page.locator('code').filter({ hasText: partialReceipt.operation_id }),
       ).toBeVisible();
       await page.screenshot({
         path: testInfo.outputPath('ethernet-ip-native-receipts.png'),
@@ -625,7 +625,7 @@ for (const direct of [false, true]) {
         const unknown = await terminal(uncertainReceipt, 'indeterminate');
         const completion = unknown.events.find(
           (event: CompletionEvent) =>
-            typeof event.completionFingerprint === 'string',
+            typeof event.completion_fingerprint === 'string',
         )?.evidence?.driverCompletion;
         expect(completion).toMatchObject({
           evidence: {
@@ -684,7 +684,7 @@ for (const direct of [false, true]) {
         await page.goto(`${gateway.origin}/#/maintenance/action-debug`);
         await page
           .getByPlaceholder('操作 ID')
-          .fill(uncertainReceipt.operationId);
+          .fill(uncertainReceipt.operation_id);
         await page
           .getByRole('button', { name: '查询操作', exact: true })
           .click();
@@ -715,7 +715,7 @@ for (const direct of [false, true]) {
         expect(
           resolved.events.find(
             (event: CompletionEvent) =>
-              typeof event.completionFingerprint === 'string',
+              typeof event.completion_fingerprint === 'string',
           )?.evidence?.driverCompletion,
         ).toEqual(completion);
         await terminal(await write('eip-counter', 52), 'serviceAccepted');
@@ -750,7 +750,7 @@ for (const direct of [false, true]) {
         gateway,
         token,
         'GET',
-        `/control/operations/${beforeRestart.operation.operationId}`,
+        `/control/operations/${beforeRestart.operation.operation_id}`,
       );
       expect(restored.operation.state).toBe('serviceAccepted');
       expect(restored.events).toEqual(beforeRestart.events);

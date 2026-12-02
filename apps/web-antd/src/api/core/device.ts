@@ -1,14 +1,15 @@
 import type {
   CommitResult,
-  CommonPageRequest,
-  CommonPageResponse,
-  CommonSortRequest,
   CommonStatus,
-  CommonTimeRangeRequest,
   DeviceInfo,
   IdType,
   ImportPreview,
 } from '@vben/types';
+
+import type { DevicePageRequest } from '#/api/generated/device-page-request';
+import type { DevicePageView } from '#/api/generated/device-page-view';
+import type { DeviceUpdateRequest } from '#/api/generated/device-update-request';
+import type { DeviceUpdateView } from '#/api/generated/device-update-view';
 
 import { requestClient } from '#/api/request';
 
@@ -29,15 +30,6 @@ export namespace DeviceApi {
     `${base}/${id}/import-action-preview`;
   export const importActionCommit = (id: IdType) =>
     `${base}/${id}/import-action-commit`;
-
-  /** device page params */
-  export interface DevicePageParams
-    extends CommonPageRequest, CommonSortRequest, CommonTimeRangeRequest {
-    deviceName?: string;
-    deviceType?: string;
-    channelId?: IdType;
-    status?: (typeof CommonStatus)[keyof typeof CommonStatus];
-  }
 }
 
 /**
@@ -45,10 +37,8 @@ export namespace DeviceApi {
  * @param params - Device page params
  * @returns Promise with device page response
  */
-export async function fetchDevicePage(params: DeviceApi.DevicePageParams) {
-  return requestClient.get<CommonPageResponse<DeviceInfo>>(DeviceApi.page, {
-    params,
-  });
+export async function fetchDevicePage(params: DevicePageRequest) {
+  return requestClient.get<DevicePageView>(DeviceApi.page, { params });
 }
 
 /**
@@ -65,8 +55,8 @@ export async function createDevice(data: DeviceInfo) {
  * @param data - Device data
  * @returns Promise with update device response
  */
-export async function updateDevice(data: DeviceInfo) {
-  return requestClient.put(DeviceApi.base, data);
+export async function updateDevice(data: DeviceUpdateRequest) {
+  return requestClient.put<DeviceUpdateView>(DeviceApi.base, data);
 }
 
 /**

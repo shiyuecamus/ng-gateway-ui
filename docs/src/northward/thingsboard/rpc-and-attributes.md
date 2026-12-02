@@ -20,7 +20,9 @@ description: 'ThingsBoard 插件订阅的下行 topic、闭环链路、payload �
 - **Sub-device shared attributes changed（映射为 WritePoint）**：`v1/gateway/attributes`
 
 :::: warning 重要说明
+
 你可能在 TB 文档里见过 `v1/gateway/attributes/request` / `v1/gateway/attributes/response` 等 topic，但当前插件版本 **不会订阅**它们，也不会走 attributes request/response 语义。对 ng-gateway 而言，attributes 下行更推荐用“desired/reported”闭环（见本文第 4 节）。
+
 ::::
 
 ---
@@ -103,10 +105,12 @@ description: 'ThingsBoard 插件订阅的下行 topic、闭环链路、payload �
 ```
 
 :::: warning 关于 request id 的类型
+
 TB 的 `id` 是整数。ng-gateway 内部为了通用性使用 String request_id，但写回 TB 时必须是 **数字**。因此：
 
 - **推荐**：平台侧始终使用数字 id（上例的 `1`），网关侧会把它当作字符串透传并在写回时解析为数字。
 - **不推荐**：自定义非数字 request_id（会导致写回时被丢弃）。
+
 ::::
 
 ### 3.2 Gateway-level RPC（TB → 网关本体）
@@ -245,4 +249,3 @@ TB 的 attributes request/response 语义更偏向“读属性”；而生产控
 - 平台写 shared attributes：`desired.*`
 - 网关执行写点后，将实际状态通过上行 telemetry/attributes 回报：`reported.*`
 - 平台侧用规则引擎或 dashboard 以 reported 作为“完成态”
-

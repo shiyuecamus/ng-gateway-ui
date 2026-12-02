@@ -5,9 +5,9 @@ description: 'Pulsar common issues positioning: serviceUrl/port, token permissio
 
 ## 1. Connection Failure
 
--   Does `serviceUrl` protocol and port match (`pulsar://6650` / `pulsar+ssl://6651`)
--   Does token have permission (tenant/namespace/topic)
--   TLS handshake failure (Certificate chain/hostname)
+- Does `serviceUrl` protocol and port match (`pulsar://6650` / `pulsar+ssl://6651`)
+- Does token have permission (tenant/namespace/topic)
+- TLS handshake failure (Certificate chain/hostname)
 
 ---
 
@@ -15,9 +15,9 @@ description: 'Pulsar common issues positioning: serviceUrl/port, token permissio
 
 Prioritize checking:
 
--   Does AppSubscription exist
--   Is uplink mapping enabled
--   Are you consuming on the correct topic (Pulsar topic prefix is easy to write wrong)
+- Does AppSubscription exist
+- Is uplink mapping enabled
+- Are you consuming on the correct topic (Pulsar topic prefix is easy to write wrong)
 
 ---
 
@@ -34,6 +34,6 @@ Check sequence:
 
 ## 4. Backlog Increasing/Throughput Dropping
 
--   Can consumer keep up (Platform side backlog)
--   Need to enable batching (Throughput first)
--   Is `QueuePolicy` reasonable (Telemetry suggest Discard)
+- Can consumer keep up (Platform side backlog)
+- Need to enable batching (Throughput first)
+- Is `QueuePolicy` reasonable (Telemetry suggest Discard)

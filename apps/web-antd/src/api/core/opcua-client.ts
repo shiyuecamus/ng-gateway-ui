@@ -1,26 +1,14 @@
 import type { RequestResponse } from '@vben/request';
 import type { IdType } from '@vben/types';
 
-import { requestClient } from '#/api/request';
+import type { CertificatePreviewView } from '#/api/generated/certificate-view';
 
-export interface OpcuaClientCertificateInfo {
-  subject: string;
-  issuer: string;
-  serial: string;
-  applicationUris: string[];
-  dnsNames: string[];
-  ipAddresses: string[];
-  notBefore: string;
-  notAfter: string;
-  validNow: boolean;
-  sha256Hex: string;
-  derBase64: string;
-}
+import { requestClient } from '#/api/request';
 
 export interface OpcuaClientIdentityInfo {
   mode: 'none' | 'secure';
   configurationRevision: string;
-  certificate: null | OpcuaClientCertificateInfo;
+  certificate: CertificatePreviewView | null;
 }
 
 const certificate = (id: IdType) => `/channel/${id}/opcua-client/certificate`;

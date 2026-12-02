@@ -82,10 +82,10 @@ const statusColor = computed(() => {
 
 const snapMetrics = computed(() => appSnapshot.value?.metrics ?? null);
 const connectionPhase = computed(
-  () => appSnapshot.value?.connectionState?.phase ?? '-',
+  () => appSnapshot.value?.connection_state?.phase ?? '-',
 );
 const isConnected = computed(
-  () => appSnapshot.value?.connectionState?.phase === 'Connected',
+  () => appSnapshot.value?.connection_state?.phase === 'Connected',
 );
 
 /**
@@ -129,10 +129,10 @@ const trendRetries = ref<TrendPoint[]>([]);
 const trendLatencyMs = ref<TrendPoint[]>([]);
 
 let prevAt: null | number = null;
-let prevSent: null | number = null;
-let prevDropped: null | number = null;
-let prevErrors: null | number = null;
-let prevRetries: null | number = null;
+let prevSent: bigint | null = null;
+let prevDropped: bigint | null = null;
+let prevErrors: bigint | null = null;
+let prevRetries: bigint | null = null;
 
 const sentSamples = ref<number[]>([]);
 const droppedSamples = ref<number[]>([]);
@@ -146,7 +146,7 @@ watch(
     if (!m) return;
 
     const ts = appSnapshotTs.value || Date.now();
-    const latencyMs = Number(m.avgLatencyMs ?? 0);
+    const latencyMs = Number(m.avg_latency_ms ?? 0);
     if (Number.isFinite(latencyMs)) {
       trendLatencyMs.value = pushTrend(trendLatencyMs.value, {
         ts,
@@ -154,41 +154,40 @@ watch(
       });
     }
 
-    const sent = Number(m.messagesSent ?? 0);
-    const dropped = Number(m.messagesDropped ?? 0);
-    const errors = Number(m.errors ?? 0);
-    const retries = Number(m.retries ?? 0);
+    const sent = BigInt(m.messages_sent);
+    const dropped = BigInt(m.messages_dropped);
+    const errors = BigInt(m.errors);
+    const retries = BigInt(m.retries);
 
     if (prevAt && ts > prevAt) {
       const dtSec = Math.max(0.05, (ts - prevAt) / 1000);
 
-      if (Number.isFinite(sent) && prevSent !== null) {
-        const instant = Math.max(0, (sent - prevSent) / dtSec);
+      if (prevSent !== null) {
+        const instant = Math.max(0, Number(sent - prevSent) / dtSec);
         sentSamples.value = pushSample(sentSamples.value, instant);
         sentPerSec.value = avgOf(sentSamples.value);
       }
-      if (Number.isFinite(dropped) && prevDropped !== null) {
-        const instant = Math.max(0, (dropped - prevDropped) / dtSec);
+      if (prevDropped !== null) {
+        const instant = Math.max(0, Number(dropped - prevDropped) / dtSec);
         droppedSamples.value = pushSample(droppedSamples.value, instant);
         droppedPerSec.value = avgOf(droppedSamples.value);
       }
-      if (Number.isFinite(errors) && prevErrors !== null) {
-        const instant = Math.max(0, (errors - prevErrors) / dtSec);
+      if (prevErrors !== null) {
+        const instant = Math.max(0, Number(errors - prevErrors) / dtSec);
         errorSamples.value = pushSample(errorSamples.value, instant);
         errorsPerSec.value = avgOf(errorSamples.value);
       }
-      if (Number.isFinite(retries) && prevRetries !== null) {
-        const instant = Math.max(0, (retries - prevRetries) / dtSec);
+      if (prevRetries !== null) {
+        const instant = Math.max(0, Number(retries - prevRetries) / dtSec);
         retrySamples.value = pushSample(retrySamples.value, instant);
         retriesPerSec.value = avgOf(retrySamples.value);
       }
     }
 
-    // Update prev counters only when they are finite.
-    if (Number.isFinite(sent)) prevSent = sent;
-    if (Number.isFinite(dropped)) prevDropped = dropped;
-    if (Number.isFinite(errors)) prevErrors = errors;
-    if (Number.isFinite(retries)) prevRetries = retries;
+    prevSent = sent;
+    prevDropped = dropped;
+    prevErrors = errors;
+    prevRetries = retries;
     prevAt = ts;
 
     // If disconnected, avoid showing stale "throughput" by resetting rates.
@@ -279,27 +278,27 @@ const kpiItems = computed<AnalysisOverviewItem[]>(() => {
       icon: SvgSendIcon,
       title: $t('page.northward.app.observability.messagesSent'),
       totalTitle: $t('page.northward.app.observability.messagesDropped'),
-      totalValue: Number(m?.messagesDropped ?? 0),
+      totalValue: m?.messages_dropped ?? '0',
       totalSuffix: '',
-      value: Number(m?.messagesSent ?? 0),
+      value: m?.messages_sent ?? '0',
       valueSuffix: '',
     },
     {
       icon: SvgDropIcon,
       title: $t('page.northward.app.observability.messagesDropped'),
       totalTitle: $t('page.northward.app.observability.retries'),
-      totalValue: Number(m?.retries ?? 0),
+      totalValue: m?.retries ?? '0',
       totalSuffix: '',
-      value: Number(m?.messagesDropped ?? 0),
+      value: m?.messages_dropped ?? '0',
       valueSuffix: '',
     },
     {
       icon: SvgErrorIcon,
       title: $t('page.northward.app.observability.errors'),
       totalTitle: $t('page.northward.app.observability.retries'),
-      totalValue: Number(m?.retries ?? 0),
+      totalValue: m?.retries ?? '0',
       totalSuffix: '',
-      value: Number(m?.errors ?? 0),
+      value: m?.errors ?? '0',
       valueSuffix: '',
     },
     {
@@ -308,7 +307,7 @@ const kpiItems = computed<AnalysisOverviewItem[]>(() => {
       totalTitle: $t('page.northward.app.observability.connected'),
       totalValue: isConnected.value ? 1 : 0,
       totalSuffix: '',
-      value: Number(m?.avgLatencyMs ?? 0),
+      value: Number(m?.avg_latency_ms ?? 0),
       valueSuffix: 'ms',
     },
   ];
@@ -384,12 +383,12 @@ onBeforeUnmount(() => {
         <DescriptionsItem
           :label="$t('page.northward.app.observability.messagesSent')"
         >
-          {{ snapMetrics?.messagesSent ?? 0 }}
+          {{ snapMetrics?.messages_sent ?? 0 }}
         </DescriptionsItem>
         <DescriptionsItem
           :label="$t('page.northward.app.observability.messagesDropped')"
         >
-          {{ snapMetrics?.messagesDropped ?? 0 }}
+          {{ snapMetrics?.messages_dropped ?? 0 }}
         </DescriptionsItem>
         <DescriptionsItem
           :label="$t('page.northward.app.observability.errors')"
@@ -404,17 +403,17 @@ onBeforeUnmount(() => {
         <DescriptionsItem
           :label="$t('page.northward.app.observability.avgLatencyMs')"
         >
-          {{ (snapMetrics?.avgLatencyMs ?? 0).toFixed(1) }}
+          {{ (snapMetrics?.avg_latency_ms ?? 0).toFixed(1) }}
         </DescriptionsItem>
         <DescriptionsItem
           :label="$t('page.northward.app.observability.lastSent')"
         >
-          {{ snapMetrics?.lastSent ?? '-' }}
+          {{ snapMetrics?.last_sent ?? '-' }}
         </DescriptionsItem>
         <DescriptionsItem
           :label="$t('page.northward.app.observability.lastError')"
         >
-          {{ snapMetrics?.lastError ?? '-' }}
+          {{ snapMetrics?.last_error ?? '-' }}
         </DescriptionsItem>
       </Descriptions>
     </Card>

@@ -74,4 +74,3 @@ description: '给常见场景可复制的 Kafka App 配置示例：遥测上送�
 ```
 
 下行协议见：[`下行 EnvelopeJson`](/northward/downlink/envelope-json)
-

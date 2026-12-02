@@ -10,7 +10,9 @@ description: 'Shared subscription 消费精确 topic 列表；把消息解码为
 - topics：来自 route table 的**精确 topic 列表**
 
 ::: warning
+
 下行 topic 不支持模板/通配/regex。
+
 :::
 
 ---
@@ -40,4 +42,3 @@ Pulsar 的确认语义：
 
 - [`下行 EnvelopeJson`](/northward/downlink/envelope-json)
 - [`下行 MappedJson + Filter`](/northward/downlink/mapped-json)
-

@@ -21,14 +21,15 @@ The plugin will:
 
 You need to configure Device Profile in TB to get:
 
--   `provision_device_key`
--   `provision_device_secret`
+- `provision_device_key`
+- `provision_device_secret`
 
 ![Tb provision](./assets/provision.png)
 
 ::: tip Source of device_name
-In current implementation, `device_name` of ProvisionRequest uses **App Name** (app_name).
-Therefore suggest: Name App as the gateway name you expect to appear in TB (Stable, Operable).
+
+In current implementation, `device_name` of ProvisionRequest uses **App Name** (app_name). Therefore suggest: Name App as the gateway name you expect to appear in TB (Stable, Operable).
+
 :::
 
 ---
@@ -37,20 +38,22 @@ Therefore suggest: Name App as the gateway name you expect to appear in TB (Stab
 
 Provision configuration fields:
 
--   `timeout_ms`: Total timeout for **Entire provision process**
--   `max_retries`: Max retry attempts
-    -   `0` means infinite retry (Until total timeout exhausted)
-    -   `1` means try only once (Return immediately on failure)
--   `retry_delay_ms`: Retry interval
+- `timeout_ms`: Total timeout for **Entire provision process**
+- `max_retries`: Max retry attempts
+  - `0` means infinite retry (Until total timeout exhausted)
+  - `1` means try only once (Return immediately on failure)
+- `retry_delay_ms`: Retry interval
 
 ::: warning
+
 Even if `max_retries=0`, it is constrained by `timeout_ms`, timeout will return Timeout.
+
 :::
 
 ---
 
 ## 4. Common Troubleshooting
 
--   **Always Timeout**: Check if TB enabled provision, port reachable, ACL/Firewall
--   **NotFound/Failure**: device key/secret mismatch, or device with same name already exists in TB
--   **Certificate Mode Failure**: Confirm certificate field format returned by TB (certificate/privateKey) matches gateway parsing
+- **Always Timeout**: Check if TB enabled provision, port reachable, ACL/Firewall
+- **NotFound/Failure**: device key/secret mismatch, or device with same name already exists in TB
+- **Certificate Mode Failure**: Confirm certificate field format returned by TB (certificate/privateKey) matches gateway parsing

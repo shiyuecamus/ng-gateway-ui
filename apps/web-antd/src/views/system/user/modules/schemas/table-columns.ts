@@ -1,16 +1,22 @@
 import type { VxeTableGridOptions } from '@vben/plugins/vxe-table';
-import type { UserInfo } from '@vben/types';
 
 import type { OnActionClickFn } from '#/adapter/vxe-table';
+import type { UserPageRecord } from '#/api/generated/user-page-view';
 
 import { $t } from '@vben/locales';
+
+// Vxe enumerates nested column keys, so its row type only includes visible fields.
+export type UserGridRow = Pick<
+  UserPageRecord,
+  'created_at' | 'email' | 'id' | 'nickname' | 'phone' | 'status' | 'username'
+>;
 
 /**
  * Table columns configuration for tenant package list
  */
 export function useColumns(
-  onActionClick: OnActionClickFn<UserInfo>,
-): VxeTableGridOptions<UserInfo>['columns'] {
+  onActionClick: OnActionClickFn<UserGridRow>,
+): VxeTableGridOptions<UserGridRow>['columns'] {
   return [
     {
       field: 'username',
@@ -34,7 +40,7 @@ export function useColumns(
       slots: { default: 'status' },
     },
     {
-      field: 'createdAt',
+      field: 'created_at',
       formatter: 'formatDateTime',
       title: $t('common.baseInfo.createdAt'),
     },

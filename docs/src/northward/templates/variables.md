@@ -25,19 +25,21 @@ description: '北向 uplink topic/key 模板可用变量：app/device/event/time
 | `channel_name` | string | 通道名称 | Telemetry/Attributes 通过 point meta 推断，缺 meta 或 values 为空时可能取不到 |
 
 ::: tip
+
 对于可能为空的变量，建议用 `default helper` 兜底，避免 topic/key 里出现空段。
+
 :::
 
 ### 1.3 时间分区变量（UTC）
 
 这些变量用于构建按时间分区的 topic（例如写入数据湖）：
 
-| 变量 | 示例 | 说明 |
-| --- | --- | --- |
-| `yyyy` | `2026` | 年（4 位） |
-| `MM` | `01` | 月（2 位） |
-| `dd` | `19` | 日（2 位） |
-| `HH` | `08` | 小时（2 位，UTC） |
+| 变量   | 示例   | 说明              |
+| ------ | ------ | ----------------- |
+| `yyyy` | `2026` | 年（4 位）        |
+| `MM`   | `01`   | 月（2 位）        |
+| `dd`   | `19`   | 日（2 位）        |
+| `HH`   | `08`   | 小时（2 位，UTC） |
 
 示例：
 
@@ -58,4 +60,3 @@ lake.{{yyyy}}.{{MM}}.{{dd}}.{{HH}}.ng.uplink.{{event_kind}}
 
 - 想要稳定 topic：使用 `default` helper
 - 想要快速发现问题：在排障时观察“topic 是否被渲染为空/异常”
-

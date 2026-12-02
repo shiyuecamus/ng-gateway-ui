@@ -11,8 +11,10 @@ description: 'OPC UA Server 的 endpoints、安全模式、PKI 目录结构，�
 - `basic256sha256_sign_encrypt`：SecurityPolicy=Basic256Sha256, MessageSecurityMode=SignAndEncrypt
 
 ::: warning 默认 endpoint
-当前实现把默认 endpoint 设置为 **no_security**（便于首次跑通）。  
+
+当前实现把默认 endpoint 设置为 **no_security**（便于首次跑通）。\
 生产环境强烈建议客户端选择 `basic256sha256_sign_encrypt` 并配置证书信任。
+
 :::
 
 ---
@@ -31,7 +33,9 @@ server 使用一个稳定的 PKI 目录：
 其中 `{plugin_id}` 是该 App 的 id（用于隔离不同实例）。
 
 ::: tip
+
 首次启动时，server 会在缺少证书时自动生成自签名证书（create_sample_keypair=true），降低首次使用门槛。
+
 :::
 
 ---
@@ -62,4 +66,3 @@ server 使用一个稳定的 PKI 目录：
 - 证书贴错格式（PEM marker 不完整 / base64 带了奇怪字符）
 - 证书更新后没重启插件（trusted 目录不会刷新）
 - client 连接到 no_security endpoint 但期望加密（需在客户端选择 secure endpoint）
-

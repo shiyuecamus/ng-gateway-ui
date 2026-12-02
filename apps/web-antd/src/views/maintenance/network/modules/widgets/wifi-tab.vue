@@ -83,7 +83,7 @@ const descColumn = computed(() => (props.isMobile ? 1 : { xs: 1, sm: 2 }));
 const canEditWifiIp = computed(
   () =>
     !props.readOnly &&
-    props.capabilities?.canConfigureInterfaces === true &&
+    props.capabilities?.can_configure_interfaces === true &&
     bestWifiIface.value !== null &&
     bestWifiIface.value !== undefined,
 );
@@ -128,7 +128,9 @@ async function loadWifiInterface() {
         (i: NetworkInterfaceSummary) => i.kind === 'wifi',
       );
       bestWifiIface.value =
-        wifiIfaces.find((i: NetworkInterfaceSummary) => i.linkState === 'up') ??
+        wifiIfaces.find(
+          (i: NetworkInterfaceSummary) => i.link_state === 'up',
+        ) ??
         wifiIfaces[0] ??
         null;
     },
@@ -142,7 +144,7 @@ async function doScan() {
   await handleRequest(
     () => scanWifi(),
     (data: WifiScanResult) => {
-      accessPoints.value = data.accessPoints;
+      accessPoints.value = data.access_points;
       scanStatus.value = data.status;
       scanErrorMessage.value =
         data.status === 'ready' ? '' : (data.message ?? '');
@@ -196,7 +198,7 @@ async function doConnect(request: WifiConnectRequest) {
     },
   );
 
-  if (preflight && (preflight as WifiConnectPreflight).apWillStop) {
+  if (preflight && (preflight as WifiConnectPreflight).ap_will_stop) {
     pendingPreflight.value = preflight;
     pendingRequest.value = request;
     connecting.value = false;
@@ -227,7 +229,7 @@ async function doConnect(request: WifiConnectRequest) {
 async function executeConnect(request: WifiConnectRequest) {
   preflightConfirmOpen.value = false;
   const willLoseConnection =
-    pendingPreflight.value?.connectionWillBeLost === true;
+    pendingPreflight.value?.connection_will_be_lost === true;
   connecting.value = true;
   connectResult.value = 'idle';
   clearTimeout(connectResultTimer);
@@ -292,7 +294,7 @@ async function doDisconnect() {
   disconnectConfirmOpen.value = false;
   disconnecting.value = true;
   await handleRequest(
-    () => disconnectWifi({ disableAutoconnect: true }),
+    () => disconnectWifi({ disable_autoconnect: true }),
     () => {
       wifiStatus.value = null;
       message.success(
@@ -380,33 +382,33 @@ onMounted(async () => {
         <div class="min-w-0 flex-1">
           <div class="flex flex-wrap items-center gap-1.5">
             <span class="truncate text-sm font-semibold">{{
-              bestWifiIface.displayName || bestWifiIface.name
+              bestWifiIface.display_name || bestWifiIface.name
             }}</span>
             <Tag
-              :color="bestWifiIface.linkState === 'up' ? 'success' : 'default'"
+              :color="bestWifiIface.link_state === 'up' ? 'success' : 'default'"
               size="small"
               class="!m-0"
             >
               {{
-                bestWifiIface.linkState === 'up'
+                bestWifiIface.link_state === 'up'
                   ? $t('page.maintenance.network.linkUp')
                   : $t('page.maintenance.network.linkDown')
               }}
             </Tag>
             <Tag
-              v-if="bestWifiIface.connectedSsid"
+              v-if="bestWifiIface.connected_ssid"
               color="blue"
               size="small"
               class="!m-0"
             >
-              {{ bestWifiIface.connectedSsid }}
+              {{ bestWifiIface.connected_ssid }}
             </Tag>
           </div>
           <div
-            v-if="bestWifiIface.macAddress"
+            v-if="bestWifiIface.mac_address"
             class="truncate text-xs text-gray-400"
           >
-            {{ bestWifiIface.macAddress }}
+            {{ bestWifiIface.mac_address }}
           </div>
         </div>
         <div class="shrink-0">
@@ -437,23 +439,23 @@ onMounted(async () => {
         <Descriptions.Item
           :label="$t('page.maintenance.network.wifiConfig.signal')"
         >
-          {{ wifiStatus.signalQuality }}%
+          {{ wifiStatus.signal_quality }}%
           <span
-            v-if="wifiStatus.signalDbm != null"
+            v-if="wifiStatus.signal_dbm != null"
             class="ml-1 text-xs text-gray-400"
           >
-            ({{ wifiStatus.signalDbm }} dBm)
+            ({{ wifiStatus.signal_dbm }} dBm)
           </span>
         </Descriptions.Item>
         <Descriptions.Item
           :label="$t('page.maintenance.network.wifiConfig.ip')"
         >
-          <span class="break-all">{{ wifiStatus.ipAddress ?? '—' }}</span>
+          <span class="break-all">{{ wifiStatus.ip_address ?? '—' }}</span>
         </Descriptions.Item>
         <Descriptions.Item :label="$t('page.maintenance.network.subnetMask')">
           {{
             prefixToSubnetMask(
-              bestWifiIface?.ipv4?.addresses?.[0]?.prefixLength,
+              bestWifiIface?.ipv4?.addresses?.[0]?.prefix_length,
             )
           }}
         </Descriptions.Item>
@@ -504,7 +506,9 @@ onMounted(async () => {
         </Descriptions.Item>
         <Descriptions.Item :label="$t('page.maintenance.network.subnetMask')">
           {{
-            prefixToSubnetMask(bestWifiIface.ipv4?.addresses?.[0]?.prefixLength)
+            prefixToSubnetMask(
+              bestWifiIface.ipv4?.addresses?.[0]?.prefix_length,
+            )
           }}
         </Descriptions.Item>
         <Descriptions.Item :label="$t('page.maintenance.network.gateway')">
@@ -638,15 +642,17 @@ onMounted(async () => {
             >
               <div class="flex w-full items-center gap-3">
                 <IconifyIcon
-                  :icon="signalIcon(item.signalQuality)"
-                  :class="item.isConnected ? 'text-green-500' : 'text-gray-400'"
+                  :icon="signalIcon(item.signal_quality)"
+                  :class="
+                    item.is_connected ? 'text-green-500' : 'text-gray-400'
+                  "
                   class="size-5 shrink-0"
                 />
 
                 <div
                   class="min-w-0 flex-1"
                   @click="
-                    isMobile && !readOnly && !item.isConnected
+                    isMobile && !readOnly && !item.is_connected
                       ? openConnect(item)
                       : undefined
                   "
@@ -656,7 +662,7 @@ onMounted(async () => {
                       item.ssid
                     }}</span>
                     <Tag
-                      v-if="item.isConnected"
+                      v-if="item.is_connected"
                       color="success"
                       size="small"
                       class="!m-0"
@@ -673,12 +679,12 @@ onMounted(async () => {
                     <span class="mx-1">·</span>
                     Ch {{ item.channel }}
                     <span class="mx-1">·</span>
-                    {{ item.signalQuality }}%
+                    {{ item.signal_quality }}%
                   </div>
                 </div>
 
                 <Button
-                  v-if="!readOnly && !item.isConnected"
+                  v-if="!readOnly && !item.is_connected"
                   size="small"
                   @click="openConnect(item)"
                 >
@@ -827,13 +833,13 @@ onMounted(async () => {
 }
 
 .wifi-list-item--mobile:active {
-  background-color: rgba(0, 0, 0, 0.04);
+  background-color: rgb(0 0 0 / 4%);
 }
 
 .wifi-connect-sheet :deep(.ant-drawer-content-wrapper),
 .wifi-confirm-sheet :deep(.ant-drawer-content-wrapper) {
-  border-radius: 12px 12px 0 0;
   max-height: 80vh;
+  border-radius: 12px 12px 0 0;
 }
 
 .wifi-connect-sheet :deep(.ant-drawer-body),

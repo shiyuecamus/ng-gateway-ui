@@ -13,9 +13,11 @@ description: '北向上行支持四种 payload：EnvelopeJson、Kv、TimeseriesR
 | **MappedJson** | 平台字段/结构不匹配，需要声明式改造 | 无需写代码即可变形 | 需要理解 JMESPath；规则复杂时可读性下降 |
 
 ::: tip 经验法则
+
 - 对接初期：用 **EnvelopeJson**（最容易排障）
 - 追求吞吐/落湖：用 **TimeseriesRows** 或 **Kv**
 - 需要对接平台自定义结构：用 **MappedJson**
+
 :::
 
 ---
@@ -26,4 +28,3 @@ payload 负责“消息体长什么样”，topic/key 负责“消息去哪儿�
 
 - 模板语法：[`模板语法（Handlebars）`](/northward/templates/handlebars)
 - 模板变量：[`模板变量表`](/northward/templates/variables)
-

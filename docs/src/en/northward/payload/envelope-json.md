@@ -7,9 +7,9 @@ description: 'Northward default payload: boot_contract + event.kind + envelope(m
 
 EnvelopeJson pursues three things:
 
--   **Stable**: wire format requires `boot_contract: "boot"`
--   **Routable**: `event.kind` is a stable discriminator field (Required for mixed topic scenarios)
--   **Payload untagged**: Business data is placed in `payload.data`, no longer nested enum tag, reducing coupling
+- **Stable**: wire format requires `boot_contract: "boot"`
+- **Routable**: `event.kind` is a stable discriminator field (Required for mixed topic scenarios)
+- **Payload untagged**: Business data is placed in `payload.data`, no longer nested enum tag, reducing coupling
 
 ---
 
@@ -31,8 +31,9 @@ EnvelopeJson pursues three things:
 ```
 
 ::: tip Important Constraint
-`payload.data` internally **will not have enum tag again** (e.g., shape like `{"Telemetry": {...}}` will not appear).
-**The only discriminator field is `event.kind`**.
+
+`payload.data` internally **will not have enum tag again** (e.g., shape like `{"Telemetry": {...}}` will not appear). **The only discriminator field is `event.kind`**.
+
 :::
 
 ---
@@ -41,22 +42,24 @@ EnvelopeJson pursues three things:
 
 ### 3.1 uplink (Gateway → Platform)
 
--   `device_connected`
--   `device_disconnected`
--   `telemetry`
--   `attributes`
--   `alarm`
--   `rpc_response`
--   `write_point_response`
+- `device_connected`
+- `device_disconnected`
+- `telemetry`
+- `attributes`
+- `alarm`
+- `rpc_response`
+- `write_point_response`
 
 ### 3.2 downlink (Platform → Gateway)
 
--   `write_point`
--   `command_received`
--   `rpc_response_received`
+- `write_point`
+- `command_received`
+- `rpc_response_received`
 
 ::: warning
+
 Different plugins may only implement some of these event types. You should refer to specific plugin documentation.
+
 :::
 
 ---
@@ -65,9 +68,9 @@ Different plugins may only implement some of these event types. You should refer
 
 `envelope` field is optional (downlink minimal input can be without it), uplink usually carries:
 
--   `ts_ms`: Millisecond timestamp (Telemetry/Attributes use collection time; Online/Offline events may use "Current Time")
--   `app`: app id/name/plugin_type
--   `device`: device id/name/type (`type` of Telemetry/Attributes may be empty)
+- `ts_ms`: Millisecond timestamp (Telemetry/Attributes use collection time; Online/Offline events may use "Current Time")
+- `app`: app id/name/plugin_type
+- `device`: device id/name/type (`type` of Telemetry/Attributes may be empty)
 
 ---
 
@@ -76,5 +79,7 @@ Different plugins may only implement some of these event types. You should refer
 Specific fields of `payload.data` depend on event type (Corresponding to specific structure of `NorthwardData` or `NorthwardEvent`).
 
 ::: tip Best Practice
+
 In initial integration, fix using EnvelopeJson first, make the link run through and stable observable; confirm correct before considering Kv/TimeseriesRows/MappedJson.
+
 :::

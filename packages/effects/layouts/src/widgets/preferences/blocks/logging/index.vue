@@ -5,14 +5,14 @@ import { $t } from '@vben/locales';
 
 import { VbenButton } from '@vben-core/shadcn-ui';
 
-import { useV1Api } from '../../api/v1';
+import { useBootApi } from '../../api/boot';
 import LoggingCleanup from './logging-cleanup.vue';
 import LoggingControl from './logging-control.vue';
 import LoggingFiles from './logging-files.vue';
 import LoggingOutput from './logging-output.vue';
 import LoggingRuntime from './logging-runtime.vue';
 
-const { request } = useV1Api();
+const { request } = useBootApi();
 
 const overview = ref<any | null>(null);
 const overviewLoading = ref(false);
@@ -79,7 +79,10 @@ reloadOverview();
           :initial-view="overview.loggingRuntime"
           :auto-load="false"
         />
-        <LoggingControl :initial-view="overview.loggingControl" :auto-load="false" />
+        <LoggingControl
+          :initial-view="overview.loggingControl"
+          :auto-load="false"
+        />
         <LoggingFiles />
         <LoggingOutput
           class="col-span-full"
@@ -94,4 +97,3 @@ reloadOverview();
     </div>
   </div>
 </template>
-

@@ -46,7 +46,7 @@ kubectl get svc -n ng
 
 当 Service 类型为 `ClusterIP` 且你暂时不想配置 Ingress/NodePort 时，推荐使用 `kubectl port-forward` 在本机临时打开访问通道（适合开发/排障）。
 
-1) 找到网关 Service 名：
+1. 找到网关 Service 名：
 
 ```bash
 kubectl get svc -n ng
@@ -56,7 +56,7 @@ kubectl get svc -n ng
 
 - `ng-gateway-service`
 
-2) 端口转发（将集群内端口映射到本机 `8978/8979`，与 Docker/macOS 默认端口对齐）：
+2. 端口转发（将集群内端口映射到本机 `8978/8979`，与 Docker/macOS 默认端口对齐）：
 
 ```bash
 # HTTP（本机 8978 -> 集群 service 8978）
@@ -66,7 +66,7 @@ kubectl -n ng port-forward svc/ng-gateway-service 8978:8978
 kubectl -n ng port-forward svc/ng-gateway-service 8979:8979
 ```
 
-3) 健康检查与访问：
+3. 健康检查与访问：
 
 ```bash
 curl -fsS "http://127.0.0.1:8978/health" && echo
@@ -77,8 +77,10 @@ curl -fsS "http://127.0.0.1:8978/health" && echo
 - **默认账号/密码**：`system_admin / system_admin`
 
 ::: warning 注意事项
+
 - `port-forward` 默认只监听 `127.0.0.1`；如果你确实需要从局域网其他机器访问，可加 `--address 0.0.0.0`（请评估安全风险）。
 - 如果你修改了 Chart 的 `gateway.config.web.port` / `gateway.config.web.tls.port`，请同步修改上面命令右侧的目标端口（例如 `8978:<web.port>`）。
+
 :::
 
 ### 3.2 查看日志
@@ -150,5 +152,7 @@ helm uninstall ng-gateway -n ng
 ```
 
 ::: warning 注意
+
 PVC 默认不会被删除，以防止数据丢失。如果需要彻底清除，请手动删除 PVC。
+
 :::

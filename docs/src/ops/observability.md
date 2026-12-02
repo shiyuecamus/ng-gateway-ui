@@ -26,13 +26,13 @@ NG Gateway 的可观测性由 4 条链路组成（从轻到重）：
 
 ## 1. 快速开始：你应该从哪里看？
 
-- **网关总览（Dashboard）**：看资源、连接率、采集平均耗时、网络吞吐  
+- **网关总览（Dashboard）**：看资源、连接率、采集平均耗时、网络吞吐
   - UI：仪表盘 / 网关总览（对应 WS `scope=global`）
-- **南向通道观测（Channel Observability）**：看 TX/RX、延迟、成功率、采集超时、上报 drops  
+- **南向通道观测（Channel Observability）**：看 TX/RX、延迟、成功率、采集超时、上报 drops
   - UI：南向 / 通道 / 观测（对应 WS `scope=channel + device`）
-- **北向 App 观测（App Observability）**：看发送、drops、errors、retries、平均延迟  
+- **北向 App 观测（App Observability）**：看发送、drops、errors、retries、平均延迟
   - UI：北向 / App / 观测（对应 WS `scope=app`）
-- **设备实时监控（Realtime Monitor）**：看某设备 telemetry/attributes 的最新快照与变化  
+- **设备实时监控（Realtime Monitor）**：看某设备 telemetry/attributes 的最新快照与变化
   - UI：运维 / 数据监控（对应 WS `GET /api/ws/monitor`）
 
 当你面对一次故障，建议固定一个顺序（SOP）：
@@ -47,15 +47,17 @@ NG Gateway 的可观测性由 4 条链路组成（从轻到重）：
 ## 2. Endpoint 总览
 
 | 能力 | Endpoint | 用途 | 典型消费者 |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | Health | `GET /health` | 存活探针（LB/K8s readiness/liveness） | K8s Probe / 负载均衡 |
 | Prometheus metrics | `GET /metrics` | 标准 Prometheus exposition（Pull） | Prometheus / VictoriaMetrics |
 | UI 聚合指标（WS） | `GET /api/ws/metrics` | UI 实时指标（低基数快照） | Web UI |
 | 设备快照（WS） | `GET /api/ws/monitor` | 设备 telemetry/attributes 实时查看（排障） | Web UI / 工具脚本 |
 
 ::: warning 安全建议
+
 - **`/metrics` 建议只对集群内 Prometheus 开放**（NetworkPolicy / SecurityGroup / Ingress ACL），避免被外部探测/刷爆。
 - **`/api/ws/*` 属于管理面**，通常需要登录态/鉴权；不要暴露到公网。
+
 :::
 
 ---
@@ -69,7 +71,9 @@ NG Gateway 的可观测性由 4 条链路组成（从轻到重）：
 - **scrape-time refresh**：系统资源与队列深度在 scrape 时刷新，保证 Pull 看到的是“新鲜值”
 
 ::: tip
+
 这保证了：Prometheus 指标既能做`告警`，又不会在大规模设备/点位场景把 TSDB `撑爆`。
+
 :::
 
 ### 3.2 指标字典
@@ -193,8 +197,11 @@ histogram_quantile(
 ---
 
 ## 4. UI 聚合指标
+
 ::: warning
+
 实时概览，不替代 Prometheus
+
 :::
 
 `/api/ws/metrics` 设计目标是：在 UI 中提供 **低基数、可解释、可控成本** 的实时可视化，而不是把所有 Prometheus 指标“搬进浏览器”。
@@ -225,7 +232,7 @@ histogram_quantile(
 
 ### 4.2 你在页面上看到的值从哪里来?
 
-- Dashboard 的 `CPU/内存/磁盘/网络吞吐` 来自 `GatewayStatusSnapshot.systemInfo + metrics.*`（由 MetricsHub 统一生成）
+- Dashboard 的 `CPU/内存/磁盘/网络吞吐` 来自 `GatewayStatusSnapshot.system_info + metrics.*`（由 MetricsHub 统一生成）
 - Channel Observability 的：
   - `TX/RX Bps`：由 `bytesSent/bytesReceived` 累计值在前端做差分得到
   - `avg latency`：来自 `averageResponseTime`（后端以 EWMA/last 构建）
@@ -239,7 +246,7 @@ histogram_quantile(
 
 ## 5. 设备实时快照
 
-`/api/ws/monitor` 的目标是让你在现场排障时快速回答：“网关是否采集到最新值？”  
+`/api/ws/monitor` 的目标是让你在现场排障时快速回答：“网关是否采集到最新值？”\
 它以设备为单位订阅，并推送两类数据：
 
 - `telemetry`
@@ -247,7 +254,7 @@ histogram_quantile(
 
 ### 5.1 合并/限速（为什么你不会被点位刷屏）
 
-服务端会把同一设备在短窗口内的更新 **合并后再推送**（当前窗口为 200ms），避免“每点一帧”导致 UI 卡死。  
+服务端会把同一设备在短窗口内的更新 **合并后再推送**（当前窗口为 200ms），避免“每点一帧”导致 UI 卡死。\
 前端也会以 200ms 做 UI 触发节流，确保表格刷新成本可控。
 
 > 这也意味着：Realtime Monitor 是“近实时”，不是示波器；它用于排障与验证，而不是做毫秒级对账。
@@ -299,4 +306,3 @@ histogram_quantile(
 
 - **误区 3：全局 DEBUG/TRACE 当作常态**  
   会带来编码/IO/磁盘的不可控成本。请使用 per-channel/per-app 的 TTL override。
-

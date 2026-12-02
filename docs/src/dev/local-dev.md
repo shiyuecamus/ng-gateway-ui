@@ -13,11 +13,12 @@ description: 推荐的本地开发姿势：后端用 cargo xtask，前端/文档
 - **Web UI（管理台）**：用 `pnpm dev:antd` 启动 Vite dev server，使用 proxy 联调后端
 
 :::: tip 为什么不建议开发期频繁 build UI？ `cargo xtask build` 默认会 build UI 并打包，这更偏向“集成构建/发布”。
+
 开发期 UI 频繁改动时，建议直接用 dev server（HMR + 更快的增量构建），只在需要验证“网关内置 UI 静态资源”时再走一次 UI build。::::
 
 ## 0. 前置条件
 
-请先完成：[`源码编译安装`](../install/source-build.md) 里的 **Rust 工具链** 与 **系统依赖**。  
+请先完成：[`源码编译安装`](../install/source-build.md) 里的 **Rust 工具链** 与 **系统依赖**。\
 UI/Docs 还需要 Node + pnpm（版本要求见 `ng-gateway-ui/package.json` 的 `engines`）。
 
 ## 1. 启动网关后端
@@ -73,7 +74,7 @@ pnpm dev:antd
 
 ### 3.1 不要在错误的目录运行网关
 
-如果你不在仓库根目录启动，默认相对路径可能失效（例如 `gateway.toml`、`./drivers`、`./plugins`、`./data`）。  
+如果你不在仓库根目录启动，默认相对路径可能失效（例如 `gateway.toml`、`./drivers`、`./plugins`、`./data`）。\
 最稳妥的方式是：**永远在仓库根目录运行**，或显式使用 `--config` 指定配置文件全路径。
 
 ### 3.2 UI 静态资源由网关提供 vs dev server

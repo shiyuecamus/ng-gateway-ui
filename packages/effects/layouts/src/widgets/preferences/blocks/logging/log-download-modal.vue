@@ -1,4 +1,9 @@
 <script setup lang="ts">
+import type { SystemLogCleanupRequest } from './generated/system-log-cleanup-request';
+import type { SystemLogCleanupView } from './generated/system-log-cleanup-view';
+import type { SystemLogDownloadRequest } from './generated/system-log-download-request';
+import type { LogFileView, SystemLogsView } from './generated/system-logs-view';
+
 import { computed, onMounted, ref } from 'vue';
 
 import { $t } from '@vben/locales';
@@ -6,24 +11,7 @@ import { preferences } from '@vben/preferences';
 
 import { VbenButton, VbenCheckbox } from '@vben-core/shadcn-ui';
 
-import { useV1Api } from '../../api/v1';
-
-type LogFileInfo = {
-  modifiedAt: number;
-  name: string;
-  required?: boolean;
-  size: number;
-};
-
-type LogFilesListResponse = {
-  files: LogFileInfo[];
-};
-
-type CleanupLogFilesResponse = {
-  deleted: LogFileInfo[];
-  freedBytes: number;
-  protectedActive: boolean;
-};
+import { useBootApi } from '../../api/boot';
 
 const emit = defineEmits<{
   /**
@@ -35,21 +23,21 @@ const loading = ref(false);
 const downloading = ref(false);
 const cleaning = ref(false);
 const error = ref<string>('');
-const files = ref<LogFileInfo[]>([]);
+const files = ref<LogFileView[]>([]);
 const selectedFiles = ref<Set<string>>(new Set());
 const dryRun = ref(true);
-const cleanupReport = ref<CleanupLogFilesResponse | null>(null);
+const cleanupReport = ref<null | SystemLogCleanupView>(null);
 
 const hasSelection = computed(() => selectedFiles.value.size > 0);
 
-const { request, requestRaw } = useV1Api();
+const { request, requestRaw } = useBootApi();
 
 async function loadFiles() {
   loading.value = true;
   error.value = '';
   cleanupReport.value = null;
   try {
-    const data = await request<LogFilesListResponse>(
+    const data = await request<SystemLogsView>(
       'GET',
       '/system/settings/logging_files',
     );
@@ -88,17 +76,30 @@ function setFileSelected(fileName: string, selected: boolean) {
   selectedFiles.value = next;
 }
 
-function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(2)} KB`;
-  if (bytes < 1024 * 1024 * 1024)
-    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+function formatFileSize(value: string): string {
+  const bytes = BigInt(value);
+  const kilobyte = 1024n;
+  const megabyte = kilobyte * kilobyte;
+  const gigabyte = megabyte * kilobyte;
+  if (bytes < kilobyte) return `${bytes} B`;
+  let unit = kilobyte;
+  let label = 'KB';
+  if (bytes >= gigabyte) {
+    unit = gigabyte;
+    label = 'GB';
+  } else if (bytes >= megabyte) {
+    unit = megabyte;
+    label = 'MB';
+  }
+  const hundredths = (bytes * 100n + unit / 2n) / unit;
+  return `${hundredths / 100n}.${String(hundredths % 100n).padStart(2, '0')} ${label}`;
 }
 
-function formatDate(timestamp: number): string {
-  if (timestamp === 0) return '-';
-  const date = new Date(timestamp);
+function formatDate(timestamp: string): string {
+  const milliseconds = Number(timestamp);
+  if (milliseconds === 0 || !Number.isSafeInteger(milliseconds)) return '-';
+  const date = new Date(milliseconds);
+  if (Number.isNaN(date.getTime())) return '-';
   return date.toLocaleString(preferences.app.locale || 'zh-CN');
 }
 
@@ -109,10 +110,11 @@ async function download() {
   error.value = '';
 
   try {
+    const body: SystemLogDownloadRequest = { files: [...selectedFiles.value] };
     const resp = await requestRaw(
       'POST',
       '/system/settings/logging_files/download',
-      { files: [...selectedFiles.value] },
+      body,
     );
 
     if (!resp.ok) {
@@ -186,14 +188,6 @@ async function download() {
   }
 }
 
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(2)} KB`;
-  if (bytes < 1024 * 1024 * 1024)
-    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
-}
-
 async function cleanup() {
   if (cleaning.value) return;
   cleaning.value = true;
@@ -201,13 +195,14 @@ async function cleanup() {
   cleanupReport.value = null;
 
   try {
-    const data = await request<CleanupLogFilesResponse>(
+    const body: SystemLogCleanupRequest = { dry_run: dryRun.value };
+    const data = await request<SystemLogCleanupView>(
       'POST',
       '/system/settings/logging_files/cleanup',
-      { dryRun: dryRun.value },
+      body,
     );
-    cleanupReport.value = data;
     await loadFiles();
+    cleanupReport.value = data;
   } catch (error_: any) {
     error.value = error_?.message ?? String(error_);
   } finally {
@@ -240,7 +235,7 @@ defineExpose({
       <div class="mt-1">
         {{ $t('preferences.system.loggingFiles.cleanupFreed') }}:
         <span class="text-foreground font-mono">{{
-          formatBytes(cleanupReport.freedBytes)
+          formatFileSize(cleanupReport.freed_bytes)
         }}</span>
       </div>
       <div class="mt-1">
@@ -249,7 +244,10 @@ defineExpose({
           cleanupReport.deleted.length
         }}</span>
       </div>
-      <div v-if="cleanupReport.protectedActive" class="mt-1 text-amber-800">
+      <div
+        v-if="cleanupReport.protected_active?.length"
+        class="mt-1 text-amber-800"
+      >
         {{ $t('preferences.system.loggingFiles.cleanupProtectedActive') }}
       </div>
     </div>
@@ -290,16 +288,21 @@ defineExpose({
             <span class="font-medium">{{ file.name }}</span>
           </div>
           <div class="text-muted-foreground mt-1 text-xs">
-            {{ formatFileSize(file.size) }} · {{ formatDate(file.modifiedAt) }}
+            {{ formatFileSize(file.size) }} · {{ formatDate(file.modified_at) }}
           </div>
         </div>
       </div>
     </div>
 
-    <div class="flex flex-wrap items-center justify-between gap-2 border-t pt-4">
+    <div
+      class="flex flex-wrap items-center justify-between gap-2 border-t pt-4"
+    >
       <div class="text-muted-foreground flex items-center gap-2 text-xs">
-        <VbenCheckbox v-model="dryRun" />
-        <span>{{ $t('preferences.system.loggingFiles.dryRun') }}</span>
+        <VbenCheckbox v-model="dryRun">
+          <span class="text-xs">
+            {{ $t('preferences.system.loggingFiles.dryRun') }}
+          </span>
+        </VbenCheckbox>
       </div>
       <div class="flex justify-end gap-2">
         <VbenButton
@@ -307,8 +310,12 @@ defineExpose({
           :disabled="cleaning || downloading"
           @click="cleanup"
         >
-          <span v-if="cleaning">{{ $t('preferences.system.loggingFiles.cleaning') }}</span>
-          <span v-else>{{ $t('preferences.system.loggingFiles.cleanup') }}</span>
+          <span v-if="cleaning">{{
+            $t('preferences.system.loggingFiles.cleaning')
+          }}</span>
+          <span v-else>{{
+            $t('preferences.system.loggingFiles.cleanup')
+          }}</span>
         </VbenButton>
         <VbenButton
           variant="outline"
@@ -318,11 +325,12 @@ defineExpose({
           {{ $t('common.cancel') }}
         </VbenButton>
         <VbenButton :disabled="!hasSelection || downloading" @click="download">
-          <span v-if="downloading">{{ $t('preferences.system.log.downloading') }}</span>
+          <span v-if="downloading">{{
+            $t('preferences.system.log.downloading')
+          }}</span>
           <span v-else>{{ $t('preferences.system.log.download') }}</span>
         </VbenButton>
       </div>
     </div>
   </div>
 </template>
-

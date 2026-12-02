@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import type { VbenFormProps } from '@vben/common-ui';
-import type { DriverInfo } from '@vben/types';
+
+import type { DriverGridRow } from './modules/schemas/table-columns';
 
 import type { OnActionClickParams, VxeGridProps } from '#/adapter/vxe-table';
 
@@ -11,6 +12,7 @@ import { DriverTemplateEntity, EntityType } from '@vben/types';
 
 import { Button, message } from 'ant-design-vue';
 
+import { gridPageTotal } from '#/adapter/page-total';
 import { useVbenVxeGrid } from '#/adapter/vxe-table';
 import {
   downloadDriverTemplate,
@@ -34,7 +36,7 @@ const formOptions: VbenFormProps = {
   submitOnEnter: false,
 };
 
-const gridOptions: VxeGridProps<DriverInfo> = {
+const gridOptions: VxeGridProps<DriverGridRow> = {
   checkboxConfig: {
     highlight: true,
     labelField: 'name',
@@ -52,11 +54,17 @@ const gridOptions: VxeGridProps<DriverInfo> = {
     },
     ajax: {
       query: async ({ page }, formValues) => {
-        return await fetchDriverPage({
-          page: page.currentPage,
-          pageSize: page.pageSize,
-          ...formValues,
+        const { total, ...result } = await fetchDriverPage({
+          page: String(page.currentPage),
+          page_size: String(page.pageSize),
+          name: formValues?.name,
+          driver_type: formValues?.driver_type,
+          source: formValues?.source,
+          os_type: formValues?.os_type,
+          os_arch: formValues?.os_arch,
         });
+        const records: DriverGridRow[] = result.records;
+        return { ...result, records, total: gridPageTotal(total) };
       },
     },
   },
@@ -80,7 +88,11 @@ const [InstallDriverModal, installDriverModalApi] = useVbenModal({
 
 // removed template download modal
 
-function onActionClick({ code, row, extra }: OnActionClickParams<DriverInfo>) {
+function onActionClick({
+  code,
+  row,
+  extra,
+}: OnActionClickParams<DriverGridRow>) {
   switch (code) {
     case 'templateDownload': {
       handleTemplateDownload(row, extra?.menuKey);
@@ -100,14 +112,14 @@ const handleInstall = () => {
   installDriverModalApi.open();
 };
 
-async function handleTemplateDownload(row: DriverInfo, menuKey?: string) {
+async function handleTemplateDownload(row: DriverGridRow, menuKey?: string) {
   const entity =
     DriverTemplateEntity[menuKey as keyof typeof DriverTemplateEntity];
   if (!entity) return;
-  await downloadDriverTemplate(row.id, row.driverType, entity);
+  await downloadDriverTemplate(row.id, row.driver_type, entity);
 }
 
-const handleUninstall = async (row: DriverInfo) => {
+const handleUninstall = async (row: DriverGridRow) => {
   confirm({
     content: $t('page.southward.driver.uninstallTips'),
     icon: 'warning',

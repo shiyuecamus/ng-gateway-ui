@@ -1,6 +1,8 @@
 <script lang="ts" setup>
 import type { IdType, PointInfo } from '@vben/types';
 
+import type { PointGridRow } from '../schemas/table-columns';
+
 import type { OnActionClickParams, VxeGridProps } from '#/adapter/vxe-table';
 
 import { nextTick } from 'vue';
@@ -13,6 +15,7 @@ import { EntityType } from '@vben/types';
 
 import { Button, message } from 'ant-design-vue';
 
+import { gridPageTotal } from '#/adapter/page-total';
 import { useVbenVxeGrid } from '#/adapter/vxe-table';
 import {
   batchDeletePoint,
@@ -51,10 +54,9 @@ const [Modal, modalApi] = useVbenModal({
   },
 });
 
-const gridOptions: VxeGridProps<PointInfo> = {
+const gridOptions: VxeGridProps<PointGridRow> = {
   checkboxConfig: {
     highlight: true,
-    labelField: 'name',
   },
   columns: usePointColumns(onActionClick),
   exportConfig: {},
@@ -70,14 +72,23 @@ const gridOptions: VxeGridProps<PointInfo> = {
     ajax: {
       query: async ({ page, sort }, formValues) => {
         const { deviceId } = modalApi.getData<{ deviceId: IdType }>();
-        return await fetchPointPage({
-          page: page.currentPage,
-          pageSize: page.pageSize,
-          deviceId,
-          sortBy: sort.field || undefined,
-          sortOrder: sort.order || undefined,
-          ...formValues,
+        const { total, ...result } = await fetchPointPage({
+          page: String(page.currentPage),
+          page_size: String(page.pageSize),
+          device_id: deviceId,
+          sort_by: sort.field || undefined,
+          sort_order:
+            sort.order === 'asc' || sort.order === 'desc'
+              ? sort.order
+              : undefined,
+          name: formValues?.name,
+          key: formValues?.key,
+          type: formValues?.type,
+          data_type: formValues?.dataType,
+          access_mode: formValues?.accessMode,
         });
+        const records: PointGridRow[] = result.records;
+        return { ...result, records, total: gridPageTotal(total) };
       },
     },
     sort: true,
@@ -121,7 +132,7 @@ const [Grid, gridApi] = useVbenVxeGrid({
   gridOptions,
 });
 
-function onActionClick({ code, row }: OnActionClickParams<PointInfo>) {
+function onActionClick({ code, row }: OnActionClickParams<PointGridRow>) {
   switch (code) {
     case 'delete': {
       handleDelete(row);
@@ -158,7 +169,7 @@ const handleCreate = () => {
     .open();
 };
 
-const handleEdit = (row: PointInfo) => {
+const handleEdit = (row: PointGridRow) => {
   const { deviceId, driverId } = modalApi.getData<{
     deviceId: IdType;
     driverId: IdType;
@@ -177,7 +188,7 @@ const handleEdit = (row: PointInfo) => {
     .open();
 };
 
-const handleDelete = async (row: PointInfo) => {
+const handleDelete = async (row: PointGridRow) => {
   confirm({
     content: $t('common.action.deleteConfirm', {
       entityType: $t(`entity.${EntityType.POINT.toLowerCase()}`),
@@ -201,7 +212,7 @@ const handleDelete = async (row: PointInfo) => {
 };
 
 const handleBatchDelete = async () => {
-  const records = gridApi.getCheckboxRecords() as PointInfo[];
+  const records = gridApi.getCheckboxRecords() as PointGridRow[];
   if (records.length === 0) {
     message.warning($t('common.action.selectData') as string);
     return;
@@ -266,7 +277,24 @@ const handleFormSubmit = async (
         },
       )
     : handleRequest(
-        () => updatePoint({ ...payload, id } as PointInfo),
+        () =>
+          updatePoint({
+            id: Number(id),
+            device_id: Number(payload.deviceId),
+            name: payload.name,
+            key: payload.key,
+            type: payload.type,
+            data_type: payload.dataType,
+            access_mode: payload.accessMode,
+            unit: payload.unit ?? null,
+            min_value: payload.minValue ?? null,
+            max_value: payload.maxValue ?? null,
+            transform_data_type: payload.transformDataType ?? null,
+            transform_scale: payload.transformScale ?? null,
+            transform_offset: payload.transformOffset ?? null,
+            transform_negate: payload.transformNegate ?? false,
+            driver_config: payload.driverConfig,
+          }),
         async () => {
           formDrawerApi.close();
           message.success($t('common.action.updateSuccess'));

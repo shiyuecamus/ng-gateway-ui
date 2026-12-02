@@ -14,7 +14,9 @@ NG Gateway 的南向体系不仅仅是“把设备接上来”，而是一个专
 南向负责把“现实世界的设备/总线/控制器”稳定接入网关，并把读写结果标准化为统一的 `NorthwardData` 进入核心管线与北向。它的目标是**可靠、可观测、可扩展、性能优先**。
 
 ::: warning 设计原则
+
 **南向只解决“如何连接、如何采集、如何编解码、如何容错”**；不要在 driver 里绑定北向协议、业务规则或平台差异。
+
 :::
 
 ## 心智模型
@@ -39,20 +41,24 @@ NG Gateway 的南向体系不仅仅是“把设备接上来”，而是一个专
 - **适用场景**：Modbus/S7 等“读寄存器/读变量”为主的协议；或现场要求固定周期采集。
 - **触发机制**：当且仅当 channel 的 `collection_type == Collection` 时，该 channel 才会被 `Collector` 拉起轮询任务；`period` 决定 tick 周期。
 - **核心链路**：
-  - `Collector` 按 channel tick → 拉取 device/points → 按 `driver.collection_group_key()` 做物理分组（同 driver 实例内）  
-  - 每个 group：调用 `driver.collect_data(items_in_group)`（批量采集）  
+  - `Collector` 按 channel tick → 拉取 device/points → 按 `driver.collection_group_key()` 做物理分组（同 driver 实例内）
+  - 每个 group：调用 `driver.collect_data(items_in_group)`（批量采集）
   - 返回 `Vec<NorthwardData>`（仍按业务 device 输出）→ 逐条发送到 core 的 **bounded mpsc**（数据转发队列）
   - `Gateway` forwarding task 从队列 `recv` → 广播给实时监控（realtime hub）→ `NorthwardManager::route`（快照/变化过滤 + 按“北向 app 订阅”路由到各 app）
 
 ::: tip 关键语义
+
 Polling 的“调度者”是 core 的 `Collector`，driver 只实现“如何高效读点位与解析”。
+
 :::
 
 #### 1.1 Grouped collection 的语义
 
 ::: warning 强烈建议
-把本小节当成“概览入口”，详细设计、并发/超时语义、以及各驱动实际用法请阅读：  
+
+把本小节当成“概览入口”，详细设计、并发/超时语义、以及各驱动实际用法请阅读：\
 [Group Collection（分组采集）设计与各驱动用法](./group-collection.md)。
+
 :::
 
 Grouped collection（也称 **Group Collection**）用于解决一个常见建模场景：**同一条物理会话/连接下，为了业务组织把点位拆成多个业务 Device**（例如同一 PLC / 同一 OPC UA endpoint、或同一 Modbus slave 被拆为多个业务设备）。
@@ -84,12 +90,14 @@ Grouped collection（也称 **Group Collection**）用于解决一个常见建�
 - **适用场景**：OPC UA subscription、IEC104 主动上送、DNP3 SOE、任何协议的异步事件/变化上报。
 - **触发机制**：driver 在 `start()` 后自行建立订阅/监听/接收循环，遇到数据时直接 publish。
 - **核心链路（按实现）**：
-  - 网关在创建 driver 时，会通过 `SouthwardInitContext` 注入一个 `publisher: Arc<dyn NorthwardPublisher>`  
-  - driver 在内部任务里调用 `publisher.try_publish(Arc<NorthwardData>)`（非阻塞，背压通过错误返回）  
+  - 网关在创建 driver 时，会通过 `SouthwardInitContext` 注入一个 `publisher: Arc<dyn NorthwardPublisher>`
+  - driver 在内部任务里调用 `publisher.try_publish(Arc<NorthwardData>)`（非阻塞，背压通过错误返回）
   - 数据进入同一条 core 转发队列 → forwarding task → `NorthwardManager::route`（与 Polling 完全一致）
 
 ::: tip 关键语义
+
 Subscription不是由 `Collector` 调度；它属于 driver 的“会话层/协议层”职责，core 只提供一个高性能的 publish 入口与后续统一路由。
+
 :::
 
 ## 反向路径

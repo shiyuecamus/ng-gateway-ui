@@ -36,8 +36,7 @@ description: 'NG Gateway 网络调试产品文档：Ping（ICMP/TCP）、TCP 连
 - `samples[]`：每个序号的 OK/FAIL 与 RTT/错误
 - `note`：当检测到常见权限问题（例如容器缺少 `CAP_NET_RAW`）时会给出提示
 
-![Net debug icmp result](./assets/net-debug-icmp-result.png)
-![Net debug tcp result](./assets/net-debug-tcp-result.png)
+![Net debug icmp result](./assets/net-debug-icmp-result.png) ![Net debug tcp result](./assets/net-debug-tcp-result.png)
 
 ### 常见问题
 

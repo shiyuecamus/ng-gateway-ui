@@ -2,7 +2,10 @@ import type { GooseSourceRequest } from '#/api/core/engineering';
 
 import { describe, expect, it } from 'vitest';
 
-import { describeFailure, validNamespaceBasis } from '#/views/southward/channel/modules/widgets/engineering-evidence';
+import {
+  describeFailure,
+  validNamespaceBasis,
+} from '#/views/southward/channel/modules/widgets/engineering-evidence';
 
 const digest = (value: string) => value.repeat(64);
 type Selection = {

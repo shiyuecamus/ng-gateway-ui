@@ -6,9 +6,9 @@ title: Helm Installation
 
 ## 1. Prerequisites
 
--   **Kubernetes** 1.19+
--   **Helm** 3.8+ (Supports OCI)
--   **PV/PVC** Support (For data persistence)
+- **Kubernetes** 1.19+
+- **Helm** 3.8+ (Supports OCI)
+- **PV/PVC** Support (For data persistence)
 
 ## 2. Install Chart
 
@@ -46,7 +46,7 @@ kubectl get svc -n ng
 
 When the Service type is `ClusterIP` and you don't want to configure Ingress/NodePort temporarily, it is recommended to use `kubectl port-forward` to open an access channel locally (suitable for development/troubleshooting).
 
-1) Find Gateway Service Name:
+1. Find Gateway Service Name:
 
 ```bash
 kubectl get svc -n ng
@@ -54,9 +54,9 @@ kubectl get svc -n ng
 
 When the default release name is `ng-gateway`, the Service is usually:
 
--   `ng-gateway-service`
+- `ng-gateway-service`
 
-2) Port Forwarding (Map in-cluster port to local `8978/8979`, aligning with Docker/macOS default ports):
+2. Port Forwarding (Map in-cluster port to local `8978/8979`, aligning with Docker/macOS default ports):
 
 ```bash
 # HTTP (Local 8978 -> Cluster service 8978)
@@ -66,19 +66,21 @@ kubectl -n ng port-forward svc/ng-gateway-service 8978:8978
 kubectl -n ng port-forward svc/ng-gateway-service 8979:8979
 ```
 
-3) Health Check & Access:
+3. Health Check & Access:
 
 ```bash
 curl -fsS "http://127.0.0.1:8978/health" && echo
 ```
 
--   **UI**: `http://127.0.0.1:8978/`
--   **API**: `http://127.0.0.1:8978/api`
--   **Default Account/Password**: `system_admin / system_admin`
+- **UI**: `http://127.0.0.1:8978/`
+- **API**: `http://127.0.0.1:8978/api`
+- **Default Account/Password**: `system_admin / system_admin`
 
 ::: warning Precautions
--   `port-forward` defaults to listening only on `127.0.0.1`; if you really need access from other machines in the LAN, you can add `--address 0.0.0.0` (please evaluate security risks).
--   If you modified `gateway.config.web.port` / `gateway.config.web.tls.port` in the Chart, please synchronize the target port on the right side of the command above (e.g., `8978:<web.port>`).
+
+- `port-forward` defaults to listening only on `127.0.0.1`; if you really need access from other machines in the LAN, you can add `--address 0.0.0.0` (please evaluate security risks).
+- If you modified `gateway.config.web.port` / `gateway.config.web.tls.port` in the Chart, please synchronize the target port on the right side of the command above (e.g., `8978:<web.port>`).
+
 :::
 
 ### 3.2 View Logs
@@ -150,5 +152,7 @@ helm uninstall ng-gateway -n ng
 ```
 
 ::: warning Note
+
 PVCs are not deleted by default to prevent data loss. If you need to clear completely, please delete PVCs manually.
+
 :::

@@ -1,12 +1,8 @@
 <script setup lang="ts">
 import type { IdType } from '@vben/types';
 
-import type {
-  ControlOperationCursor,
-  ControlOperationSearch,
-  ControlOperationSummary,
-  ControlState,
-} from '#/api/core/control';
+import type { ControlHistoryPageRequest } from '#/api/generated/control-history-page-request';
+import type { ControlHistoryRecord } from '#/api/generated/control-history-page-view';
 
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 
@@ -39,18 +35,20 @@ const props = defineProps<{
 const emit = defineEmits<{ select: [operationId: string] }>();
 
 const audience = ref<'all' | 'mine'>('mine');
-const stateFilter = ref<'all' | 'unresolved' | ControlState>('unresolved');
+const stateFilter = ref<'all' | 'unresolved' | ControlHistoryRecord['state']>(
+  'unresolved',
+);
 const selectedTargetOnly = ref(false);
 const fromLocal = ref('');
 const untilLocal = ref('');
-const items = ref<ControlOperationSummary[]>([]);
-const cursor = ref<ControlOperationCursor | null>(null);
+const items = ref<ControlHistoryRecord[]>([]);
+const cursor = ref<null | string>(null);
 const loaded = ref(false);
 const loading = ref(false);
 const error = ref('');
 let generation = 0;
 
-const states: ControlState[] = [
+const states: ControlHistoryRecord['state'][] = [
   'registered',
   'dispatching',
   'selected',
@@ -100,19 +98,17 @@ function selectedId(value: IdType | undefined): number | undefined {
   return parsed;
 }
 
-function search(
-  cursorValue: ControlOperationCursor | null,
-): ControlOperationSearch {
+function search(cursorValue: null | string): ControlHistoryPageRequest {
   const from = localIso(fromLocal.value);
   const until = localIso(untilLocal.value);
   if (from && until && from >= until) {
     throw new Error($t('page.control.history.invalidRange'));
   }
-  const query: ControlOperationSearch = {
+  const query: ControlHistoryPageRequest = {
     audience: props.canReadAll ? audience.value : 'mine',
     limit: 25,
   };
-  if (stateFilter.value === 'unresolved') query.unresolvedOnly = true;
+  if (stateFilter.value === 'unresolved') query.unresolved_only = true;
   else if (stateFilter.value !== 'all') query.state = stateFilter.value;
   if (selectedTargetOnly.value) {
     const channelId = selectedId(props.selectedChannelId);
@@ -120,13 +116,13 @@ function search(
     if (channelId === undefined || deviceId === undefined) {
       throw new Error($t('page.control.history.invalidTarget'));
     }
-    query.channelId = channelId;
-    query.deviceId = deviceId;
+    query.channel_id = channelId;
+    query.device_id = deviceId;
   }
   if (from) query.from = from;
   if (until) query.until = until;
   if (cursorValue) {
-    query.beforeSequence = cursorValue.sequence;
+    query.cursor = cursorValue;
   }
   return query;
 }
@@ -146,7 +142,7 @@ async function load(reset: boolean) {
     const page = await listControlOperations(search(pageCursor));
     if (requestGeneration !== generation) return;
     items.value = reset ? page.items : [...items.value, ...page.items];
-    cursor.value = page.nextCursor;
+    cursor.value = page.next_cursor;
     loaded.value = true;
   } catch (error_) {
     if (requestGeneration === generation) error.value = String(error_);
@@ -277,29 +273,29 @@ onBeforeUnmount(() => {
                 <StateTag :state="item.state" />
                 <Tag>
                   {{ $t('page.control.history.recordSequence') }}
-                  {{ item.recordSequence }}
+                  {{ item.record_sequence }}
                 </Tag>
               </div>
               <time
-                :datetime="item.createdAt"
+                :datetime="item.created_at"
                 class="text-xs text-muted-foreground"
               >
-                <span>{{ item.createdAt }}</span>
+                <span>{{ item.created_at }}</span>
               </time>
             </div>
             <Button
               type="link"
               class="h-auto max-w-full whitespace-normal break-all p-0 text-left font-mono text-xs"
-              @click="emit('select', item.operationId)"
+              @click="emit('select', item.operation_id)"
             >
-              {{ item.operationId }}
+              {{ item.operation_id }}
             </Button>
             <div class="flex flex-wrap gap-2 text-sm">
               <Tag color="blue">
-                {{ $t('page.control.channel') }} {{ item.channelId }}
+                {{ $t('page.control.channel') }} {{ item.channel_id }}
               </Tag>
               <Tag color="cyan">
-                {{ $t('page.control.device') }} {{ item.deviceId }}
+                {{ $t('page.control.device') }} {{ item.device_id }}
               </Tag>
               <Tag color="geekblue">{{ item.scope }}</Tag>
               <Tag v-if="audience === 'all'" color="purple">
@@ -307,7 +303,7 @@ onBeforeUnmount(() => {
               </Tag>
             </div>
             <code class="block break-all text-xs text-muted-foreground">{{
-              item.authorityId
+              item.authority_id
             }}</code>
           </div>
         </ListItem>

@@ -148,8 +148,7 @@ UI 入口：
 - **南向 → 通道（Channel）** 列表 → 右侧操作栏 **“日志级别”**（`mdi:math-log` 图标）
 - 弹窗内可设置 level 与 TTL，并展示倒计时进度条；到期会自动刷新为“无覆盖”状态
 
-![Configuration channel log step1](./assets/configuration-channel-log-step1.png)
-![Configuration channel log step2](./assets/configuration-channel-log-step2.png)
+![Configuration channel log step1](./assets/configuration-channel-log-step1.png) ![Configuration channel log step2](./assets/configuration-channel-log-step2.png)
 
 语义要点：
 
@@ -170,8 +169,7 @@ UI 入口：
 - **北向 → App** 列表 → 右侧操作栏 **“日志级别”**（`mdi:math-log` 图标）
 - 交互与 Channel 一致：level + TTL + 倒计时，到期自动回滚
 
-![Configuration app log step1](./assets/configuration-app-log-step1.png)
-![Configuration app log step2](./assets/configuration-app-log-step2.png)
+![Configuration app log step1](./assets/configuration-app-log-step1.png) ![Configuration app log step2](./assets/configuration-app-log-step2.png)
 
 #### 最佳实践：如何用 TTL override 排障
 

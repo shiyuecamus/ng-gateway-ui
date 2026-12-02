@@ -220,13 +220,13 @@ defineExpose({ reset });
           v-if="asset.source.identity.role === 'data'"
           :label="$t(`${key}.namespaceType`)"
         >
-          {{ asset.source.identity.namespaceType ?? $t(`${key}.undeclared`) }}
+          {{ asset.source.identity.namespace_type ?? $t(`${key}.undeclared`) }}
         </DescriptionsItem>
         <DescriptionsItem
           v-if="asset.source.identity.role !== 'applicability'"
           :label="$t(`${key}.stage`)"
         >
-          <Tag>{{ asset.source.identity.publicationStage }}</Tag>
+          <Tag>{{ asset.source.identity.publication_stage }}</Tag>
         </DescriptionsItem>
         <DescriptionsItem
           v-if="asset.source.identity.role === 'applicability'"
@@ -241,7 +241,7 @@ defineExpose({ reset });
           {{ asset.source.identity.date }}
         </DescriptionsItem>
         <DescriptionsItem :label="$t(`${key}.importedBy`)">
-          {{ asset.importedBy }}
+          {{ asset.imported_by }}
         </DescriptionsItem>
       </Descriptions>
     </div>

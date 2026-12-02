@@ -1,14 +1,14 @@
 <script setup lang="ts">
-import type { ControlState } from '#/api/core/control';
+import type { ControlHistoryRecord } from '#/api/generated/control-history-page-view';
 
 import { $t } from '@vben/locales';
 
 import { Tag } from 'ant-design-vue';
 
-defineProps<{ state: ControlState }>();
+defineProps<{ state: ControlHistoryRecord['state'] }>();
 
 // Service acceptance and operator resolution do not prove physical execution.
-const colors: Record<ControlState, string> = {
+const colors: Record<ControlHistoryRecord['state'], string> = {
   awaitingTermination: 'processing',
   cancelled: 'default',
   dispatching: 'processing',

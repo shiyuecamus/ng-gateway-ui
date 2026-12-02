@@ -18,6 +18,7 @@ import {
   onMounted,
   reactive,
   ref,
+  shallowRef,
   toRaw,
   useId,
   watch,
@@ -47,6 +48,7 @@ import {
 } from 'ant-design-vue';
 
 import { fetchChannelList, getChannelById } from '#/api/core/channel';
+import { channelConnectionRequest } from '#/api/core/channel-update';
 import { fetchAllDrivers } from '#/api/core/driver';
 import { previewPublication, publishEngineering } from '#/api/core/engineering';
 import EvidenceDigest from '#/shared/components/evidence-digest.vue';
@@ -68,8 +70,8 @@ const drivers = ref<DriverInfo[]>([]);
 const channels = ref<ChannelInfo[]>([]);
 const current = ref<ChannelInfo | null>(null);
 const target = ref('create');
-const compiled = ref<null | PublicationPreview>(null);
-const snapshot = ref<null | PublicationRequest>(null);
+const compiled = shallowRef<null | PublicationPreview>(null);
+const snapshot = shallowRef<null | PublicationRequest>(null);
 const receipt = ref<null | PublicationReceipt>(null);
 const busy = ref(false);
 const error = ref('');
@@ -273,8 +275,8 @@ function scalarChoices(plan: GooseSourcePlan): Choice[] {
       const specification = type.specification;
       result.push({
         label,
-        value: JSON.stringify({ memberIndex, path }),
-        field: { memberIndex, path: [...path] },
+        value: JSON.stringify({ member_index: memberIndex, path }),
+        field: { member_index: memberIndex, path: [...path] },
         kind: specification.name,
         quality:
           specification.name === 'bitString' &&
@@ -362,11 +364,11 @@ function addSource() {
               priority: source.priority,
             }
           : { kind: 'untagged' },
-      trafficDomain: source.domain,
-      talMultiplier: source.talMultiplier,
-      expiryOffsetMs: source.expiryOffsetMs,
-      maxTalMs: source.maxTalMs,
-      recoveryConfirmations: source.recoveryConfirmations,
+      traffic_domain: source.domain,
+      tal_multiplier: source.talMultiplier,
+      expiry_offset_ms: source.expiryOffsetMs,
+      max_tal_ms: source.maxTalMs,
+      recovery_confirmations: source.recoveryConfirmations,
     });
     sourcePlans.value.push(structuredClone(toRaw(props.plan)));
     if (
@@ -390,8 +392,8 @@ function selected(value: string | undefined): GoosePublicationField | null {
   if (!value) return null;
   const candidate = JSON.parse(value) as GoosePublicationField;
   if (
-    !Number.isInteger(candidate.memberIndex) ||
-    candidate.memberIndex < 0 ||
+    !Number.isInteger(candidate.member_index) ||
+    candidate.member_index < 0 ||
     !Array.isArray(candidate.path) ||
     candidate.path.some(
       (step) =>
@@ -414,14 +416,14 @@ function addPoint() {
     )
       throw new Error($t(`${key}.pointRequired`));
     points.value.push({
-      sourceIndex: point.sourceIndex,
+      source_index: point.sourceIndex,
       name: point.name,
       key: point.key,
       type: point.type,
       unit: point.unit || null,
       value,
       quality: selected(explicitQuality.value.trim() || point.quality),
-      sourceTime: selected(explicitTime.value.trim() || point.time),
+      source_time: selected(explicitTime.value.trim() || point.time),
     });
     point.name = '';
     point.key = '';
@@ -436,11 +438,13 @@ function removeSource(index: number) {
     sources.value.some((source) => source.selection.domain === device.domain),
   );
   points.value = points.value
-    .filter((point) => point.sourceIndex !== index)
+    .filter((point) => point.source_index !== index)
     .map((point) => ({
       ...point,
-      sourceIndex:
-        point.sourceIndex > index ? point.sourceIndex - 1 : point.sourceIndex,
+      source_index:
+        point.source_index > index
+          ? point.source_index - 1
+          : point.source_index,
     }));
   point.sourceIndex = undefined;
   point.value = undefined;
@@ -542,17 +546,17 @@ function proposal(): PublicationRequest {
         ? { kind: 'create' }
         : {
             kind: 'replace',
-            channelId: Number(target.value),
-            baseRevision: current.value!.configuration!.desiredRevision,
+            channel_id: Number(target.value),
+            base_revision: current.value!.configuration!.desiredRevision,
           },
     channel: {
       name: channel.name,
-      driverId: channel.driverId,
+      driver_id: channel.driverId,
       status: channel.enabled ? 0 : 1,
       period: null,
-      reportType: channel.reportType,
-      connectionPolicy: structuredClone(toRaw(connectionPolicy)),
-      connectionConfig: {
+      report_type: channel.reportType,
+      connection_policy: channelConnectionRequest(connectionPolicy),
+      connection_config: {
         protocol: 'goose',
         capture: { ...capture, interface: channel.interface },
         limits,
@@ -609,7 +613,7 @@ async function publish() {
     const result = await publishEngineering(
       props.plan.declaration.digest,
       snapshot.value,
-      compiled.value.previewDigest,
+      compiled.value.preview_digest,
       controller.signal,
     );
     if (!alive || controller.signal.aborted || observer !== controller) return;
@@ -925,7 +929,7 @@ onBeforeUnmount(() => {
       <List :data-source="points" size="small">
         <template #renderItem="{ item, index }">
           <ListItem>
-            {{ item.key }} · {{ item.value.memberIndex
+            {{ item.key }} · {{ item.value.member_index
             }}<Button danger @click="points.splice(index, 1)">
               {{ $t(`${key}.remove`) }}
             </Button>
@@ -1174,7 +1178,7 @@ onBeforeUnmount(() => {
       </List>
       <Descriptions class="mt-4" bordered :column="{ xs: 1, md: 2 }">
         <DescriptionsItem :label="$t(`${key}.digest`)">
-          <EvidenceDigest :value="compiled.previewDigest" />
+          <EvidenceDigest :value="compiled.preview_digest" />
         </DescriptionsItem>
         <DescriptionsItem :label="$t(`${key}.points`)">
           {{ compiled.mapping.points.length }}
@@ -1195,7 +1199,9 @@ onBeforeUnmount(() => {
             >
               <Descriptions :column="1" size="small">
                 <DescriptionsItem :label="$t(`${key}.capturedOriginal`)">
-                  <EvidenceDigest :value="mapped.declarations.snapshotDigest" />
+                  <EvidenceDigest
+                    :value="mapped.declarations.snapshot_digest"
+                  />
                 </DescriptionsItem>
               </Descriptions>
               <List :data-source="mapped.dependencies" size="small">
@@ -1227,10 +1233,10 @@ onBeforeUnmount(() => {
       :column="{ xs: 1, md: 3 }"
     >
       <DescriptionsItem :label="$t(`${key}.desired`)">
-        <span>{{ receipt.configuration.desiredRevision }}</span>
+        <span>{{ receipt.configuration.desired_revision }}</span>
       </DescriptionsItem>
       <DescriptionsItem :label="$t(`${key}.applied`)">
-        <span>{{ receipt.configuration.appliedRevision }}</span>
+        <span>{{ receipt.configuration.applied_revision }}</span>
       </DescriptionsItem>
       <DescriptionsItem :label="$t(`${key}.state`)">
         <Tag

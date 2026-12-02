@@ -87,5 +87,3 @@ description: '如何选择 SecurityPolicy/SecurityMode，如何配置匿名/用�
 
 - 如果数据频率极高且网络隔离可靠，可以评估 `Sign`（不加密）作为折中
 - 如果存在跨网段、跨公网、或多租户场景，请坚持 `SignAndEncrypt`
-
-

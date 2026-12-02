@@ -189,13 +189,13 @@ function measured(value: string, bytes = false) {
           </template>
           <Descriptions :colon="false" :column="{ xs: 1, sm: 2 }" size="small">
             <DescriptionsItem :label="quotaText('apps.desiredRevision')">
-              {{ amount(selected?.desiredRevision) }}
+              {{ amount(selected?.desired_revision) }}
             </DescriptionsItem>
             <DescriptionsItem :label="quotaText('apps.runningRevision')">
               {{ amount(sample.configurationRevision) }}
               <Tag
                 v-if="
-                  selected?.desiredRevision !== sample.configurationRevision
+                  selected?.desired_revision !== sample.configurationRevision
                 "
                 class="quota-tag !m-0 ml-2"
                 color="gold"
@@ -371,7 +371,7 @@ function measured(value: string, bytes = false) {
             :description="
               quotaText(
                 selected
-                  ? selected.configurationState === 'disabled'
+                  ? selected.configuration_state === 'disabled'
                     ? 'apps.disabled'
                     : 'apps.unavailable'
                   : 'apps.selectHint',

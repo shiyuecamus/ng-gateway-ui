@@ -5,7 +5,7 @@ description: '把 NG Gateway 点位暴露为 OPC UA AddressSpace（Objects/NG-Ga
 
 ## 1. 这不是 southward 的 OPC UA
 
-这里的 **OPC UA Server** 是 northward 插件：网关对外提供一个 OPC UA Server。  
+这里的 **OPC UA Server** 是 northward 插件：网关对外提供一个 OPC UA Server。\
 它与 southward 的 OPC UA driver（用于采集外部 OPC UA）是两个方向。
 
 ---
@@ -30,7 +30,8 @@ description: '把 NG Gateway 点位暴露为 OPC UA AddressSpace（Objects/NG-Ga
 ![Opcua browse](./assets/opcua-browse.png)
 
 ::: warning
-点位节点是“按需创建”的：只有被路由到该 App 的点位（或随后在缓存中更新的点位）才会出现。  
-请先创建 AppSubscription 并确保有数据上来。
-:::
 
+点位节点是“按需创建”的：只有被路由到该 App 的点位（或随后在缓存中更新的点位）才会出现。\
+请先创建 AppSubscription 并确保有数据上来。
+
+:::

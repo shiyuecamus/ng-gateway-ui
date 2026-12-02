@@ -5,9 +5,9 @@ import { computed, reactive, ref } from 'vue';
 
 import { $t } from '@vben/locales';
 
+import { useBootApi } from '../../api/boot';
 import NumberFieldItem from '../number-field-item.vue';
 import SwitchItem from '../switch-item.vue';
-import { useV1Api } from '../../api/v1';
 import CardShell from '../system/card-shell.vue';
 import SourceBadge from '../system/source-badge.vue';
 
@@ -32,7 +32,7 @@ const props = withDefaults(
   },
 );
 
-const { request } = useV1Api();
+const { request } = useBootApi();
 
 const loading = ref(false);
 const error = ref('');
@@ -54,7 +54,8 @@ function applyView(v: LoggingCleanupSettingsView) {
 }
 
 const dirty = computed(
-  () => draft.enabled !== loaded.enabled || draft.intervalMs !== loaded.intervalMs,
+  () =>
+    draft.enabled !== loaded.enabled || draft.intervalMs !== loaded.intervalMs,
 );
 
 function reset() {
@@ -136,7 +137,10 @@ if (props.autoLoad && !props.initialView) {
     @apply="apply"
   >
     <template v-if="view">
-      <SwitchItem v-model="draft.enabled" :disabled="fieldDisabled(view.enabled)">
+      <SwitchItem
+        v-model="draft.enabled"
+        :disabled="fieldDisabled(view.enabled)"
+      >
         <span class="flex items-center gap-2">
           {{ $t('preferences.system.loggingCleanup.enabled') }}
           <SourceBadge :field="view.enabled" />
@@ -158,4 +162,3 @@ if (props.autoLoad && !props.initialView) {
     </template>
   </CardShell>
 </template>
-

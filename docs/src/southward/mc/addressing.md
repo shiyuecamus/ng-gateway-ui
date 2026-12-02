@@ -42,5 +42,3 @@ MC 驱动的地址解析见 `@ng-gateway-southward/mc/src/protocol/frame/addr.rs
 - 地址为空或缺少 head：如 `D`、`X`
 - 设备前缀不支持：如输入了驱动未实现的设备码
 - head/bit 不是数字或 hex 格式非法
-
-

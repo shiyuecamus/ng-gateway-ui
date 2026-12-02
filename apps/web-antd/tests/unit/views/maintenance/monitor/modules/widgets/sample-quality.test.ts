@@ -35,12 +35,12 @@ function row(): MonitorRow & {
     stateChangedAt: '2023-11-15T06:13:20Z',
     timeFacts: {
       accuracy: 10,
-      clockFailure: false,
-      clockNotSynchronized: false,
-      leapSecondsKnown: true,
-      raw: { protocol: 'iec61850.timeQuality', bytes: [138], bitLen: 8 },
+      clock_failure: false,
+      clock_not_synchronized: false,
+      leap_seconds_known: true,
+      raw: { bit_len: 8, bytes: [138], protocol: 'iec61850.timeQuality' },
       substituted: null,
-      summerTime: null,
+      summer_time: null,
       validity: 'unknown',
     },
   };
@@ -90,8 +90,8 @@ describe('sample quality evidence', () => {
     sample.sourceMode = 'test';
     sample.timeFacts = {
       ...sample.timeFacts,
-      clockFailure: true,
-      clockNotSynchronized: true,
+      clock_failure: true,
+      clock_not_synchronized: true,
       substituted: true,
     };
     const wrapper = mount(SampleQuality, {

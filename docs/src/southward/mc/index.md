@@ -31,7 +31,9 @@ MC 的 Channel 配置（可编辑字段）由 `@ng-gateway-southward/mc/src/meta
 驱动层 device 配置为空（device 用于逻辑分组）。
 
 :::: tip Grouped collection（分组采集）
+
 当同一 Channel 下存在多个业务 Device 时，MC driver 会启用 **grouped collection**：Collector 会把这些 Device 的点位合并成一次 `collect_data(items)` 调用，驱动会合并点位并执行批量读，再按 `device_id` 拆分为各自的 `NorthwardData` 输出。
+
 ::::
 
 ### 2.3 Point（点位）配置
@@ -66,10 +68,10 @@ Action 用于封装一组“写入地址”的操作；**Action 本身不承载�
 > MC 的“字（word）”是 16-bit。驱动会根据 `data_type` 计算需要读取/写入的 word 数量（String 需要额外提供长度）。
 
 | DataType | word 数量 | 编码 | 说明 |
-| --- | ---: | --- | --- |
+| --- | --: | --- | --- |
 | Boolean | 1 | 1 byte（0/1） | Bit 设备（X/Y/M 等）推荐只用 Boolean |
 | Int8 / UInt8 | 1 | little-endian（低字节有效） | 作为 1 word 处理 |
-| Int16 / UInt16 | 1 | little-endian | |
+| Int16 / UInt16 | 1 | little-endian |  |
 | Int32 / UInt32 / Float32 | 2 | little-endian | Float32 为 IEEE754 |
 | Int64 / UInt64 / Float64 | 4 | little-endian | Float64 为 IEEE754 |
 | String | ceil(stringLenBytes/2) | bytes | **必须**配置 `stringLenBytes`（Point 与 Action Parameter 同理） |
@@ -86,14 +88,15 @@ Action 用于封装一组“写入地址”的操作；**Action 本身不承载�
 写入同样按 little-endian 编码；建议 `data_type` 与目标设备的真实存储类型一致，否则会出现“写进去读不回来/值不对”。
 
 ::::
+
 tip 最佳实践
+
 - `String` 强烈建议明确 `stringLenBytes` 与 PLC 侧存储长度一致，并约定填充/截断规则。
 - Bit 设备（X/Y/M 等）建议只使用 `Boolean`，避免“把 bit 当 word 写”带来的不可预期语义。
+
 ::::
 
 ## 4. 进阶文档
 
 - `MC 地址语法与十进制/十六进制规则`：见 `./addressing.md`
 - `批量读写/帧大小/并发调参`：见 `./batching.md`
-
-

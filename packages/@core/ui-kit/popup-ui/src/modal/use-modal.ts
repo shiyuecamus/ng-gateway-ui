@@ -43,8 +43,8 @@ export function useVbenModal<TParentModalProps extends ModalProps = ModalProps>(
      * back to the parent `extendedApi`. That will make `.open()` work only once.
      */
     const injectPayload: {
-      extendApi: (api: ExtendedModalApi) => void;
       consumed: boolean;
+      extendApi: (api: ExtendedModalApi) => void;
       options: ModalApiOptions;
       reCreateModal: () => Promise<void>;
     } = {

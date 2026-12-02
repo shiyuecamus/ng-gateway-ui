@@ -45,9 +45,9 @@ const form = ref({
   channel: 0,
 });
 
-const canManageAp = computed(() => props.capabilities?.canManageAp === true);
+const canManageAp = computed(() => props.capabilities?.can_manage_ap === true);
 
-const apMode = computed(() => props.capabilities?.apMode ?? 'unavailable');
+const apMode = computed(() => props.capabilities?.ap_mode ?? 'unavailable');
 
 const isExclusive = computed(() => apMode.value === 'exclusive');
 
@@ -142,7 +142,7 @@ async function doStop() {
     (data: ApStatus) => {
       status.value = data;
       message.success($t('page.maintenance.network.apConfig.stopSuccess'));
-      if (data.staRestoreFailed) {
+      if (data.sta_restore_failed) {
         Modal.warning({
           title: $t('page.maintenance.network.apConfig.staRestoreFailedTitle'),
           content: $t('page.maintenance.network.apConfig.staRestoreFailedDesc'),
@@ -273,12 +273,12 @@ onMounted(() => {
           <Descriptions.Item
             :label="$t('page.maintenance.network.apConfig.ip')"
           >
-            {{ status.ipAddress || '—' }}
+            {{ status.ip_address || '—' }}
           </Descriptions.Item>
           <Descriptions.Item
             :label="$t('page.maintenance.network.apConfig.clients')"
           >
-            {{ status.connectedClients ?? '—' }}
+            {{ status.connected_clients ?? '—' }}
           </Descriptions.Item>
           <Descriptions.Item label="STA+AP">
             {{ staApLabel }}

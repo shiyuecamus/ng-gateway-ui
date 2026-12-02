@@ -150,8 +150,10 @@ flowchart TB
   QCORE -. backpressure .-> TX
 ```
 
-::: tip 
+::: tip
+
 关键点背压策略必须与业务语义匹配。不是所有消息都值得“无限重试”。
+
 :::
 
 <a id="dataflow"></a>
@@ -186,7 +188,9 @@ flowchart TB
 | 下行命令超时 | 设备无响应 | 返回明确失败（可重试） | command_timeout、idempotency |
 
 ::: tip 最佳实践
+
 把“失败语义”做成配置 schema 的一部分，并在 metrics 中可视化（重试次数、丢弃数、阻塞时间）。
+
 :::
 
 ## 插件化扩展

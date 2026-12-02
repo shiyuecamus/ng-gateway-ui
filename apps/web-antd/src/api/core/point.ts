@@ -1,10 +1,9 @@
-import type {
-  CommonPageRequest,
-  CommonPageResponse,
-  CommonSortRequest,
-  IdType,
-  PointInfo,
-} from '@vben/types';
+import type { IdType, PointInfo } from '@vben/types';
+
+import type { PointPageRequest } from '#/api/generated/point-page-request';
+import type { PointPageView } from '#/api/generated/point-page-view';
+import type { PointUpdateRequest } from '#/api/generated/point-update-request';
+import type { PointUpdateView } from '#/api/generated/point-update-view';
 
 import { requestClient } from '#/api/request';
 
@@ -15,30 +14,18 @@ export namespace PointApi {
   export const deleteById = (id: IdType) => `${base}/${id}`;
   export const batchDelete = `${base}/batch-delete`;
   export const clear = `${base}/clear`;
-
-  export interface PointPageParams
-    extends CommonPageRequest, CommonSortRequest {
-    deviceId?: IdType;
-    name?: string;
-    key?: string;
-    type?: PointInfo['type'];
-    dataType?: PointInfo['dataType'];
-    accessMode?: PointInfo['accessMode'];
-  }
 }
 
-export async function fetchPointPage(params: PointApi.PointPageParams) {
-  return requestClient.get<CommonPageResponse<PointInfo>>(PointApi.page, {
-    params,
-  });
+export async function fetchPointPage(params: PointPageRequest) {
+  return requestClient.get<PointPageView>(PointApi.page, { params });
 }
 
 export async function createPoint(data: PointInfo) {
   return requestClient.post(PointApi.base, data);
 }
 
-export async function updatePoint(data: PointInfo) {
-  return requestClient.put(PointApi.base, data);
+export async function updatePoint(data: PointUpdateRequest) {
+  return requestClient.put<PointUpdateView>(PointApi.base, data);
 }
 
 export async function deletePoint(id: IdType) {

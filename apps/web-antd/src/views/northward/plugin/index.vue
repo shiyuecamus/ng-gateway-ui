@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import type { VbenFormProps } from '@vben/common-ui';
-import type { PluginInfo } from '@vben/types';
+
+import type { PluginGridRow } from './modules/schemas/table-columns';
 
 import type { OnActionClickParams, VxeGridProps } from '#/adapter/vxe-table';
 
@@ -11,6 +12,7 @@ import { EntityType } from '@vben/types';
 
 import { Button, message } from 'ant-design-vue';
 
+import { gridPageTotal } from '#/adapter/page-total';
 import { useVbenVxeGrid } from '#/adapter/vxe-table';
 import { fetchPluginPage, uninstallPlugin } from '#/api';
 
@@ -26,7 +28,7 @@ const formOptions: VbenFormProps = {
   submitOnEnter: false,
 };
 
-const gridOptions: VxeGridProps<PluginInfo> = {
+const gridOptions: VxeGridProps<PluginGridRow> = {
   checkboxConfig: {
     highlight: true,
     labelField: 'name',
@@ -44,11 +46,17 @@ const gridOptions: VxeGridProps<PluginInfo> = {
     },
     ajax: {
       query: async ({ page }, formValues) => {
-        return await fetchPluginPage({
-          page: page.currentPage,
-          pageSize: page.pageSize,
-          ...formValues,
+        const { total, ...result } = await fetchPluginPage({
+          page: String(page.currentPage),
+          page_size: String(page.pageSize),
+          name: formValues?.name,
+          plugin_type: formValues?.plugin_type,
+          source: formValues?.source,
+          os_type: formValues?.os_type,
+          os_arch: formValues?.os_arch,
         });
+        const records: PluginGridRow[] = result.records;
+        return { ...result, records, total: gridPageTotal(total) };
       },
     },
   },
@@ -70,7 +78,7 @@ const [InstallPluginModal, installPluginModalApi] = useVbenModal({
   connectedComponent: InstallPlugin,
 });
 
-function onActionClick({ code, row }: OnActionClickParams<PluginInfo>) {
+function onActionClick({ code, row }: OnActionClickParams<PluginGridRow>) {
   switch (code) {
     case 'uninstall': {
       handleUninstall(row);
@@ -86,7 +94,7 @@ const handleInstall = () => {
   installPluginModalApi.open();
 };
 
-const handleUninstall = async (row: PluginInfo) => {
+const handleUninstall = async (row: PluginGridRow) => {
   confirm({
     content: $t('page.northward.plugin.uninstallTips'),
     icon: 'warning',

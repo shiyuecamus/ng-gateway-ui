@@ -279,7 +279,7 @@ test('IEC parameter Write uses durable control authority and appears in operator
             gateway,
             token,
             'GET',
-            `/control/operations/${accepted.operationId}`,
+            `/control/operations/${accepted.operation_id}`,
           );
           return details.operation.state;
         },
@@ -294,7 +294,7 @@ test('IEC parameter Write uses durable control authority and appears in operator
       '/point/write',
       intent,
     );
-    expect(retry.operationId).toBe(accepted.operationId);
+    expect(retry.operation_id).toBe(accepted.operation_id);
     const conflict = await request.post(`${gateway.origin}/api/point/write`, {
       headers: {
         'X-Gateway-Contract': 'boot',
@@ -312,8 +312,8 @@ test('IEC parameter Write uses durable control authority and appears in operator
     );
     expect(
       history.items.some(
-        (operation: { operationId: string }) =>
-          operation.operationId === accepted.operationId,
+        (operation: { operation_id: string }) =>
+          operation.operation_id === accepted.operation_id,
       ),
     ).toBe(true);
 

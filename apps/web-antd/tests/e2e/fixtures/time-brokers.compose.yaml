@@ -56,6 +56,9 @@ services:
     environment:
       PULSAR_MEM: -Xms512m -Xmx1g -XX:MaxDirectMemorySize=512m
       PULSAR_PREFIX_brokerServicePort: 36650
+      # Keep the embedded bookie's ledger address stable across container restarts.
+      PULSAR_PREFIX_advertisedAddress: 127.0.0.1
+      PULSAR_PREFIX_allowLoopback: 'true'
       PULSAR_PREFIX_defaultRetentionTimeInMinutes: 60
       PULSAR_PREFIX_defaultRetentionSizeInMB: 64
     command:

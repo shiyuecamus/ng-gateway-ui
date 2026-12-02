@@ -8,7 +8,7 @@ description: '详解 NG Gateway S7 驱动支持的地址表达式：DB/I/Q/M/T/C
 S7 驱动支持以下内存区域。地址不区分大小写。
 
 | 区域代码 | 名称 | 说明 | 地址格式示例 |
-| :--- | :--- | :--- | :--- |
+| :-- | :-- | :-- | :-- |
 | **DB** | Data Block (数据块) | 全局数据块 | `DB1.W10`, `DB10.INT20` |
 | **I** | Input (输入映像区) | 数字量输入 | `I0.0` (位), `IB0` (字节), `IW0` (字) |
 | **Q** | Output (输出映像区) | 数字量输出 | `Q0.0` (位), `QB0` (字节), `QW0` (字) |
@@ -21,8 +21,10 @@ S7 驱动支持以下内存区域。地址不区分大小写。
 | **DP** | Peripherals (外设 I/O) | 直接访问外设 | `DPB0`, `DPW0` |
 
 ::: warning 注意
+
 - **V 区映射**：在 NG Gateway S7 驱动中，`V` 区默认映射到 `DB1`。例如 `VB100` 等价于 `DB1.B100`。
 - **DB 区格式**：DB 地址必须包含块号，格式为 `DB{块号}.{类型}{偏移}`。
+
 :::
 
 ## 2. 数据类型与前缀 (Transport Size)
@@ -30,7 +32,7 @@ S7 驱动支持以下内存区域。地址不区分大小写。
 驱动通过地址中的**类型前缀**来确定数据读取长度和解码方式。支持长命名和短命名（如 `INT` 和 `I`）。
 
 | 类型名称 | 长前缀 | 短前缀 | 长度 (Byte) | Rust 类型 | 说明 |
-| :--- | :--- | :--- | :--- | :--- | :--- |
+| :-- | :-- | :-- | :-- | :-- | :-- |
 | **Bit** | `BIT` | `X` | 1/8 | `bool` | 位访问（必须指定 `.bit` 索引；在 wire 上按 1 字节承载） |
 | **Byte** | `BYTE` | `B` | 1 | `u8` | 单字节（如需 `i8` 语义请在业务侧转换） |
 | **Char** | `CHAR` | `C` | 1 | `char` | 单字符（按 1 字节码值写入/读取） |
@@ -44,13 +46,15 @@ S7 驱动支持以下内存区域。地址不区分大小写。
 | **TimeOfDay** | - | `TOD` | 4 | `chrono::NaiveTime` | 一天中的时间（毫秒），解码为 `NaiveTime` |
 | **S5Time** | `S5TIME` | `ST` | 2 | `chrono::Duration` | S5 格式时间，解码为 `Duration` |
 | **DateTime** | `DATETIME` | `DT` | 8 | `chrono::NaiveDateTime` | `DATE_AND_TIME`（BCD，8 字节） |
-| **DateTimeLong**| `DATETIMELONG` | `DTL` | 12 | `chrono::NaiveDateTime` | DTL（12 字节，S7-1200/1500） |
+| **DateTimeLong** | `DATETIMELONG` | `DTL` | 12 | `chrono::NaiveDateTime` | DTL（12 字节，S7-1200/1500） |
 | **String** | `STRING` | `S` | 256 (envelope) | `String` | `STRING` 结构整体读取（Latin-1）：`[max:u8][len:u8][payload...]` |
 | **WString** | `WSTRING` | `WS` | 512 (envelope) | `String` | `WSTRING` 结构整体读取（UTF-16BE）：`[max:u16][len:u16][payload...]` |
 
 ::: tip 提示
+
 - 如果不指定类型前缀（且没有小数点），默认按 **Byte** 解析（例如 `M10` 等价于 `MB10`）。
 - 如果有小数点但没有类型前缀（如 `M10.2`），自动解析为 **Bit**。
+
 :::
 
 ## 3. 地址格式与示例
@@ -60,12 +64,13 @@ S7 驱动支持以下内存区域。地址不区分大小写。
 ### 3.1 I/Q/M/V 区示例
 
 I/Q/M/V 区支持三类写法：
-1) **传统地址**：常见于 KepServer/Step7 的 `ID0/MD200/VD100` 等简写（注意：其中部分写法在 NG Gateway **不直接支持**，需要迁移）。
-2) **NG Gateway 完整地址**：使用长类型前缀（如 `WORD/REAL/DINT`），可读性最好。
-3) **NG Gateway short 地址**：使用短类型前缀（如 `W/R/DI`）或按规则省略类型（推荐仍尽量显式声明类型）。
+
+1. **传统地址**：常见于 KepServer/Step7 的 `ID0/MD200/VD100` 等简写（注意：其中部分写法在 NG Gateway **不直接支持**，需要迁移）。
+2. **NG Gateway 完整地址**：使用长类型前缀（如 `WORD/REAL/DINT`），可读性最好。
+3. **NG Gateway short 地址**：使用短类型前缀（如 `W/R/DI`）或按规则省略类型（推荐仍尽量显式声明类型）。
 
 | 传统地址 | NG Gateway 完整地址 | NG Gateway short 地址 | S7 数据类型 | Rust 类型 | 说明 |
-| :--- | :--- | :--- | :--- | :--- | :--- |
+| :-- | :-- | :-- | :-- | :-- | :-- |
 | **I0.0** | `IBIT0.0` | `IX0.0` | Bit | `bool` | I 区，第 0 字节，第 0 位（Bit 访问必须包含 `.bit`） |
 | **Q1.7** | `QBIT1.7` | `QX1.7` | Bit | `bool` | Q 区，第 1 字节，第 7 位 |
 | **M10.5** | `MBIT10.5` | `MX10.5` | Bit | `bool` | M 区，第 10 字节，第 5 位 |
@@ -86,11 +91,13 @@ I/Q/M/V 区支持三类写法：
 DB 区地址必须以 `DB` 开头，后跟块号。格式：`DB{块号}.{类型}{偏移}`。
 
 :::: warning 迁移提醒
+
 NG Gateway 当前地址解析器（见 `ng-gateway-southward/s7/src/protocol/frame/addr.rs`）**不支持**西门子传统 `DBX/DBB/DBW/DBD` 这类“组合前缀”（例如 `DB1.DBD100`）。请使用下表中的 **NG Gateway 完整/short 地址**。
+
 ::::
 
 | 传统地址 | NG Gateway 完整地址 | NG Gateway short 地址 | S7 数据类型 | Rust 类型 | 说明 |
-| :--- | :--- | :--- | :--- | :--- | :--- |
+| :-- | :-- | :-- | :-- | :-- | :-- |
 | **DB1.DBX0.0** | `DB1.BIT0.0` | `DB1.X0.0` | Bit | `bool` | DB1，第 0 字节第 0 位（Bit 必须写成 `*.Xbyte.bit` 或 `*.BITbyte.bit`） |
 | **DB10.DBB0** | `DB10.BYTE0` | `DB10.B0` | Byte | `u8` | DB10，第 0 字节 |
 | **DB10.DBW2** | `DB10.WORD2` | `DB10.W2` | Word | `u16` | DB10，第 2 字节开始的无符号 16 位（大端） |
@@ -114,7 +121,7 @@ NG Gateway 当前地址解析器（见 `ng-gateway-southward/s7/src/protocol/fra
 
 ### 3.3 Timer / Counter 示例
 
-| 地址 | 类型 | 说明 |
-| :--- | :--- | :--- |
-| **T1** | Timer | 定时器 T1 |
+| 地址    | 类型    | 说明       |
+| :------ | :------ | :--------- |
+| **T1**  | Timer   | 定时器 T1  |
 | **C10** | Counter | 计数器 C10 |

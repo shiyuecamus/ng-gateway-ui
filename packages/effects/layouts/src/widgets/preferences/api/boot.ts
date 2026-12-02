@@ -1,29 +1,34 @@
+import type { InternalAxiosRequestConfig } from '@vben/request';
+
 import { useAppConfig } from '@vben/hooks';
 import { preferences } from '@vben/preferences';
 import { defaultResponseInterceptor, RequestClient } from '@vben/request';
-import type { InternalAxiosRequestConfig } from '@vben/request';
 import { useAccessStore } from '@vben/stores';
 
 /**
- * Standard WebResponse shape returned by ng-gateway APIs.
- */
-export type WebResponse<T> = { code: number; data: T; message?: string };
-
-/**
- * Create a v1 API helper for Preferences widgets.
+ * Use the installed Gateway Boot API for preference widgets.
  *
  * # Why this exists
  * Preferences blocks should not use ad-hoc `fetch` calls:
- * - Ensure consistent headers (token, locale, version)
+ * - Use the same authentication, locale, and contract headers for both response bodies
  * - Ensure consistent error handling (WebResponse.code)
  * - Ensure timeouts to avoid "infinite pending" requests
  *
  * Note: for streaming/binary downloads we keep a dedicated `fetch` path because
  * we need the native `Response.body` stream for `pipeTo(...)`.
  */
-export function useV1Api() {
+export function useBootApi() {
   const { apiURL } = useAppConfig(import.meta.env, import.meta.env.PROD);
   const accessStore = useAccessStore();
+
+  function requestHeaders() {
+    const token = accessStore.accessToken;
+    return {
+      Authorization: token ? `Bearer ${token}` : '',
+      'Accept-Language': preferences.app.locale,
+      'X-Gateway-Contract': 'boot',
+    };
+  }
 
   const client = new RequestClient({
     baseURL: apiURL,
@@ -34,11 +39,8 @@ export function useV1Api() {
 
   client.addRequestInterceptor({
     fulfilled: async (config: InternalAxiosRequestConfig) => {
-      const token = accessStore.accessToken;
       config.headers = config.headers ?? {};
-      config.headers.Authorization = token ? `Bearer ${token}` : '';
-      config.headers['Accept-Language'] = preferences.app.locale;
-      config.headers['Accept-Api-Version'] = 'v1';
+      Object.assign(config.headers, requestHeaders());
       return config;
     },
   });
@@ -76,14 +78,11 @@ export function useV1Api() {
     const timeoutMs = 5 * 60_000;
     const timer = window.setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const token = accessStore.accessToken;
       return await fetch(`${apiURL}${path}`, {
         method,
         signal: controller.signal,
         headers: {
-          Authorization: token ? `Bearer ${token}` : '',
-          'Accept-Language': preferences.app.locale,
-          'Accept-Api-Version': 'v1',
+          ...requestHeaders(),
           'Content-Type': 'application/json',
         },
         body: body === undefined ? undefined : JSON.stringify(body),
@@ -93,6 +92,5 @@ export function useV1Api() {
     }
   }
 
-  return { apiURL, request, requestRaw };
+  return { request, requestRaw };
 }
-

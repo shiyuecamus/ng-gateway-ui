@@ -7,9 +7,9 @@ description: 'Using MQTT as a Demo, explains step-by-step how to develop a produ
 
 This chapter is for **Plugin Developers**, aiming to guide you step-by-step to complete a **Production-Ready** Northward Plugin:
 
--   **Dynamically loadable by Gateway**: Released as `cdylib`, satisfying ABI/Version/Platform constraints
--   **Auto-modeled by UI**: Automatically render configuration forms via Plugin Metadata Schema
--   **Stable and Fast**: High throughput, low latency, controllable downstream jitter, weak network tolerance, observable, troubleshootable
+- **Dynamically loadable by Gateway**: Released as `cdylib`, satisfying ABI/Version/Platform constraints
+- **Auto-modeled by UI**: Automatically render configuration forms via Plugin Metadata Schema
+- **Stable and Fast**: High throughput, low latency, controllable downstream jitter, weak network tolerance, observable, troubleshootable
 
 ---
 
@@ -21,21 +21,21 @@ In NG Gateway, a "Northward Plugin" is not a simple HTTP/Kafka/MQTT client, but 
 
 #### 0.1.1 Responsibilities of Host and Plugin
 
--   **Gateway Side - Host Responsible for**:
-    -   Dynamically loading plugin libraries: `./plugins/builtin` and `./plugins/custom`
-    -   Probe detection: OS/Arch, checksum, SDK boot contract, exact build identity, static metadata (UI Schema)
-    -   Unified log bridging and dynamic log level governance (Global/Per-App override)
-    -   Creating isolated runtime for each App (Queue, buffer, metrics, span), and delivering `NorthwardData` to plugin according to backpressure strategy
-    -   Managing connection and retry (Unified governance by SDK supervision loop)
+- **Gateway Side - Host Responsible for**:
+  - Dynamically loading plugin libraries: `./plugins/builtin` and `./plugins/custom`
+  - Probe detection: OS/Arch, checksum, SDK boot contract, exact build identity, static metadata (UI Schema)
+  - Unified log bridging and dynamic log level governance (Global/Per-App override)
+  - Creating isolated runtime for each App (Queue, buffer, metrics, span), and delivering `NorthwardData` to plugin according to backpressure strategy
+  - Managing connection and retry (Unified governance by SDK supervision loop)
 
--   **Plugin Side - Plugin `cdylib` Responsible for**:
-    -   Encoding/Mapping `NorthwardData` into platform payload (JSON/Protobuf/Custom)
-    -   Optional: Consuming platform downlink messages, and sending business events back to gateway via `NorthwardEvent` (Write Point/Command/RPC)
+- **Plugin Side - Plugin `cdylib` Responsible for**:
+  - Encoding/Mapping `NorthwardData` into platform payload (JSON/Protobuf/Custom)
+  - Optional: Consuming platform downlink messages, and sending business events back to gateway via `NorthwardEvent` (Write Point/Command/RPC)
 
 ::: tip `NorthwardData` vs `NorthwardEvent`
 
--   **`NorthwardData` (Gateway → Plugin)**: Uplink data plane, containing Telemetry/Attributes/Device Online/Offline etc.
--   **`NorthwardEvent` (Plugin → Gateway)**: Downlink business events, containing WritePoint/Command/RPC Response etc., plugin sends back to gateway via `events_tx`, gateway routes to southward.
+- **`NorthwardData` (Gateway → Plugin)**: Uplink data plane, containing Telemetry/Attributes/Device Online/Offline etc.
+- **`NorthwardEvent` (Plugin → Gateway)**: Downlink business events, containing WritePoint/Command/RPC Response etc., plugin sends back to gateway via `events_tx`, gateway routes to southward.
 
 :::
 
@@ -43,28 +43,29 @@ In NG Gateway, a "Northward Plugin" is not a simple HTTP/Kafka/MQTT client, but 
 
 Data from gateway to plugin passes through at least two layers of bounded queues:
 
--   **Host → Plugin (per-app) Queue**: Controlled by gateway `QueuePolicy.capacity` etc. policies (Facing system stability)
--   **Plugin actor mailbox**: Controlled by `ng_plugin_factory!(..., channel_capacity=...)` (Facing plugin throughput/latency trade-off)
+- **Host → Plugin (per-app) Queue**: Controlled by gateway `QueuePolicy.capacity` etc. policies (Facing system stability)
+- **Plugin actor mailbox**: Controlled by `ng_plugin_factory!(..., channel_capacity=...)` (Facing plugin throughput/latency trade-off)
 
 Further down, production-grade plugins usually introduce:
 
--   **Handle → I/O worker** "Internal Outbound Queue" (Must be bounded), keeping `process_data()` CPU-only, not doing I/O in AppActor hot path
+- **Handle → I/O worker** "Internal Outbound Queue" (Must be bounded), keeping `process_data()` CPU-only, not doing I/O in AppActor hot path
 
 ---
 
 ### 0.2 What You Need to Prepare
 
--   **Rust stable toolchain**
--   **Gateway Local Environment**: Refer to [`Local Development`](/dev/local-dev) to start backend and WebUI
--   **Downstream Platform Environment**: This chapter uses MQTT Broker (Recommend MQTT v5) as Demo, you can use:
-    -   Local Broker: `mosquitto` / `emqx` (Docker or native install)
-    -   Your platform's MQTT access point (Public/Intranet) for integration and stress testing (Suggest verifying in sandbox environment first)
+- **Rust stable toolchain**
+- **Gateway Local Environment**: Refer to [`Local Development`](/dev/local-dev) to start backend and WebUI
+- **Downstream Platform Environment**: This chapter uses MQTT Broker (Recommend MQTT v5) as Demo, you can use:
+  - Local Broker: `mosquitto` / `emqx` (Docker or native install)
+  - Your platform's MQTT access point (Public/Intranet) for integration and stress testing (Suggest verifying in sandbox environment first)
 
 ---
 
 ### 0.3 Hard Constraints
 
 ::: warning Contracts Must Be Obeyed
+
 1.  **`metadata_fn` must be pure**: Do not read files, environment variables, or network.
 2.  **`Connector::new(ctx)` is `async` and is polled on the plugin's own `NG_RUNTIME`**: The SDK FFI wrapper spawns the construction future onto the plugin runtime and guards the resulting `JoinHandle` with `AbortOnDropHandle`. You may freely use `tokio::spawn`, `tokio::time`, `tokio::fs`, and `tokio::task::spawn_blocking`. All connector-scoped (cross-attempt) long-lived resources (PKI material, monitor tasks, schema registries) should be initialised here so that the supervision `connect()` window stays as tight as possible.
 3.  **`Connector::new` MUST be cancel-safe**: If the host drops the construction future (API timeout, parent cancellation), the inner task is aborted at its next `.await` point. Any partial state (temp files, spawned tasks, allocated channels) MUST be reclaimed via `Drop` (an RAII guard around a `CancellationToken` is the recommended pattern).
@@ -72,6 +73,7 @@ Further down, production-grade plugins usually introduce:
 5.  **Strictly forbid `unwrap()` / `expect()`**: Production-grade code must handle all errors, return `Result` with context.
 6.  **Queue must be bounded**: Any channel/queue used for buffering data must be bounded, with clear strategy when full (Reject/Discard/Merge).
 7.  **Log must not leak secrets**: token/password/certificate/private key must not enter log, error string, Debug output.
+
 :::
 
 ---
@@ -121,6 +123,7 @@ rumqttc = { version = "0.25", default-features = false, features = ["use-rustls"
 ```bash
 cargo build --release
 ```
+
 Artifact located in `target/release/`, depending on platform: `*.so` (Linux), `*.dylib` (macOS), `*.dll` (Windows).
 
 ## 2. Create Plugin Modules
@@ -145,14 +148,14 @@ ng-plugin-mqtt/
 
 ### 2.2 Project Module Boundaries
 
--   **Export Layer (`lib.rs`)**: Only do `ng_plugin_factory!` macro call, no business logic.
--   **Configuration Layer (`config.rs`)**: Strongly typed config (serde), ensure backward compatibility (New fields have default values).
--   **Schema Layer (`metadata.rs`)**: UI Schema (Pure Static), strictly forbid I/O, strictly forbid dependency on runtime state.
--   **Model Conversion Layer (`converter.rs`)**: `serde_json::Value` → `Arc<dyn PluginConfig>`, only do parsing/validation/normalization (Low frequency path).
--   **Connection Layer (`connector.rs`, `session.rs`)**: attempt lifecycle (connect/init/run), retry and cancellation, resource boundary and cleanup.
--   **Hot Path Layer (`handle.rs`)**: `process_data()` must be CPU-only + backpressure capable (`try_send` to internal worker queue).
--   **Downlink Event Layer (Suggest placing in `session.rs`)**: Platform downlink message consumption/subscription belongs to **I/O + Long Loop**, should be responsible by worker started by `Session::run()`, decode payload into `NorthwardEvent` in worker and send back to gateway via `events_tx` (Routed to southward by gateway). Do not put downlink consumption or `events_tx.send().await` into `handle.rs` hot path.
--   **Pure Function Tool Layer (`codec.rs`)**: Encoding/Compression/Signing etc. "Testable Pure Functions", avoid polluting hot path and connection layer.
+- **Export Layer (`lib.rs`)**: Only do `ng_plugin_factory!` macro call, no business logic.
+- **Configuration Layer (`config.rs`)**: Strongly typed config (serde), ensure backward compatibility (New fields have default values).
+- **Schema Layer (`metadata.rs`)**: UI Schema (Pure Static), strictly forbid I/O, strictly forbid dependency on runtime state.
+- **Model Conversion Layer (`converter.rs`)**: `serde_json::Value` → `Arc<dyn PluginConfig>`, only do parsing/validation/normalization (Low frequency path).
+- **Connection Layer (`connector.rs`, `session.rs`)**: attempt lifecycle (connect/init/run), retry and cancellation, resource boundary and cleanup.
+- **Hot Path Layer (`handle.rs`)**: `process_data()` must be CPU-only + backpressure capable (`try_send` to internal worker queue).
+- **Downlink Event Layer (Suggest placing in `session.rs`)**: Platform downlink message consumption/subscription belongs to **I/O + Long Loop**, should be responsible by worker started by `Session::run()`, decode payload into `NorthwardEvent` in worker and send back to gateway via `events_tx` (Routed to southward by gateway). Do not put downlink consumption or `events_tx.send().await` into `handle.rs` hot path.
+- **Pure Function Tool Layer (`codec.rs`)**: Encoding/Compression/Signing etc. "Testable Pure Functions", avoid polluting hot path and connection layer.
 
 ---
 
@@ -160,15 +163,15 @@ ng-plugin-mqtt/
 
 Northward plugin configuration typically includes:
 
--   **Connection and Auth**: endpoint, TLS, token, username/password, timeout
--   **Uplink Mapping**: Configure topic and payload by event type (Telemetry/Attributes/...)
--   **Downlink Subscription (Optional)**: Subscribe topic, decode platform message to `NorthwardEvent` and send back to gateway
+- **Connection and Auth**: endpoint, TLS, token, username/password, timeout
+- **Uplink Mapping**: Configure topic and payload by event type (Telemetry/Attributes/...)
+- **Downlink Subscription (Optional)**: Subscribe topic, decode platform message to `NorthwardEvent` and send back to gateway
 
 ::: tip Production Advice for Config Design
 
--   **Backward Compatibility**: New fields must provide default values (`#[serde(default)]` or `default_fn`)
--   **Sensitive Fields**: token/password must be "Not printed, Not debugged, Not spliced into error message" at code level
--   **Limiting**: Clamp risky fields like `capacity/max_inflight` (Prevent config from blowing up system)
+- **Backward Compatibility**: New fields must provide default values (`#[serde(default)]` or `default_fn`)
+- **Sensitive Fields**: token/password must be "Not printed, Not debugged, Not spliced into error message" at code level
+- **Limiting**: Clamp risky fields like `capacity/max_inflight` (Prevent config from blowing up system)
 
 :::
 
@@ -576,10 +579,10 @@ fn build_uplink_group() -> Node {
 
 ::: warning Schema Design Points
 
--   **Field Path (path)**: Must match serde field name in `config.rs`/`types.rs`.
--   **Validation First**: Use `Rules` (min, max, pattern, required) to intercept errors at UI layer.
--   **Default Value**: Provide reasonable `default_value` for optional items.
--   **I18n**: Use `ui_text!` macro to provide English/Chinese comparison.
+- **Field Path (path)**: Must match serde field name in `config.rs`/`types.rs`.
+- **Validation First**: Use `Rules` (min, max, pattern, required) to intercept errors at UI layer.
+- **Default Value**: Provide reasonable `default_value` for optional items.
+- **I18n**: Use `ui_text!` macro to provide English/Chinese comparison.
 
 :::
 
@@ -588,13 +591,16 @@ fn build_uplink_group() -> Node {
 ## 4. Implement Model Convert
 
 Plugin factory exported by plugin library needs to convert UI submitted JSON config to downcastable strongly typed object `Arc<dyn PluginConfig>`.
+
 ::: tip `Responsibilities`
--   Parse/Normalize config (trim string, empty string → None, fill default value, field name compatibility etc.)
--   Pre-validation (Required items, range constraints: keep_alive, capacity, max_inflight, broker/topic validity)
--   Precompile/Prevalidate expressions (e.g., `mapped_json` JMESPath expression compiled here once, avoid dragging failure to runtime)
--   Limiting and Explosion Prevention (Clamp risky fields like `capacity/max_inflight`, avoid config blowing up gateway/downstream)
+
+- Parse/Normalize config (trim string, empty string → None, fill default value, field name compatibility etc.)
+- Pre-validation (Required items, range constraints: keep_alive, capacity, max_inflight, broker/topic validity)
+- Precompile/Prevalidate expressions (e.g., `mapped_json` JMESPath expression compiled here once, avoid dragging failure to runtime)
+- Limiting and Explosion Prevention (Clamp risky fields like `capacity/max_inflight`, avoid config blowing up gateway/downstream)
 
 > This can significantly reduce CPU and allocation overhead of hot path (`process_data`), and expose errors as early as "Save Config / Enable Plugin" stage
+
 :::
 
 ::: details `converter.rs`
@@ -731,21 +737,23 @@ fn validate_uplink_payload(payload: &UplinkPayloadConfig) -> NorthwardResult<()>
 
 ::: tip `Responsibilities`
 
--   `new(ctx)`: Capture dependencies + downcast strongly typed config + pure validation/normalization (No I/O)
--   `connect(ctx)`: Create attempt-scoped `Session` (Allow I/O)
--   `classify_error(phase, err)`: Classify errors into Retryable vs Fatal, avoid retry storm or misjudgment death
+- `new(ctx)`: Capture dependencies + downcast strongly typed config + pure validation/normalization (No I/O)
+- `connect(ctx)`: Create attempt-scoped `Session` (Allow I/O)
+- `classify_error(phase, err)`: Classify errors into Retryable vs Fatal, avoid retry storm or misjudgment death
 
 :::
 
 ::: warning Production Advice
--   Classify common errors "Controllably" in `classify_error`
-    -   **Retryable**: Transient network fluctuation, timeout, connection reset, serial port temporarily unavailable
-    -   **Fatal/Stop**: Configuration error (Illegal address/Illegal certificate path), Auth failure (Explicitly unrecoverable)
--   Provide stable aggregation dimensions for `error_summary/error_code` to facilitate alerting and troubleshooting
-    -   `error_summary`: Human-readable short sentence (**Do not** stuff large objects/long stacks)
-    -   `error_code`: Stable, low cardinality (e.g., `tcp_connect_timeout` / `auth_failed` / `config_invalid` / `protocol_decode_error`)
--   This callback should **only classify errors**; do not perform network or blocking I/O here (session establishment belongs to `connect()`)
--   Leave "High frequency details" to `tracing`, leave "Low frequency aggregation dimensions" to `error_code/error_summary`
+
+- Classify common errors "Controllably" in `classify_error`
+  - **Retryable**: Transient network fluctuation, timeout, connection reset, serial port temporarily unavailable
+  - **Fatal/Stop**: Configuration error (Illegal address/Illegal certificate path), Auth failure (Explicitly unrecoverable)
+- Provide stable aggregation dimensions for `error_summary/error_code` to facilitate alerting and troubleshooting
+  - `error_summary`: Human-readable short sentence (**Do not** stuff large objects/long stacks)
+  - `error_code`: Stable, low cardinality (e.g., `tcp_connect_timeout` / `auth_failed` / `config_invalid` / `protocol_decode_error`)
+- This callback should **only classify errors**; do not perform network or blocking I/O here (session establishment belongs to `connect()`)
+- Leave "High frequency details" to `tracing`, leave "Low frequency aggregation dimensions" to `error_code/error_summary`
+
 :::
 
 ::: details `connector.rs`
@@ -947,15 +955,15 @@ impl Connector for MqttConnector {
 
 `NorthwardInitContext` provides `extension_store` (host-owned persistent KV), used for scenarios where "Plugin needs persistence but shouldn't write local files":
 
--   Credentials obtained after platform provision (token/key/certificate summary)
--   Downstream assigned client_id / tenant_id
--   Small amount of state needed for connection self-recovery (Watch size and privacy)
+- Credentials obtained after platform provision (token/key/certificate summary)
+- Downstream assigned client_id / tenant_id
+- Small amount of state needed for connection self-recovery (Watch size and privacy)
 
 Best Practice:
 
--   **Read/Write only in Control Plane**: Put in `connect()` or `init()` (Low frequency), do not put in `process_data()` hot path.
--   **Write Idempotently**: Avoid concurrent duplicate provision.
--   **Do Not Log Secrets**: Log only "Exists/Updated", do not log content.
+- **Read/Write only in Control Plane**: Put in `connect()` or `init()` (Low frequency), do not put in `process_data()` hot path.
+- **Write Idempotently**: Avoid concurrent duplicate provision.
+- **Do Not Log Secrets**: Log only "Exists/Updated", do not log content.
 
 Ref Implementation: Provision flow in `ng-gateway-northward/thingsboard/src/connector.rs`.
 
@@ -968,50 +976,54 @@ Ref Implementation: Provision flow in `ng-gateway-northward/thingsboard/src/conn
 #### 5.2.1 Session Responsibilities, Production Advice
 
 ::: tip `Responsibilities`
--   `handle()`: Return `Arc<Handle>` (Data plane hot path interface)
--   `init(&ctx)`: Define Ready boundary (Short, fast, controllable timeout)
--   `run(ctx)`:
-    -   Start `attempt-scoped I/O worker`, drive until disconnect/cancel/request reconnect
-    -   **Downlink subscription/consumption, message decoding to `NorthwardEvent`, and forwarding back to gateway via `events_tx` should also be placed here**
+
+- `handle()`: Return `Arc<Handle>` (Data plane hot path interface)
+- `init(&ctx)`: Define Ready boundary (Short, fast, controllable timeout)
+- `run(ctx)`:
+  - Start `attempt-scoped I/O worker`, drive until disconnect/cancel/request reconnect
+  - **Downlink subscription/consumption, message decoding to `NorthwardEvent`, and forwarding back to gateway via `events_tx` should also be placed here**
+
 :::
 
 ::: warning Production Advice
--   Do "Short and Fast" handshake validation in `init()` (Controllable timeout), do not put long loop into `init()`
--   Use `tokio::select!` in `run()` to handle simultaneously:
-    -   cancel (Graceful exit)
-    -   Heartbeat/Keep-alive
-    -   Join of uplink/downlink tasks
-    -   Listen to internal "Request Reconnect" signal: When protocol layer detects unrecoverable transport exception/long timeout, call `ctx.reconnect.try_request_reconnect(reason)` to trigger supervision loop reconnect (**Do not await**)
--   More precise classification of CONNACK / SUBACK / PUBACK reason codes (Which should retry, which should be Fatal)
--   Implement controllable retry for publish/subscribe failures (Limited times + jitter), avoid retry storm
--   Batching/Compression (Reduce bandwidth and connection overhead)
--   Idempotency Key (Prevent downstream duplicate consumption)
+
+- Do "Short and Fast" handshake validation in `init()` (Controllable timeout), do not put long loop into `init()`
+- Use `tokio::select!` in `run()` to handle simultaneously:
+  - cancel (Graceful exit)
+  - Heartbeat/Keep-alive
+  - Join of uplink/downlink tasks
+  - Listen to internal "Request Reconnect" signal: When protocol layer detects unrecoverable transport exception/long timeout, call `ctx.reconnect.try_request_reconnect(reason)` to trigger supervision loop reconnect (**Do not await**)
+- More precise classification of CONNACK / SUBACK / PUBACK reason codes (Which should retry, which should be Fatal)
+- Implement controllable retry for publish/subscribe failures (Limited times + jitter), avoid retry storm
+- Batching/Compression (Reduce bandwidth and connection overhead)
+- Idempotency Key (Prevent downstream duplicate consumption)
+
 :::
 
 ::: details `Lifecycle Semantics Quick Reference`
 
--   `Connector::new(ctx)` (`async`, polled on plugin `NG_RUNTIME`)
-    -   **What to do**: Capture dependencies (`app_id/app_name/runtime/events_tx/retry_policy/extension_store` etc.), downcast strongly typed config, do pure validation/normalization, and (when applicable) perform every connector-scoped (cross-attempt) bootstrap — PKI material, long-lived monitor tasks, schema registries, etc.
-    -   **You may** freely use `tokio::spawn`, `tokio::time`, `tokio::fs`, and `tokio::task::spawn_blocking` (for CPU-bound bootstrap such as RSA keygen). The SDK wrapper has already hopped onto the plugin runtime.
-    -   **Must**: cancel-safe (any partial state reclaimed via `Drop`); failure should return `ConfigurationError` (diagnosable).
-    -   **Do not**: Spawn long tasks; do not do network/file I/O; do not do "Uncontrollable duration" probing here.
+- `Connector::new(ctx)` (`async`, polled on plugin `NG_RUNTIME`)
+  - **What to do**: Capture dependencies (`app_id/app_name/runtime/events_tx/retry_policy/extension_store` etc.), downcast strongly typed config, do pure validation/normalization, and (when applicable) perform every connector-scoped (cross-attempt) bootstrap — PKI material, long-lived monitor tasks, schema registries, etc.
+  - **You may** freely use `tokio::spawn`, `tokio::time`, `tokio::fs`, and `tokio::task::spawn_blocking` (for CPU-bound bootstrap such as RSA keygen). The SDK wrapper has already hopped onto the plugin runtime.
+  - **Must**: cancel-safe (any partial state reclaimed via `Drop`); failure should return `ConfigurationError` (diagnosable).
+  - **Do not**: Spawn long tasks; do not do network/file I/O; do not do "Uncontrollable duration" probing here.
 
--   `Connector::connect(ctx)`
-    -   **What to do**: Create attempt-scoped `Session` (Allow I/O, e.g., creating client/producer, establishing connection, doing lightweight probe).
-    -   **Must**: Respect `ctx.cancel`; all I/O has timeout; limit "attempt level resources" within `Session` lifecycle.
-    -   **Do not**: Do infinite loop here (Should be put in `Session::run`); do not create background tasks without cancellation.
+- `Connector::connect(ctx)`
+  - **What to do**: Create attempt-scoped `Session` (Allow I/O, e.g., creating client/producer, establishing connection, doing lightweight probe).
+  - **Must**: Respect `ctx.cancel`; all I/O has timeout; limit "attempt level resources" within `Session` lifecycle.
+  - **Do not**: Do infinite loop here (Should be put in `Session::run`); do not create background tasks without cancellation.
 
--   `Session::init(&ctx)`
-    -   **What to do**: Define Ready boundary (e.g., Auth validation, Subscription establishment, Routing table precompilation, Inject necessary dependencies into handle).
-    -   **Must**: Short, fast, controllable timeout; failure semantics clear (auth/config/protocol).
+- `Session::init(&ctx)`
+  - **What to do**: Define Ready boundary (e.g., Auth validation, Subscription establishment, Routing table precompilation, Inject necessary dependencies into handle).
+  - **Must**: Short, fast, controllable timeout; failure semantics clear (auth/config/protocol).
 
--   `Session::run(ctx)`
-    -   **What to do**: Drive attempt until disconnect/cancel/request reconnect; Start I/O worker here (Uplink publisher, Downlink consumer etc.).
-    -   **Must**: `tokio::select!` handle cancel + worker join simultaneously; clean up resources on exit; `ctx.reconnect.try_request_reconnect(reason)` if necessary (Do not await).
+- `Session::run(ctx)`
+  - **What to do**: Drive attempt until disconnect/cancel/request reconnect; Start I/O worker here (Uplink publisher, Downlink consumer etc.).
+  - **Must**: `tokio::select!` handle cancel + worker join simultaneously; clean up resources on exit; `ctx.reconnect.try_request_reconnect(reason)` if necessary (Do not await).
 
--   `NorthwardHandle::process_data(data)`
-    -   **What to do**: Hot path encoding + routing + `try_send` to internal outbound queue.
-    -   **Must**: CPU-only + Non-blocking; backpressure propagates upstream as error/rejection semantics (Avoid unbounded accumulation).
+- `NorthwardHandle::process_data(data)`
+  - **What to do**: Hot path encoding + routing + `try_send` to internal outbound queue.
+  - **Must**: CPU-only + Non-blocking; backpressure propagates upstream as error/rejection semantics (Avoid unbounded accumulation).
 
 :::
 
@@ -1252,17 +1264,17 @@ impl Session for MqttSession {
 
 ::: tip `Responsibilities`
 
--   `process_data(data)`: Hot path encoding + routing + `try_send` to internal outbound queue (CPU-only)
--   Backpressure: If queue full, return `PublishFailed` (Rejection semantics propagate upstream, avoid unbounded accumulation)
+- `process_data(data)`: Hot path encoding + routing + `try_send` to internal outbound queue (CPU-only)
+- Backpressure: If queue full, return `PublishFailed` (Rejection semantics propagate upstream, avoid unbounded accumulation)
 
 :::
 
 ::: warning Production Advice
 
--   **Do not block in hot path**:
-    -   No synchronous I/O;
-    -   No `send().await` waiting for queue; Avoid long lock holding or large allocation
--   All network I/O should sink to worker loop in `Session::run()` (Centralized governance, cancellable, reconnectable)
+- **Do not block in hot path**:
+  - No synchronous I/O;
+  - No `send().await` waiting for queue; Avoid long lock holding or large allocation
+- All network I/O should sink to worker loop in `Session::run()` (Centralized governance, cancellable, reconnectable)
 
 Why `try_send`?
 
@@ -1429,23 +1441,23 @@ impl NorthwardHandle for MqttHandle {
 
 Host will do the following when loading plugin:
 
--   Call `ng_plugin_set_log_sink` to register log sink (Merge plugin logs into host unified log pipeline)
--   Call `ng_plugin_init_tracing` to initialize plugin side tracing bridge
--   (Optional) Call `ng_plugin_set_max_level` to dynamically adjust plugin max log level
+- Call `ng_plugin_set_log_sink` to register log sink (Merge plugin logs into host unified log pipeline)
+- Call `ng_plugin_init_tracing` to initialize plugin side tracing bridge
+- (Optional) Call `ng_plugin_set_max_level` to dynamically adjust plugin max log level
 
 Plugin side best practices:
 
--   **Structured Fields**: At least include `app_id`, if necessary `plugin_type`; avoid using device/point/value as fields (High cardinality will drag down log and metric system).
--   **Sensitive Info Redaction**: token/password/certificate/private key never output (Including `Debug` print config, error string splicing).
--   **Hot Path Control**: `debug/trace` only for dev/troubleshooting, usually closed in production; hot path (`process_data`) do not output payload of every data.
--   **Low Cardinality Reconnect Reason**: `reason` in `RunOutcome::ReconnectRequested(reason)` / `try_request_reconnect(reason)` must be **Stable Short Sentence** (e.g., `downstream_timeout`, `non_success_response`, `peer_task_exited`), do not stuff full error chain/dynamic string into it (Otherwise metric dimensions explode, and hard to aggregate alerts).
+- **Structured Fields**: At least include `app_id`, if necessary `plugin_type`; avoid using device/point/value as fields (High cardinality will drag down log and metric system).
+- **Sensitive Info Redaction**: token/password/certificate/private key never output (Including `Debug` print config, error string splicing).
+- **Hot Path Control**: `debug/trace` only for dev/troubleshooting, usually closed in production; hot path (`process_data`) do not output payload of every data.
+- **Low Cardinality Reconnect Reason**: `reason` in `RunOutcome::ReconnectRequested(reason)` / `try_request_reconnect(reason)` must be **Stable Short Sentence** (e.g., `downstream_timeout`, `non_success_response`, `peer_task_exited`), do not stuff full error chain/dynamic string into it (Otherwise metric dimensions explode, and hard to aggregate alerts).
 
 ### 6.2 Metric (Observer / Metrics) Usage Principles
 
 ::: tip Status Explanation
 
--   **You don't need to care about metric integration for now**: Key basic metrics of Northward App in current version are uniformly collected and displayed by Host/SDK (Connection governance related signals, delivery/processing aggregated statistics etc.), plugin authors do not need extra integration.
--   **Plugin internal finer-grained business metrics not supported yet**: e.g., backpressure reason buckets, downstream error code classification, inflight/concurrency gauge etc., currently no standard path directly into Host Prometheus metric family; if troubleshooting needed please prioritize logs and Realtime Monitor.
+- **You don't need to care about metric integration for now**: Key basic metrics of Northward App in current version are uniformly collected and displayed by Host/SDK (Connection governance related signals, delivery/processing aggregated statistics etc.), plugin authors do not need extra integration.
+- **Plugin internal finer-grained business metrics not supported yet**: e.g., backpressure reason buckets, downstream error code classification, inflight/concurrency gauge etc., currently no standard path directly into Host Prometheus metric family; if troubleshooting needed please prioritize logs and Realtime Monitor.
 
 :::
 
@@ -1453,21 +1465,23 @@ Plugin side best practices:
 
 Production-grade plugins must answer at least three questions:
 
--   **What if queue is full?** (Reject/Discard/Merge) This chapter template defaults: `try_send` fails → Return `PublishFailed` (Propagate backpressure "Explicitly" upstream).
--   **How many dropped? Why dropped?** (Metrics/Logs should explain; and reason low cardinality)
--   **How to tune?** (Tell user whether to tune `QueuePolicy.capacity` or `channel_capacity` or plugin internal outbound queue)
+- **What if queue is full?** (Reject/Discard/Merge) This chapter template defaults: `try_send` fails → Return `PublishFailed` (Propagate backpressure "Explicitly" upstream).
+- **How many dropped? Why dropped?** (Metrics/Logs should explain; and reason low cardinality)
+- **How to tune?** (Tell user whether to tune `QueuePolicy.capacity` or `channel_capacity` or plugin internal outbound queue)
 
 **Tuning Reference Table**
 
 | Layer | Parameter/Location | Function | Typical Symptom | Recommended Practice |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | Host → Plugin (per-app) Queue | App's `QueuePolicy.capacity` (Gateway Side) | Control "Gateway→Plugin" delivery backpressure boundary | app queue drops increase; uplink decreases | Prioritize governance as system level protection; Choose DropPolicy by business importance |
 | Plugin actor mailbox | `ng_plugin_factory!(..., channel_capacity=...)` | Control RuntimeAwarePlugin actor mailbox (Gateway→Plugin 2nd layer) | Plugin obviously can't keep up; delivery failure | Keep bounded; don't blindly set huge; assess combining CPU/downstream capability |
 | Handle → I/O worker Internal Queue | `uplink.outboundQueueCapacity` (Plugin Config) | Ensure `process_data()` CPU-only, sink I/O to worker | `PublishFailed: outbound queue rejected` | Most common tuning point on plugin side; need to cooperate with max_inflight and batch strategy |
 | I/O Concurrency Limit | `connection.maxInflight` (Plugin Config) | Limit worker simultaneous in-flight publish | PUBACK backlog, End-to-end latency spike, Broker disconnect/throttle | Limit concurrency first, then batch/compress; avoid amplifying hit on Broker |
 
 :::: tip Rule of Thumb
+
 **Prioritize Bounded + Explainable**, then "Higher Throughput". Throughput relies on Batch/Compression/Lower per-item overhead, not infinite queue enlargement.
+
 ::::
 
 ## 7. `lib.rs`: Export ABI Factory
@@ -1496,26 +1510,26 @@ ng_plugin_factory!(
 
 ### 8.1 Unit Test
 
--   codec: topic template parsing, payload encoding (`envelope_json/kv/timeseries_rows/mapped_json`), QoS/attribute mapping, illegal data tolerance
--   planner: Batch/Merge algorithm (if any), `max_inflight` limit clamp, backpressure strategy (`try_send` rejection semantics), retry/backoff calculation (pure function part)
--   model convert: `broker/client_id/topic_filters` validity, default value, limit clamp, illegal input error semantics
+- codec: topic template parsing, payload encoding (`envelope_json/kv/timeseries_rows/mapped_json`), QoS/attribute mapping, illegal data tolerance
+- planner: Batch/Merge algorithm (if any), `max_inflight` limit clamp, backpressure strategy (`try_send` rejection semantics), retry/backoff calculation (pure function part)
+- model convert: `broker/client_id/topic_filters` validity, default value, limit clamp, illegal input error semantics
 
 ### 8.2 Integration Test
 
--   Start MQTT Broker (Recommend containerized)
--   Write test cases, connect Broker via `Connector`, verify:
-    -   Normal publish/subscribe path (topic, QoS, payload)
-    -   Timeout, Disconnect, Reconnect (Verify supervision attempt exit semantics and low cardinality reconnect reason)
-    -   Auth failure/Certificate error (Should be Fatal, should not infinite retry)
-    -   Concurrency pressure (Verify backpressure and memory limit: Host queue, Plugin mailbox, Plugin internal outbound queue)
+- Start MQTT Broker (Recommend containerized)
+- Write test cases, connect Broker via `Connector`, verify:
+  - Normal publish/subscribe path (topic, QoS, payload)
+  - Timeout, Disconnect, Reconnect (Verify supervision attempt exit semantics and low cardinality reconnect reason)
+  - Auth failure/Certificate error (Should be Fatal, should not infinite retry)
+  - Concurrency pressure (Verify backpressure and memory limit: Host queue, Plugin mailbox, Plugin internal outbound queue)
 
 ### 8.3 Performance Benchmark
 
 Repository already has `ng-gateway-bench` (Can refer to its Modbus bench entry):
 
--   codec micro-bench (ns/op per encode)
--   planner bench (Point scale scaling: 1k/10k points)
--   end-to-end bench (Collection → MQTT publish → Broker → Subscriber verification)
+- codec micro-bench (ns/op per encode)
+- planner bench (Point scale scaling: 1k/10k points)
+- end-to-end bench (Collection → MQTT publish → Broker → Subscriber verification)
 
 ---
 
@@ -1525,51 +1539,51 @@ Repository already has `ng-gateway-bench` (Can refer to its Modbus bench entry):
 
 Goal: Complete **Upload → Probe → Install → Bind App → Enable → Northward Verification** loop for a **Custom Northward Plugin** via WebUI.
 
-1) **Compile Plugin Artifact (cdylib)**
+1. **Compile Plugin Artifact (cdylib)**
 
--   `cargo build --release`
--   Artifact located in `target/release/` (Linux `.so` / macOS `.dylib` / Windows `.dll`)
+- `cargo build --release`
+- Artifact located in `target/release/` (Linux `.so` / macOS `.dylib` / Windows `.dll`)
 
-2) **WebUI Upload Plugin and Probe**
+2. **WebUI Upload Plugin and Probe**
 
--   Enter "Plugins" page in WebUI, upload artifact
--   Probe page focus confirmation:
-    -   OS/Arch, checksum
-    -   `plugin_type`, `version`
-    -   `boot_contract` / `sdk_version`
-    -   Whether static metadata (UI Schema) correctly renders configuration form
+- Enter "Plugins" page in WebUI, upload artifact
+- Probe page focus confirmation:
+  - OS/Arch, checksum
+  - `plugin_type`, `version`
+  - `boot_contract` / `sdk_version`
+  - Whether static metadata (UI Schema) correctly renders configuration form
 
-3) **Install and Bind to App**
+3. **Install and Bind to App**
 
--   Click Install (Install as custom plugin)
--   Create/Select an App, bind this plugin to App
--   Fill minimal usable configuration (Run through first then extend), and enable plugin instance
+- Click Install (Install as custom plugin)
+- Create/Select an App, bind this plugin to App
+- Fill minimal usable configuration (Run through first then extend), and enable plugin instance
 
-4) **Observation and Troubleshooting (Part of Loop)**
+4. **Observation and Troubleshooting (Part of Loop)**
 
--   Confirm in UI/Log:
-    -   Plugin status and attempt lifecycle stability (Whether reconnecting, reconnect reason low cardinality)
-    -   Backpressure/Rejection explainable (`PublishFailed`, queue rejected stats)
-    -   Error classification correctness (Config/Auth should be Fatal, transient I/O Retryable)
+- Confirm in UI/Log:
+  - Plugin status and attempt lifecycle stability (Whether reconnecting, reconnect reason low cardinality)
+  - Backpressure/Rejection explainable (`PublishFailed`, queue rejected stats)
+  - Error classification correctness (Config/Auth should be Fatal, transient I/O Retryable)
 
-5) **Execute Northward Verification per 9.3**
+5. **Execute Northward Verification per 9.3**
 
--   uplink: Subscribe expected topic, confirm receipt of publish
--   downlink (if enabled): Publish a command/write point envelope to subscribed topic, confirm gateway receives and routes
+- uplink: Subscribe expected topic, confirm receipt of publish
+- downlink (if enabled): Publish a command/write point envelope to subscribed topic, confirm gateway receives and routes
 
 ### 9.2 Release and Compatibility Checklist
 
--   **Multi-platform Artifacts**: `.so/.dylib/.dll` and OS/Arch must match runtime environment
--   **Boot Contract**: loader validates `ng_plugin_boot_contract()` consistent with host (Reject if inconsistent)
--   **SDK Version**: Not recommended to mix across major versions; at least confirm `sdk_version` matches expectation in Probe page
--   **Dynamic Dependency**: Confirm artifact does not depend on dynamic libraries missing in runtime environment (Especially TLS/openssl related)
--   **Config Compatibility**:
-    -   New fields must have default values (`serde(default)`)
-    -   Schema path and config fields consistent, backward compatible
--   **Security and Compliance**:
-    -   Username/Password/Certificate/Private Key must not enter log and error string
-    -   TLS validation enabled by default (If provide "Disable Validation" switch, must strongly warn risk)
--   **Topic and Payload Versioning**: Recommend using `ng/v1/...` form, and keep topic low cardinality (High cardinality into payload)
+- **Multi-platform Artifacts**: `.so/.dylib/.dll` and OS/Arch must match runtime environment
+- **Boot Contract**: loader validates `ng_plugin_boot_contract()` consistent with host (Reject if inconsistent)
+- **SDK Version**: Not recommended to mix across major versions; at least confirm `sdk_version` matches expectation in Probe page
+- **Dynamic Dependency**: Confirm artifact does not depend on dynamic libraries missing in runtime environment (Especially TLS/openssl related)
+- **Config Compatibility**:
+  - New fields must have default values (`serde(default)`)
+  - Schema path and config fields consistent, backward compatible
+- **Security and Compliance**:
+  - Username/Password/Certificate/Private Key must not enter log and error string
+  - TLS validation enabled by default (If provide "Disable Validation" switch, must strongly warn risk)
+- **Topic and Payload Versioning**: Recommend using `ng/v1/...` form, and keep topic low cardinality (High cardinality into payload)
 
 ### 9.3 Northward Verification
 
@@ -1601,16 +1615,16 @@ Can also use MQTTX (GUI/CLI both fine) to subscribe same topic, easy to observe 
 
 #### 9.3.3 Uplink Verification
 
--   After enabling plugin in WebUI, let southward driver generate an uplink data (Telemetry/Attributes/Online/Offline etc.)
--   Subscriber should see publish:
-    -   topic: Form like `ng/v1/<app>/uplink`
-    -   payload: Recommend using SDK's `envelope_json` (Stable versioned), easy for downstream parsing and replay
+- After enabling plugin in WebUI, let southward driver generate an uplink data (Telemetry/Attributes/Online/Offline etc.)
+- Subscriber should see publish:
+  - topic: Form like `ng/v1/<app>/uplink`
+  - payload: Recommend using SDK's `envelope_json` (Stable versioned), easy for downstream parsing and replay
 
 If subscriber receives no message, prioritize positioning from UI/Log:
 
--   Is probe passed, plugin enabled
--   Is outbound queue continuously rejected (Backpressure too early)
--   Is MQTT eventloop reconnecting (Reason low cardinality: `mqtt_eventloop_error` / `mqtt_publish_failed` etc.)
+- Is probe passed, plugin enabled
+- Is outbound queue continuously rejected (Backpressure too early)
+- Is MQTT eventloop reconnecting (Reason low cardinality: `mqtt_eventloop_error` / `mqtt_publish_failed` etc.)
 
 #### 9.3.4 Downlink Verification
 
@@ -1631,26 +1645,26 @@ mosquitto_pub -h 127.0.0.1 -p 1883 -q 1 -t 'ng/v1/demo-app/downlink/write-point'
 
 Verification Points:
 
--   Plugin log should show low frequency signal of downlink decode/forward (Do not print full payload)
--   Gateway side should see corresponding `NorthwardEvent` routed to southward (If southward not connected, verify event reached host first)
+- Plugin log should show low frequency signal of downlink decode/forward (Do not print full payload)
+- Gateway side should see corresponding `NorthwardEvent` routed to southward (If southward not connected, verify event reached host first)
 
 #### 9.3.5 Fault Injection, Verify Reconnect and Backpressure Semantics
 
--   **Disconnect Reconnect**: Stop Broker for 10 seconds then resume, observe if attempt can reconnect, reason low cardinality and aggregatable
--   **Auth Failure**: Configure wrong username/password, expect classify as Fatal (Do not infinite retry)
--   **Backpressure/Memory Limit**: Tune down `outboundQueueCapacity` and create burst traffic, observe if rejected metrics and logs can explain "Why dropped/Why slow"
+- **Disconnect Reconnect**: Stop Broker for 10 seconds then resume, observe if attempt can reconnect, reason low cardinality and aggregatable
+- **Auth Failure**: Configure wrong username/password, expect classify as Fatal (Do not infinite retry)
+- **Backpressure/Memory Limit**: Tune down `outboundQueueCapacity` and create burst traffic, observe if rejected metrics and logs can explain "Why dropped/Why slow"
 
 ---
 
 ## 10. Common Pitfalls
 
--   **Running uninterruptible long work in `Connector::new()`**: the construction future MUST be cancel-safe; CPU-bound bootstrap MUST be off-loaded onto `tokio::task::spawn_blocking` and `.await`-ed, so no tokio worker is monopolised
--   **Performing the network handshake in `Connector::new()` instead of `connect()`**: construction is not part of the supervision retry cycle; the actual handshake belongs to `connect()` so the `RetryPolicy` can drive backoff/retry
--   **Doing Network Request in `process_data()`**: Throughput drops hugely, latency jitter, and drags down AppActor
--   **Unbounded Queue**: Short time downstream jitter blows up memory
--   **Error Classification Too Coarse**: All Retryable leads to retry storm; All Fatal treats transient fault as permanent failure
--   **Log Leak**: Token/Password output to log equals security incident
--   **High Cardinality as Metric Label**: device_id/point_id in label will explode Prometheus directly
+- **Running uninterruptible long work in `Connector::new()`**: the construction future MUST be cancel-safe; CPU-bound bootstrap MUST be off-loaded onto `tokio::task::spawn_blocking` and `.await`-ed, so no tokio worker is monopolised
+- **Performing the network handshake in `Connector::new()` instead of `connect()`**: construction is not part of the supervision retry cycle; the actual handshake belongs to `connect()` so the `RetryPolicy` can drive backoff/retry
+- **Doing Network Request in `process_data()`**: Throughput drops hugely, latency jitter, and drags down AppActor
+- **Unbounded Queue**: Short time downstream jitter blows up memory
+- **Error Classification Too Coarse**: All Retryable leads to retry storm; All Fatal treats transient fault as permanent failure
+- **Log Leak**: Token/Password output to log equals security incident
+- **High Cardinality as Metric Label**: device_id/point_id in label will explode Prometheus directly
 
 ---
 
@@ -1660,9 +1674,9 @@ Verification Points:
 
 `Converter` is the place that should "Do a bit more", because it runs in low frequency path (Save Config / Enable Plugin / Reload Config), can afford parsing and validation cost:
 
--   **Normalization**: Trim, Empty string → None, Filter empty topic filters, fewer branches/allocations at runtime
--   **Required and Validity Check (Validate)**: broker/client_id/topicFilters/topic "Empty/Illegal" fail directly at config stage
--   **Limiting Explosion Prevention (Clamp)**: `keep_alive/max_inflight/outboundQueueCapacity/qos` clamp, avoid config blowing up gateway/downstream
--   **Expression Precompilation (Compile once)**: `mapped_json` compiled once here, avoid recompiling per message or dragging error to runtime
+- **Normalization**: Trim, Empty string → None, Filter empty topic filters, fewer branches/allocations at runtime
+- **Required and Validity Check (Validate)**: broker/client_id/topicFilters/topic "Empty/Illegal" fail directly at config stage
+- **Limiting Explosion Prevention (Clamp)**: `keep_alive/max_inflight/outboundQueueCapacity/qos` clamp, avoid config blowing up gateway/downstream
+- **Expression Precompilation (Compile once)**: `mapped_json` compiled once here, avoid recompiling per message or dragging error to runtime
 
 Low frequency path four steps: Deserialize → Normalize → Validate → Clamp + Precompile.

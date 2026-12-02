@@ -85,26 +85,4 @@ export const searchFormSchema: VbenFormSchema[] = [
     fieldName: 'os_arch',
     label: $t('page.southward.driver.osArch.title'),
   },
-  {
-    component: 'DatePicker',
-    fieldName: 'startTime',
-    label: $t('common.baseInfo.startTime'),
-    componentProps: {
-      type: 'datetime',
-      clearable: true,
-      showTime: true,
-      valueFormat: 'YYYY-MM-DDTHH:mm:ss.SSSZZ',
-    },
-  },
-  {
-    component: 'DatePicker',
-    fieldName: 'endTime',
-    label: $t('common.baseInfo.endTime'),
-    componentProps: {
-      type: 'datetime',
-      clearable: true,
-      showTime: true,
-      valueFormat: 'YYYY-MM-DDTHH:mm:ss.SSSZZ',
-    },
-  },
 ];

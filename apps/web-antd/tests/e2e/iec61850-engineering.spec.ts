@@ -35,6 +35,18 @@ test('offline SCL upload preserves identity and rejects partial engineering', as
   expect(status.sclImportAvailable, JSON.stringify(status)).toBe(true);
   const drivers = await api(request, gateway, token, 'GET', '/driver/list');
   expect(drivers).toEqual([]);
+  const retiredCapture = await request.post(
+    `${gateway.origin}/api${path}/snapshots`,
+    {
+      headers,
+      data: {
+        channelId: 1,
+        configurationRevision: '1',
+        domains: ['IED_LD1'],
+      },
+    },
+  );
+  expect(retiredCapture.status()).toBe(400);
 
   async function upload(buffer: Buffer, name: string) {
     return request.post(`${gateway.origin}/api${path}/assets`, {
@@ -49,7 +61,7 @@ test('offline SCL upload preserves identity and rejects partial engineering', as
   const asset = responseBody.data;
   const digest = createHash('sha256').update(source).digest('hex');
   expect(asset.digest).toBe(digest);
-  expect(asset.sizeBytes).toBe(source.length);
+  expect(asset.size_bytes).toBe(String(source.length));
   expect(asset.source).toEqual({
     kind: 'scl',
     profile: '2007B4',
@@ -62,16 +74,16 @@ test('offline SCL upload preserves identity and rejects partial engineering', as
     'GET',
     `${path}/assets/${digest}/preview?limit=1`,
   );
-  expect(preview.totalServers).toBe(1);
+  expect(preview.total_servers).toBe(1);
   expect(preview.servers).toEqual([
     {
-      accessPointCount: 2,
-      gooseCount: 1,
-      iedName: 'IED1',
+      access_point_count: 2,
+      goose_count: 1,
+      ied_name: 'IED1',
       index: 0,
-      logicalDeviceCount: 1,
-      logicalNodeCount: 2,
-      reportCount: 2,
+      logical_device_count: 1,
+      logical_node_count: 2,
+      report_count: 2,
     },
   ]);
   const browse = await api(
@@ -85,7 +97,7 @@ test('offline SCL upload preserves identity and rejects partial engineering', as
         kind: 'data',
         server: 0,
         domain: 'PlantDomain',
-        logicalNode: 'GGIO1',
+        logical_node: 'GGIO1',
         path: [
           { name: 'Vector', indices: [] },
           { name: 'mag', indices: [] },
@@ -105,25 +117,75 @@ test('offline SCL upload preserves identity and rejects partial engineering', as
     token,
     'POST',
     `${path}/assets/${digest}/browse`,
-    { location: browse.nodes[0].target, offset: 0, limit: 1 },
+    [browse.nodes[0].target, 0, 1],
   );
   expect(element.nodes[0].name).toBe('f');
-  expect(element.nodes[0].declaration.functionalConstraint).toBe('MX');
-  expect(element.nodes[0].declaration.definition.dataType.widthBits).toBe(32);
-  expect(element.nodes[0].declaration.definition.dataType.origin).toBe(
+  expect(element.nodes[0].declaration.functional_constraint).toBe('MX');
+  expect(element.nodes[0].declaration.definition.data_type.width_bits).toBe(32);
+  expect(element.nodes[0].declaration.definition.data_type.origin).toBe(
     'declared',
   );
-  expect(element.nodes[0].declaration.functionalConstraints).toEqual(['MX']);
-  for (const location of [
+  expect(element.nodes[0].declaration.functional_constraints).toEqual(['MX']);
+  const attributes = await request.post(
+    `${gateway.origin}/api${path}/assets/${digest}/browse`,
     {
-      kind: 'data',
-      server: 0,
-      logicalDevice: 'LD0',
-      logicalNode: 'GGIO1',
-      path: [],
+      headers,
+      data: {
+        location: {
+          kind: 'data',
+          server: 0,
+          domain: 'PlantDomain',
+          logical_node: 'GGIO1',
+          path: [{ name: 'Ind', indices: [] }],
+        },
+        offset: 0,
+        limit: 3,
+      },
     },
-    { kind: 'data', server: 0, domain: 'LD0', logicalNode: 'GGIO1', path: [] },
-  ]) {
+  );
+  expect(attributes.status()).toBe(200);
+  const encodedAttributes = await attributes.body();
+  expect(encodedAttributes.length).toBeLessThan(status.maxBrowseBytes);
+  const { data: attributePage } = await attributes.json();
+  expect(
+    attributePage.nodes.map((node: { name: string }) => node.name),
+  ).toEqual(['stVal', 'q', 't']);
+  expect(attributePage.nodes[0].declaration.projections).toEqual([]);
+
+  const locations = [
+    [
+      {
+        kind: 'data',
+        server: 0,
+        domain: 'PlantDomain',
+        logicalNode: 'GGIO1',
+        path: [],
+      },
+      400,
+    ],
+    [
+      {
+        kind: 'data',
+        server: 0,
+        domain: 'LD0',
+        logical_node: 'GGIO1',
+        path: [],
+      },
+      422,
+    ],
+    [
+      {
+        kind: 'data',
+        server: 0,
+        domain: 'PlantDomain',
+        logical_node: 'GGIO1',
+        path: [{ name: 'Vector', indices: Array.from({ length: 65 }).fill(0) }],
+      },
+      400,
+    ],
+    [{ kind: 'accessPoints', server: 0 }, 400],
+  ] as const;
+  for (const [location, status] of locations) {
     const rejected = await request.post(
       `${gateway.origin}/api${path}/assets/${digest}/browse`,
       {
@@ -131,7 +193,7 @@ test('offline SCL upload preserves identity and rejects partial engineering', as
         data: { location, offset: 0, limit: 1 },
       },
     );
-    expect([400, 422]).toContain(rejected.status());
+    expect(rejected.status()).toBe(status);
   }
   const ambiguous = await request.post(
     `${gateway.origin}/api${path}/assets/${digest}/browse`,
@@ -142,7 +204,7 @@ test('offline SCL upload preserves identity and rejects partial engineering', as
           kind: 'data',
           server: 0,
           domain: 'PlantDomain',
-          logicalNode: 'GGIO1',
+          logical_node: 'GGIO1',
           path: [
             { name: 'Vector', indices: [] },
             { name: 'mag', indices: [] },
@@ -160,7 +222,7 @@ test('offline SCL upload preserves identity and rejects partial engineering', as
     {
       headers,
       data: {
-        location: { kind: 'accessPoints', server: 0, future: true },
+        location: { kind: 'access_points', server: 0, future: true },
         offset: 0,
         limit: 1,
       },
@@ -173,7 +235,7 @@ test('offline SCL upload preserves identity and rejects partial engineering', as
       headers,
       data: {
         location: {
-          kind: 'accessPoints',
+          kind: 'access_points',
           server: 0,
           future: 'x'.repeat(33 * 1024),
         },
@@ -249,6 +311,45 @@ test('offline SCL upload preserves identity and rejects partial engineering', as
   expect(duplicate.status()).toBe(201);
   const duplicateBody = await duplicate.json();
   expect(duplicateBody.data.digest).toBe(digest);
+  const overlongLabel = Buffer.from(
+    source.toString().replace('blocked', '&quot;'.repeat(128)),
+  );
+  const rejectedLabel = await upload(overlongLabel, 'overlong-enumeration.scd');
+  expect(rejectedLabel.status()).toBe(422);
+  const label = '"'.repeat(127);
+  const escapedSource = Buffer.from(
+    source.toString().replace('blocked', '&quot;'.repeat(label.length)),
+  );
+  const escapedAsset = await upload(escapedSource, 'escaped-enumeration.scd');
+  expect(escapedAsset.status(), await escapedAsset.text()).toBe(201);
+  const { data: escapedInfo } = await escapedAsset.json();
+  const escapedDigest = escapedInfo.digest;
+  const escaped = await request.post(
+    `${gateway.origin}/api${path}/assets/${escapedDigest}/browse`,
+    {
+      headers,
+      data: {
+        location: {
+          kind: 'enumeration_values',
+          server: 0,
+          domain: 'PlantDomain',
+          logical_node: 'LLN0',
+          path: [
+            { name: 'Mod', indices: [] },
+            { name: 'stVal', indices: [] },
+          ],
+        },
+        offset: 1,
+        limit: 1,
+      },
+    },
+  );
+  expect(escaped.status()).toBe(200);
+  const encodedEscaped = await escaped.body();
+  expect(encodedEscaped.length).toBeLessThan(status.maxBrowseBytes);
+  const { data: escapedPage } = await escaped.json();
+  expect(escapedPage.nodes[0].name).toBe(label);
+
   const channels = await api(request, gateway, token, 'GET', '/channel/list');
   expect(channels).toEqual([]);
 });
@@ -320,7 +421,7 @@ test('operator sees unresolved symbolic length and the real backend rejects an i
         kind: 'data',
         server: 0,
         domain: 'PlantDomain',
-        logicalNode: 'GGIO1',
+        logical_node: 'GGIO1',
         path: [{ name: 'Vector', indices: [] }],
       },
       offset: 0,
@@ -329,7 +430,7 @@ test('operator sees unresolved symbolic length and the real backend rejects an i
   );
   expect(
     declaration.nodes.find((node: { name: string }) => node.name === 'mag')
-      .childCount,
+      .child_count,
   ).toBeNull();
   await expect(
     row.getByRole('button', { name: 'mag', exact: true }),
@@ -346,7 +447,7 @@ test('operator sees unresolved symbolic length and the real backend rejects an i
       },
       data: {
         server: 0,
-        accessPoint: 'Main',
+        access_point: 'Main',
         reports: [],
         points: [
           {
@@ -358,8 +459,8 @@ test('operator sees unresolved symbolic length and the real backend rejects an i
               kind: 'read',
               value: {
                 domain: 'PlantDomain',
-                logicalNode: 'GGIO1',
-                functionalConstraint: 'MX',
+                logical_node: 'GGIO1',
+                functional_constraint: 'MX',
                 path: [
                   { name: 'Vector', indices: [] },
                   { name: 'mag', indices: [0] },
@@ -367,7 +468,7 @@ test('operator sees unresolved symbolic length and the real backend rejects an i
                 ],
               },
               quality: null,
-              sourceTime: null,
+              source_time: null,
             },
           },
         ],
@@ -497,7 +598,7 @@ test('operator uploads, selects native declarations and downloads the unchanged 
     const payload = route.request().postDataJSON() as {
       location: { kind: string };
     };
-    if (delayAccessPoints && payload.location.kind === 'accessPoints') {
+    if (delayAccessPoints && payload.location.kind === 'access_points') {
       delayAccessPoints = false;
       held.push({ response: await route.fetch(), route });
     } else await route.continue();
@@ -511,7 +612,7 @@ test('operator uploads, selects native declarations and downloads the unchanged 
       'requestfailed',
       (failed) =>
         failed.url().endsWith('/browse') &&
-        failed.postDataJSON().location.kind === 'accessPoints',
+        failed.postDataJSON().location.kind === 'access_points',
     );
     await root.click();
     await aborted;

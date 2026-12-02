@@ -23,11 +23,13 @@ Current writeback is strict type matching, no automatic conversion like "String 
 
 Example:
 
--   point.data_type = `Float64` → Write must be OPC UA `Double`
--   point.data_type = `Boolean` → Write must be OPC UA `Boolean`
+- point.data_type = `Float64` → Write must be OPC UA `Double`
+- point.data_type = `Boolean` → Write must be OPC UA `Boolean`
 
 ::: warning
+
 If client write type mismatch, returns `BadTypeMismatch` (or `BadInvalidArgument`).
+
 :::
 
 ---
@@ -35,7 +37,7 @@ If client write type mismatch, returns `BadTypeMismatch` (or `BadInvalidArgument
 ## 3. Error to StatusCode Mapping
 
 | Gateway Error | Typical Cause | StatusCode (Indicative) |
-| :--- | :--- | :--- |
+| :-- | :-- | :-- |
 | NotFound(node_id/point) | NodeId not found or point deleted | `BadNodeIdUnknown` |
 | NotFound(action) | Point exists but no corresponding write action | `BadNotWritable` |
 | NotConnected | Device/Channel not connected | `BadNotConnected` |
@@ -50,9 +52,9 @@ If client write type mismatch, returns `BadTypeMismatch` (or `BadInvalidArgument
 
 Configuration item:
 
--   `writeTimeoutMs` (Default 5000)
+- `writeTimeoutMs` (Default 5000)
 
 It constrains:
 
--   Wait in core write serial queue
--   Southward driver write timeout
+- Wait in core write serial queue
+- Southward driver write timeout

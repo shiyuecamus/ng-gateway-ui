@@ -3,7 +3,7 @@ import { computed, reactive, ref } from 'vue';
 
 import { $t } from '@vben/locales';
 
-import { useV1Api } from '../../api/v1';
+import { useBootApi } from '../../api/boot';
 import SelectItem from '../select-item.vue';
 import CardShell from '../system/card-shell.vue';
 
@@ -43,7 +43,7 @@ const props = withDefaults(
   },
 );
 
-const { request } = useV1Api();
+const { request } = useBootApi();
 
 const loading = ref(false);
 const error = ref('');

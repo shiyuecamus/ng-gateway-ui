@@ -12,7 +12,9 @@ description: 'IEC 60870-5-104：批量点位、批量动作、批量设备+点�
 可以使用网关提供的 **Excel 导入模板**，用“预览（preview）→ 提交（commit）”两步完成批量建模。
 
 ::: warning 注意
+
 请始终从网关[下载模板](./driver-metadata-schema.md#driver-template-download)再填写。不要修改表头，也不要删除隐藏的 `__meta__` sheet，否则导入会失败。
+
 :::
 
 ## 前置条件
@@ -23,23 +25,23 @@ description: 'IEC 60870-5-104：批量点位、批量动作、批量设备+点�
 
 ### 使用入口
 
-- 下载模板
-![Driver template download](./assets/driver-template-download.png)
+- 下载模板 ![Driver template download](./assets/driver-template-download.png)
 
-- 预览校验
-![Import prewview](./assets/import-preview.png)
+- 预览校验 ![Import prewview](./assets/import-preview.png)
 
 - 提交写入
 
 ### 模板字段
 
 Device 基础字段：
+
 > Tip：每行都要填，且同一设备名的多行必须一致
 
 - **设备名称**：`device_name`
 - **设备类型**：`device_type`
 
 Device驱动配置：
+
 - **公共地址**：IEC104 Device 驱动配置（CA），必填
 
 Point 基础字段（**每行一个点位**） ：
@@ -56,10 +58,12 @@ Point 基础字段（**每行一个点位**） ：
 Point 驱动配置：
 
 - **IOA**：信息对象地址，必填
-- **ASDU类型**：点位类型（测量类 M_*，下拉），必填
+- **ASDU类型**：点位类型（测量类 M\_\*，下拉），必填
 
 ::: tip 一致性校验
+
 同一个“设备名称”的多行里，**设备类型**与**公共地址**必须一致，否则 preview 会报错。
+
 :::
 
 ### 示例
@@ -67,7 +71,7 @@ Point 驱动配置：
 下面示例按模板表头（中文）给出，复制时只需要把数值填到对应列即可：
 
 | 设备名称 | 设备类型 | 公共地址 | 名称 | 键名 | 类型 | 数据类型 | 访问模式 | 单位 | 最小值 | 最大值 | 缩放比例 | IOA | ASDU类型 |
-| --- | --- | ---: | --- | --- | --- | --- | --- | --- | --- | --- | --- | ---: | --- |
+| --- | --- | --: | --- | --- | --- | --- | --- | --- | --- | --- | --- | --: | --- |
 | iec104-st01 | Station | 1 | 遥信1 | yx_1 | 遥测 | Boolean | 只读 |  |  |  |  | 1001 | 单点无时标 |
 | iec104-st01 | Station | 1 | 遥测1 | yc_1 | 遥测 | Float32 | 只读 | A | 0 | 100 | 1 | 2001 | 短浮点数无时标 |
 | iec104-st02 | Station | 2 | 遥信2 | yx_2 | 遥测 | Boolean | 只读 |  |  |  |  | 1002 | 单点无时标 |
@@ -77,23 +81,21 @@ Point 驱动配置：
 
 ### 使用入口
 
-- 下载模板
-![Driver template download](./assets/driver-template-download.png)
+- 下载模板 ![Driver template download](./assets/driver-template-download.png)
 
-- 预览校验
-![Import prewview](./assets/import-preview.png)
+- 预览校验 ![Import prewview](./assets/import-preview.png)
 
 - 提交写入
 
 ### 模板字段
 
 - 点位基础字段：名称、键名、类型、数据类型、访问模式、单位、最小值、最大值、缩放比例
-- IEC104 点位驱动字段：IOA、ASDU类型（测量类 M_*）
+- IEC104 点位驱动字段：IOA、ASDU类型（测量类 M\_\*）
 
 ### 示例
 
 | 名称 | 键名 | 类型 | 数据类型 | 访问模式 | 单位 | 最小值 | 最大值 | 缩放比例 | IOA | ASDU类型 |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | ---: | --- |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --: | --- |
 | 遥信1 | yx_1 | 遥测 | Boolean | 只读 |  |  |  |  | 1001 | 单点无时标 |
 | 遥信2 | yx_2 | 遥测 | Boolean | 只读 |  |  |  |  | 1002 | 单点无时标 |
 | 遥测1 | yc_1 | 遥测 | Float32 | 只读 | ℃ | -40 | 150 | 1 | 2001 | 短浮点数无时标 |
@@ -102,20 +104,20 @@ Point 驱动配置：
 
 ### 使用入口
 
-- 下载模板
-![Driver template download](./assets/driver-template-download.png)
+- 下载模板 ![Driver template download](./assets/driver-template-download.png)
 
-- 预览校验
-![Import prewview](./assets/import-preview.png)
+- 预览校验 ![Import prewview](./assets/import-preview.png)
 
 - 提交写入
 
 ::: tip 关键语义
+
 **动作导入是“每行一个参数”，会自动聚合**
 
 - Excel 模板里 **一行对应一个参数**（Parameter）
 - 后端在 commit 时会按 `(动作名称-name, 命令-command)` 聚合多行参数为一个 Action
 - IEC104 的 **IOA/ASDU类型** 是“参数级驱动配置”（即每个参数自己对应一个 IOA/typeId）
+
 :::
 
 ### 模板字段说明
@@ -136,17 +138,19 @@ Parameter 字段（每行不同）：
 IEC104 参数驱动字段：
 
 - **IOA**
-- **ASDU类型**：动作类型（命令类 C_*，下拉）
+- **ASDU类型**：动作类型（命令类 C\_\*，下拉）
 
 ### 示例
 
 | 动作名称 | 命令 | 参数名称 | 参数键名 | 数据类型 | 是否必填 | 默认值 | 最小值 | 最大值 | IOA | ASDU类型 |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | ---: | --- |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --: | --- |
 | 遥控-合闸 | close | 合闸 | close | Boolean | true |  |  |  | 3001 | 单点命令无时标 |
 | 遥控-合闸 | close | 分闸 | open | Boolean | true |  |  |  | 3002 | 单点命令无时标 |
 
 ::: tip 调用时
+
 给 `close=true` 会对 IOA=3001 下发；给 `open=true` 会对 IOA=3002 下发。一个动作包含多个参数时，驱动会按参数列表逐条下发（串行）。
+
 :::
 
 ## 常见错误与排查
@@ -162,5 +166,3 @@ IEC104 参数驱动字段：
 ### 3) 枚举字段填了自定义文本导致失败
 
 例如 “数据类型/访问模式/ASDU类型”。请使用模板自带的下拉选项；不要自己手敲非模板文本。
-
-

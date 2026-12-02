@@ -13,11 +13,11 @@ description: 'Pulsar uplink：事件开关、topic/key 模板、payload 模式�
 
 每个 mapping：
 
-| 字段 | 说明 |
-| --- | --- |
-| `topic` | Pulsar topic 模板（Handlebars） |
-| `key` | partition_key 模板（Handlebars），为空则不设置 |
-| `payload` | EnvelopeJson/Kv/TimeseriesRows/MappedJson |
+| 字段      | 说明                                           |
+| --------- | ---------------------------------------------- |
+| `topic`   | Pulsar topic 模板（Handlebars）                |
+| `key`     | partition_key 模板（Handlebars），为空则不设置 |
+| `payload` | EnvelopeJson/Kv/TimeseriesRows/MappedJson      |
 
 ---
 
@@ -44,7 +44,9 @@ description: 'Pulsar uplink：事件开关、topic/key 模板、payload 模式�
 | `batchingMaxPublishDelayMs` | 10 | batching 开启后生效 |
 
 ::: tip
+
 高吞吐场景建议开启 batching；低延迟场景保持关闭或减少 publish delay。
+
 :::
 
 ---
@@ -56,4 +58,3 @@ Pulsar uplink 会：
 - `partition_key`：来自渲染后的 key
 - `properties`：携带 RenderContext 键值（用于诊断/过滤）
 - `event_time`：使用毫秒时间戳（Telemetry/Attributes 为采集时间）
-

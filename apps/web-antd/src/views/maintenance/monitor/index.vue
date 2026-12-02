@@ -208,22 +208,22 @@ function hydrateRow(meta: MonitorRowMeta): MonitorRow {
   return {
     ...meta,
     value: entry?.value,
-    valueType: entry?.valueType,
-    sourceQuality: entry?.sourceQuality.validity ?? 'unknown',
-    sourceFacts: entry?.sourceQuality,
-    timeFacts: entry?.timeQuality,
-    sourceMode: sourceMode(entry?.sourceQuality.test),
-    timeValidity: entry?.timeQuality?.validity ?? 'unknown',
+    valueType: entry?.value_type,
+    sourceQuality: entry?.source_quality.validity ?? 'unknown',
+    sourceFacts: entry?.source_quality,
+    timeFacts: entry?.time_quality,
+    sourceMode: sourceMode(entry?.source_quality.test),
+    timeValidity: entry?.time_quality?.validity ?? 'unknown',
     freshness:
       baselineAccepted.value && connectionStatus.value === 'connected'
         ? (entry?.freshness ?? 'unknown')
         : 'stale',
-    sourceTime: entry?.sourceTime,
-    sourceTimeStatus: entry?.sourceTimeStatus,
-    receivedTime: entry?.receivedTime,
-    stateChangedAt: entry?.stateChangedAt,
-    protocolTime: entry?.protocolTime,
-    dataTime: entry?.dataTime,
+    sourceTime: entry?.source_time,
+    sourceTimeStatus: entry?.source_time_status,
+    receivedTime: entry?.received_time,
+    stateChangedAt: entry?.state_changed_at,
+    protocolTime: entry?.protocol_time,
+    dataTime: entry?.data_time,
   };
 }
 

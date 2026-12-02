@@ -1,13 +1,12 @@
 import type { Buffer } from 'node:buffer';
 
-import { execFile, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { resolve } from 'node:path';
 import process from 'node:process';
-import { promisify } from 'node:util';
 
 import { expect } from '@playwright/test';
 
@@ -35,7 +34,13 @@ test('S7 native kernel keeps collection, point writes and Action on the real gov
   const peer = spawn(peerBinary, [String(port)], {
     stdio: ['ignore', 'pipe', 'pipe'],
   });
+  const peerClosed = new Promise<null | number>((resolve) => {
+    peer.once('close', resolve);
+  });
   let output = '';
+  peer.on('error', (error) => {
+    output += `${error.message}\n`;
+  });
   peer.stdout.on('data', (value: Buffer) => {
     output += value.toString();
   });
@@ -357,7 +362,7 @@ test('S7 native kernel keeps collection, point writes and Action on the real gov
           gateway,
           token,
           'GET',
-          `/control/operations/${written.operationId}`,
+          `/control/operations/${written.operation_id}`,
         );
         return details.operation.state;
       })
@@ -398,7 +403,7 @@ test('S7 native kernel keeps collection, point writes and Action on the real gov
             gateway,
             token,
             'GET',
-            `/control/operations/${receipt.operationId}`,
+            `/control/operations/${receipt.operation_id}`,
           );
           return details.operation.state;
         })
@@ -409,7 +414,7 @@ test('S7 native kernel keeps collection, point writes and Action on the real gov
           gateway,
           token,
           'GET',
-          `/control/operations/${receipt.operationId}`,
+          `/control/operations/${receipt.operation_id}`,
         ),
       );
     }
@@ -421,7 +426,7 @@ test('S7 native kernel keeps collection, point writes and Action on the real gov
       '/point/write',
       pointIntent,
     );
-    expect(duplicate.operationId).toBe(written.operationId);
+    expect(duplicate.operation_id).toBe(written.operation_id);
     await expect(wordRow).toContainText('30');
     const writesBefore = output.split('EVENT 262144 ').length;
     const fractional = await request.post(`${gateway.origin}/api/point/write`, {
@@ -443,10 +448,10 @@ test('S7 native kernel keeps collection, point writes and Action on the real gov
       JSON.stringify(records, null, 2),
     );
     await page.goto(`${gateway.origin}/#/maintenance/action-debug`);
-    await page.getByPlaceholder('操作 ID').fill(action.operationId);
+    await page.getByPlaceholder('操作 ID').fill(action.operation_id);
     await page.getByRole('button', { name: '查询操作', exact: true }).click();
     await expect(
-      page.locator('code').filter({ hasText: action.operationId }),
+      page.locator('code').filter({ hasText: action.operation_id }),
     ).toBeVisible();
     await page.screenshot({
       path: testInfo.outputPath('s7-action-history.png'),
@@ -471,19 +476,9 @@ test('S7 native kernel keeps collection, point writes and Action on the real gov
       .toBe('Disconnected');
     completed = true;
   } finally {
-    const exited =
-      peer.exitCode === null ? once(peer, 'exit') : Promise.resolve();
-    if (peer.exitCode === null && process.platform === 'linux')
+    if (peer.exitCode === null && peer.signalCode === null)
       peer.kill('SIGTERM');
-    else if (peer.exitCode === null)
-      await promisify(execFile)('docker', [
-        'stop',
-        '--time',
-        '5',
-        `ng-s7-d2-peer-${port}`,
-      ]);
-    await exited;
-    expect(peer.exitCode).toBe(0);
+    expect(await peerClosed).toBe(0);
     const final = output.split('\n').find((line) => line.startsWith('FINAL '));
     if (completed) expect(final?.slice(6, 10)).toBe('000f');
     await writeFile(testInfo.outputPath('s7-independent-peer.log'), output);

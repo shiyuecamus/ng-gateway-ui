@@ -67,4 +67,3 @@ lake.{{yyyy}}.{{MM}}.{{dd}}.{{HH}}.telemetry
 
 - 更接近“事实表”的写入形态（每行一条 point value）
 - 平台侧更容易按 `point_key` 做列映射或标签化
-

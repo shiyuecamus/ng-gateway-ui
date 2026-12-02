@@ -1,11 +1,11 @@
-import type {
-  AppSubInfo,
-  ChannelDeviceTree,
-  CommonPageRequest,
-  CommonPageResponse,
-  CommonTimeRangeRequest,
-  IdType,
-} from '@vben/types';
+import type { AppSubInfo, ChannelDeviceTree, IdType } from '@vben/types';
+
+import type { AppSubPageRequest } from '#/api/generated/app-sub-page-request';
+import type { AppSubPageView } from '#/api/generated/app-sub-page-view';
+import type { AppSubUpdateRequest } from '#/api/generated/app-sub-update-request';
+import type { AppSubUpdateView } from '#/api/generated/app-sub-update-view';
+
+import { $t } from '@vben/locales';
 
 import { requestClient } from '#/api/request';
 
@@ -15,33 +15,28 @@ export namespace AppSubApi {
   export const list = `${base}/list`;
   export const detail = (id: IdType) => `${base}/${id}`;
   export const deviceTree = `${base}/device-tree`;
-
-  export interface AppSubPageParams
-    extends CommonPageRequest, CommonTimeRangeRequest {
-    appId?: IdType;
-  }
-}
-
-export async function fetchAppSubPage(params: AppSubApi.AppSubPageParams) {
-  return requestClient.get<CommonPageResponse<AppSubInfo>>(AppSubApi.page, {
-    params,
-  });
 }
 
 export async function fetchAppSubs(appId: IdType) {
-  return fetchAppSubPage({
-    appId,
-    page: 1,
-    pageSize: 50,
-  } as AppSubApi.AppSubPageParams);
+  const raw = String(appId);
+  const numericId = /^[+-]?\d+$/.test(raw) ? Number(raw) : Number.NaN;
+  if (
+    !Number.isInteger(numericId) ||
+    numericId < -2_147_483_648 ||
+    numericId > 2_147_483_647
+  ) {
+    throw new RangeError($t('common.error.unknown'));
+  }
+  const params: AppSubPageRequest = { app_id: numericId };
+  return requestClient.get<AppSubPageView>(AppSubApi.page, { params });
 }
 
 export async function createAppSub(payload: AppSubInfo) {
   return requestClient.post<boolean>(AppSubApi.base, payload);
 }
 
-export async function updateAppSub(payload: AppSubInfo) {
-  return requestClient.put<boolean>(AppSubApi.base, payload);
+export async function updateAppSub(payload: AppSubUpdateRequest) {
+  return requestClient.put<AppSubUpdateView>(AppSubApi.base, payload);
 }
 
 export async function deleteAppSub(id: IdType) {

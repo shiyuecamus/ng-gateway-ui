@@ -35,7 +35,9 @@ ns=1;s={channel}.{device}.{point_key}
 - 其它字符统一替换为 `-`
 
 ::: warning 重要：不要随意修改 sanitize 策略
+
 一旦修改，客户端侧保存的 NodeId/映射会失效（属于破坏性变更）。
+
 :::
 
 ---
@@ -61,4 +63,3 @@ ns=1;s={channel}.{device}.{point_key}
 
 - 未订阅/未路由的数据点，不会突然出现在 OPC UA Server 中
 - 你需要先创建 AppSubscription 并确保数据进入该 App
-

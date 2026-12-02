@@ -93,7 +93,7 @@ onMounted(() => {
               <div class="flex w-full items-center gap-3">
                 <IconifyIcon
                   icon="mdi:wifi"
-                  :class="saved.isActive ? 'text-green-500' : 'text-gray-400'"
+                  :class="saved.is_active ? 'text-green-500' : 'text-gray-400'"
                   class="size-5 shrink-0"
                 />
 
@@ -103,7 +103,7 @@ onMounted(() => {
                       {{ saved.ssid }}
                     </span>
                     <Tag
-                      v-if="saved.isActive"
+                      v-if="saved.is_active"
                       color="success"
                       size="small"
                       class="!m-0"
@@ -120,7 +120,7 @@ onMounted(() => {
                     {{ securityShortLabel(saved.security) || 'Open' }}
                     <span class="mx-1">&middot;</span>
                     {{
-                      saved.ipConfig.method === 'static' ? 'Static IP' : 'DHCP'
+                      saved.ip_config.method === 'static' ? 'Static IP' : 'DHCP'
                     }}
                   </div>
                 </div>

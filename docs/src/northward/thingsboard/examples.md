@@ -53,4 +53,3 @@ description: '可复制的 ThingsBoard App 配置示例：Token 连接、Provisi
   }
 }
 ```
-

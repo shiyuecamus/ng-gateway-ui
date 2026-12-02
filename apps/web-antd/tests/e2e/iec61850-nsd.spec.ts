@@ -95,7 +95,7 @@ for (const role of ['service', 'applicability'] as const) {
               version: 2003,
               revision: 'A',
               release: 4,
-              publicationStage: 'IS',
+              publication_stage: 'IS',
             }
           : { role, version: 2, date: '2025-04-28T12:00:00Z' },
     });
@@ -241,12 +241,12 @@ for (const schema of ['2016', '2017B5', '2017B6'] as const) {
       schema,
       identity: {
         role: 'data',
-        namespaceType: schema === '2016' ? null : 'private',
+        namespace_type: schema === '2016' ? null : 'private',
         namespace: 'BrowserNamespace',
         version: 2007,
         revision: 'B',
         release: 3,
-        publicationStage: 'IS',
+        publication_stage: 'IS',
       },
       encoding: 'utf8',
     });

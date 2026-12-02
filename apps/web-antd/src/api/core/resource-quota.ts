@@ -1,3 +1,6 @@
+import type { AppQueueChangeRequest } from '#/api/generated/app-queue-change-request';
+import type { AppQueueChangeView } from '#/api/generated/app-queue-change-view';
+
 import { requestClient } from '#/api/request';
 
 export const quotaGroups = [
@@ -343,27 +346,6 @@ export interface AppQueueQuotaCatalog {
   desiredRevision: string;
 }
 
-export interface AppQueueQuotaEdit {
-  expectedRevision: string;
-  patch: Partial<{
-    block_duration: string;
-    buffer_capacity: string;
-    buffer_enabled: boolean;
-    buffer_expire_ms: string;
-    capacity: string;
-    delivery_max_in_flight: string;
-    delivery_max_payload_bytes: string;
-    delivery_retry_ms: string;
-    delivery_timeout_ms: string;
-    drop_policy: 0 | 1;
-    latest_capacity: string;
-    latest_max_bytes: string;
-    reply_capacity: string;
-    reply_max_bytes: string;
-    reply_max_in_flight: string;
-  }>;
-}
-
 export interface AppQueueQuotaPreview {
   appId: number;
   appliedRevision: null | string;
@@ -373,32 +355,6 @@ export interface AppQueueQuotaPreview {
   effect: 'RESTART_SCOPE' | 'RETIRE_SCOPE' | 'SAVED_DISABLED';
   expectedRevision: string;
   runtime: NorthwardAppQueueUsage | null;
-}
-
-export interface AppQueueQuotaRequest {
-  edit: AppQueueQuotaEdit;
-  requestId: string;
-}
-
-export interface AppQueueQuotaChangeStatus {
-  receipt: {
-    appId: number;
-    appliedOwnerId: null | string;
-    createdAtMs: string;
-    desiredRevision: string;
-    edit: AppQueueQuotaEdit;
-    operationId: string;
-    phase:
-      | 'APPLIED'
-      | 'APPLY_FAILED'
-      | 'AUTHORITY_CHANGED'
-      | 'DESIRED_COMMITTED'
-      | 'SAVED_DISABLED'
-      | 'VERIFICATION_PENDING';
-    requestId: string;
-    updatedAtMs: string;
-  };
-  running: null | { ownerId: string; policyRevision: string };
 }
 
 export interface AppQueueMailboxUsage {
@@ -1014,15 +970,21 @@ export function getAppQueueQuotaCatalog(id: string, signal?: AbortSignal) {
   );
 }
 
-export function previewAppQueueQuota(id: string, edit: AppQueueQuotaEdit) {
+export function previewAppQueueQuota(
+  id: string,
+  edit: AppQueueChangeRequest['edit'],
+) {
   return requestClient.post<AppQueueQuotaPreview>(
     `${appQueuePath(id)}/previews`,
     edit,
   );
 }
 
-export function changeAppQueueQuota(id: string, request: AppQueueQuotaRequest) {
-  return requestClient.post<AppQueueQuotaChangeStatus>(
+export function changeAppQueueQuota(
+  id: string,
+  request: AppQueueChangeRequest,
+) {
+  return requestClient.post<AppQueueChangeView>(
     `${appQueuePath(id)}/changes`,
     request,
   );
@@ -1033,7 +995,7 @@ export function findAppQueueQuotaChange(
   requestId: string,
   signal?: AbortSignal,
 ) {
-  return requestClient.get<AppQueueQuotaChangeStatus | null>(
+  return requestClient.get<AppQueueChangeView | null>(
     `${appQueuePath(id)}/changes/by-request/${encodeURIComponent(requestId)}`,
     { signal },
   );

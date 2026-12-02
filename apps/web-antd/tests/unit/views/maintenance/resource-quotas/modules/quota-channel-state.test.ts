@@ -91,7 +91,7 @@ describe('retained quota by channel', () => {
         { configuration: { state: 'disabled' }, id: 3, name: 'Disabled C' },
       ],
       pages: 1,
-      total: 3,
+      total: '3',
     });
     api.usage.mockReset();
   });
@@ -112,6 +112,7 @@ describe('retained quota by channel', () => {
 
     const page = mount(QuotaChannelState, { props: { active: true } });
     await vi.advanceTimersByTimeAsync(300);
+    expect(api.list.mock.calls[0]?.[0]).toEqual({ page: '1', page_size: '20' });
     await page.get('select').setValue('1');
     await page.get('select').setValue('2');
     await flushPromises();

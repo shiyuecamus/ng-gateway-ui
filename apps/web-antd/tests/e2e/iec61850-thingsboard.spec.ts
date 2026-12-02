@@ -22,7 +22,12 @@ const peerBinary = process.env.NG_IEC61850_CONTROL_PEER_BIN;
 const peerSource = process.env.NG_IEC61850_PEER_SOURCE;
 const opcuaProbeBinary = process.env.NG_OPCUA_WRITE_PROBE_BIN;
 const controlPeerTest =
-  peerBinary && peerSource && opcuaProbeBinary ? test : test.skip;
+  peerBinary && peerSource && opcuaProbeBinary
+    ? test.extend({
+        // Keep both native apps active while reserving one workbook export.
+        runtimeStorageBytes: 128 * 1024 * 1024,
+      })
+    : test.skip;
 
 const queuePolicy = {
   latestCapacity: 10_000,
@@ -157,9 +162,9 @@ interface Publication {
 }
 
 class MqttPeer {
+  connections = 0;
   readonly publications: Publication[] = [];
   readonly subscriptions = new Set<string>();
-  connections = 0;
   tlsRejections = 0;
   private readonly clients = new Set<Socket>();
   private current?: Socket;
@@ -394,8 +399,39 @@ test('ThingsBoard loaded plugin isolates App and process trust', async ({
     expect(broker.connections).toBe(0);
     const allowed = await createApp('app-trust', ca);
     expect(allowed.status(), await allowed.text()).toBe(200);
-    expect((await allowed.json()).data).toBe(true);
+    const body = await allowed.json();
+    expect(body.data).toBe(true);
     await expect.poll(() => broker.connections, { timeout: 15_000 }).toBe(1);
+
+    await expect
+      .poll(() => broker.subscriptions.has('v1/devices/me/rpc/request/+'))
+      .toBe(true);
+    const reply = (id: number) =>
+      broker.publications.find(
+        (message) => message.topic === `v1/devices/me/rpc/response/${id}`,
+      )?.value;
+    broker.publish('v1/devices/me/rpc/request/61', {
+      method: 'get_status',
+      params: {},
+    });
+    await expect
+      .poll(() => reply(61))
+      .toMatchObject({
+        state: 'Running',
+        version: expect.any(String),
+        metrics: { totalChannels: 0 },
+      });
+
+    broker.publish('v1/devices/me/rpc/request/62', {
+      method: 'status_not_registered',
+      params: {},
+    });
+    await expect
+      .poll(() => reply(62))
+      .toEqual({
+        success: false,
+        error: 'Command not found',
+      });
   } finally {
     await broker.stop();
   }
@@ -726,7 +762,7 @@ controlPeerTest(
         'GET',
         `/control/operations/${operationId}`,
       );
-      expect(history.operation.configurationRevision).toBe(
+      expect(history.operation.configuration_revision).toBe(
         active.configuration.appliedRevision,
       );
       expect(

@@ -73,8 +73,10 @@ SDK 提供了构造函数（驱动开发可用）：
 - `from_hash128(kind, hash128)`
 
 ::: tip 经验法则：key 必须“稳定且表达物理会话语义”
-key 的含义应当是“这些业务 device 可以共享一次物理批读/同一会话上下文”。  
+
+key 的含义应当是“这些业务 device 可以共享一次物理批读/同一会话上下文”。\
 例如 Modbus 用 slaveId；S7/OPC UA/MC/EtherNet-IP 多用 channelId（同一 channel 共享连接/会话）。
+
 :::
 
 ### 2.4 执行：按 group 调用 driver.collect_data

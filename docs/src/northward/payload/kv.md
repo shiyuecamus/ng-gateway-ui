@@ -33,7 +33,9 @@ description: '更紧凑的上行 payload：{ts_ms, values:{key:value}}；可选 
 ```
 
 ::: tip
+
 `data_type` 来自点位元信息（point meta）。如果某个点位元信息暂时不可用，系统会退化为不带 `data_type` 的 plain 输出。
+
 :::
 
 ---
@@ -46,7 +48,8 @@ description: '更紧凑的上行 payload：{ts_ms, values:{key:value}}；可选 
 - Attributes（会合并 client/shared/server 三类 attributes）
 
 ::: warning 不要把 Kv 用在设备上下线等事件
-当前版本 Kv 编码路径对非 Telemetry/Attributes 事件不保证安全。  
-建议：上下线事件继续使用 `EnvelopeJson`。
-:::
 
+当前版本 Kv 编码路径对非 Telemetry/Attributes 事件不保证安全。\
+建议：上下线事件继续使用 `EnvelopeJson`。
+
+:::

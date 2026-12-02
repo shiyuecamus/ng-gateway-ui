@@ -25,6 +25,7 @@ export interface Gateway {
   directory: string;
   bootstrapPassword: string;
   restart: (trustEnvironment?: BrokerTrustEnvironment) => Promise<void>;
+  restartAfterCrash: () => Promise<void>;
 }
 
 interface BrokerTrustEnvironment {
@@ -49,30 +50,35 @@ async function nativeArtifact(name: string) {
   return file;
 }
 
+export async function loginAdmin(
+  request: APIRequestContext,
+  gateway: Gateway,
+  password: string,
+) {
+  const response = await request.post(`${gateway.origin}/api/auth/login`, {
+    headers: { 'X-Gateway-Contract': 'boot' },
+    data: { username: 'system_admin', password, requestId: randomUUID() },
+  });
+  expect(response.status()).toBe(200);
+  const body = await response.json();
+  return body.data.token as string;
+}
+
 export async function initializeAdmin(
   request: APIRequestContext,
   gateway: Gateway,
 ) {
-  async function login(password: string) {
-    const response = await request.post(`${gateway.origin}/api/auth/login`, {
-      headers: { 'X-Gateway-Contract': 'boot' },
-      data: {
-        username: 'system_admin',
-        password,
-        requestId: randomUUID(),
-      },
-    });
-    expect(response.status()).toBe(200);
-    const body = await response.json();
-    return body.data.token as string;
-  }
-  const bootstrap = await login(gateway.bootstrapPassword);
+  const bootstrap = await loginAdmin(
+    request,
+    gateway,
+    gateway.bootstrapPassword,
+  );
   const password = `Browser administrator ${randomUUID()}`;
   await api(request, gateway, bootstrap, 'PUT', '/auth/password', {
     oldPassword: gateway.bootstrapPassword,
     newPassword: password,
   });
-  return { token: await login(password), password };
+  return { token: await loginAdmin(request, gateway, password), password };
 }
 
 export async function installNativeArtifact(
@@ -125,13 +131,15 @@ async function stop(child: ChildProcess): Promise<void> {
 }
 
 export const test = base.extend<{
-  gateway: Gateway;
   controlLimits:
-    | { maxRequestBytes: number; maxBindingBytes: number; maxPending: number }
-    | undefined;
+    | undefined
+    | { maxBindingBytes: number; maxPending: number; maxRequestBytes: number };
+  gateway: Gateway;
+  runtimeStorageBytes: number | undefined;
 }>({
   controlLimits: [undefined, { option: true }],
-  gateway: async ({ request, controlLimits }, use) => {
+  runtimeStorageBytes: [undefined, { option: true }],
+  gateway: async ({ request, controlLimits, runtimeStorageBytes }, use) => {
     const binary = resolve(nativeArtifactDirectory(), 'ng-gateway-bin');
     await access(binary);
     const architecture = process.arch === 'arm64' ? 'aarch64' : 'x86_64';
@@ -166,13 +174,18 @@ max_binding_bytes = ${controlLimits.maxBindingBytes}
 max_pending = ${controlLimits.maxPending}
 `
       : '';
+    const runtimeSection = runtimeStorageBytes
+      ? `[general.runtime]
+storage_bytes = ${runtimeStorageBytes}
+`
+      : '';
     await writeFile(
       config,
       `[general]
 runtime_dir = ${JSON.stringify(directory)}
 [general.capabilities]
 max_pending = 1
-${controlSection}[general.engineering]
+${controlSection}${runtimeSection}[general.engineering]
 validator_path = ${JSON.stringify(validator)}
 [web]
 host = "127.0.0.1"
@@ -237,11 +250,22 @@ login_burst = 128
         )
         .toBe(401);
     }
-    async function restart(trustEnvironment?: BrokerTrustEnvironment) {
-      await stop(child);
+    async function relaunch(trustEnvironment?: BrokerTrustEnvironment) {
       child = launch(trustEnvironment);
       pipeLogs();
       await ready();
+    }
+    async function restart(trustEnvironment?: BrokerTrustEnvironment) {
+      await stop(child);
+      await relaunch(trustEnvironment);
+    }
+    async function restartAfterCrash() {
+      expect(child.exitCode).toBeNull();
+      expect(child.signalCode).toBeNull();
+      const closed = once(child, 'close');
+      expect(child.kill('SIGKILL')).toBe(true);
+      expect(await closed).toEqual([null, 'SIGKILL']);
+      await relaunch();
     }
     let completed = false;
     try {
@@ -260,6 +284,7 @@ login_burst = 128
         directory,
         bootstrapPassword: credential.password,
         restart,
+        restartAfterCrash,
       });
       completed = true;
     } finally {
@@ -305,11 +330,13 @@ export async function api(
       Origin: gateway.origin,
     },
   });
-  const diagnostic =
-    response.status() === 200
-      ? `${method} ${path}`
-      : `${method} ${path}: ${(await response.text()).slice(0, 1024)}`;
-  expect(response.status(), diagnostic).toBe(200);
+  const status = response.status();
+  let diagnostic = `${method} ${path}`;
+  if (status !== 200) {
+    const text = await response.text();
+    diagnostic += `: ${text.slice(0, 1024)}`;
+  }
+  expect(status, diagnostic).toBe(200);
   const body = await response.json();
   return body.data;
 }

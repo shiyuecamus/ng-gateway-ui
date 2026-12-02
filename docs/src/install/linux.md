@@ -112,6 +112,7 @@ sudo rm -rf /var/lib/ng-gateway
 - **UI 模式**：`embedded`
 
 ::: tip 为什么必须有稳定 WorkingDirectory？网关会把 driver/plugin 的路径以“运行根目录相对路径”的方式写入 SQLite（例如 `./drivers/builtin/libng_driver_modbus.so`）。
+
 因此 systemd unit 固定 `WorkingDirectory=/var/lib/ng-gateway`，以保证路径长期可用、易于迁移与备份。:::
 
 ## 4. 修改配置

@@ -37,4 +37,3 @@ description: 'Pulsar 常见问题定位：serviceUrl/端口、token 权限、TLS
 - consumer 是否跟得上（平台侧 backlog）
 - 是否需要开启 batching（吞吐优先）
 - `QueuePolicy` 是否合理（遥测建议 Discard）
-
