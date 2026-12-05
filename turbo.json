@@ -36,6 +36,24 @@
       "outputs": [".nitro/**", ".output/**"]
     },
     "test:e2e": {},
+    "@vben/web-antd#test:e2e": {
+      "cache": false,
+      "passThroughEnv": [
+        "CARGO_BUILD_JOBS",
+        "CARGO_TARGET_DIR",
+        "NG_*_REFERENCE_PEER",
+        "NG_A4_OPCUA_PYTHON",
+        "NG_EIP_*",
+        "NG_IEC104_*",
+        "NG_IEC61850_*",
+        "NG_OPCUA_WRITE_PROBE_BIN",
+        "NG_TEST_NATIVE_ARTIFACT_DIR",
+        "NG_TIME_*",
+        "NG_UI_ARTIFACT_*",
+        "NG__GENERAL__ENGINEERING__VALIDATOR_PATH",
+        "PLAYWRIGHT_*"
+      ]
+    },
     "dev": {
       "dependsOn": [],
       "outputs": [],
