@@ -105,23 +105,23 @@ async function init() {
   if (type.value === FormOpenType.EDIT && recordId.value !== undefined) {
     await handleRequest(
       () => getPointById(recordId.value),
-      async (point: PointInfo) => {
+      async (point) => {
         await basicFormApi.setValues({
           id: point.id,
           name: point.name,
           key: point.key,
           type: point.type,
-          dataType: point.dataType,
-          accessMode: point.accessMode,
+          dataType: point.data_type,
+          accessMode: point.access_mode,
           unit: point.unit,
-          minValue: point.minValue,
-          maxValue: point.maxValue,
-          transformDataType: point.transformDataType,
-          transformScale: point.transformScale,
-          transformOffset: point.transformOffset,
-          transformNegate: point.transformNegate,
+          minValue: point.min_value,
+          maxValue: point.max_value,
+          transformDataType: point.transform_data_type,
+          transformScale: point.transform_scale,
+          transformOffset: point.transform_offset,
+          transformNegate: point.transform_negate,
         });
-        await driverFormApi.setValues(point.driverConfig as Recordable<any>);
+        await driverFormApi.setValues(point.driver_config as Recordable<any>);
       },
     );
   }

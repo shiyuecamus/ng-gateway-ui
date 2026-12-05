@@ -25,6 +25,7 @@ import {
   fetchActionPage,
   updateAction,
 } from '#/api/core';
+import { actionCreateRequest } from '#/api/core/action-configuration';
 import { importActionCommit, importActionPreview } from '#/api/core/device';
 import { useImportFlow } from '#/shared/composables/use-import-flow';
 
@@ -269,7 +270,7 @@ const handleFormSubmit = async (
   id: IdType,
   values: ActionInfo,
 ) => {
-  const payload = { ...values } as ActionInfo;
+  const payload = actionCreateRequest(values);
   await (type === FormOpenType.CREATE
     ? handleRequest(
         () => createAction(payload),
@@ -280,7 +281,7 @@ const handleFormSubmit = async (
         },
       )
     : handleRequest(
-        () => updateAction({ ...payload, id } as ActionInfo),
+        () => updateAction({ ...payload, id: Number(id) }),
         async () => {
           formDrawerApi.close();
           message.success($t('common.action.updateSuccess'));

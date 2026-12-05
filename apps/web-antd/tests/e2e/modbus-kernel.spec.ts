@@ -4,7 +4,6 @@ import type { DeviceUpdateRequest } from '../../src/api/generated/device-update-
 import type { PointUpdateRequest } from '../../src/api/generated/point-update-request';
 
 import { Buffer } from 'node:buffer';
-import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { stat, writeFile } from 'node:fs/promises';
@@ -14,7 +13,11 @@ import process from 'node:process';
 
 import { expect } from '@playwright/test';
 
-import { channelUpdateRequest } from '../../src/api/core/channel-update';
+import { actionCreateRequest } from '../../src/api/core/action-configuration';
+import {
+  channelCreateRequest,
+  channelUpdateRequest,
+} from '../../src/api/core/channel-update';
 import {
   api,
   initializeAdmin,
@@ -22,52 +25,13 @@ import {
   loginAdmin,
   test,
 } from './gateway';
+import { startNativePeer } from './modbus-peer';
 
 const peerPath = process.env.NG_MODBUS_REFERENCE_PEER;
 test.skip(
   !peerPath,
   'Requires the digest-qualified independent native libmodbus peer',
 );
-
-function startNativePeer(binary: string) {
-  const child = spawn(binary, [], { stdio: ['ignore', 'pipe', 'pipe'] });
-  const closed = new Promise<void>((done) => {
-    child.once('close', () => done());
-  });
-  let output = '';
-  child.on('error', (error) => {
-    output += `${error.message}\n`;
-  });
-  for (const stream of [child.stdout, child.stderr]) {
-    stream.on('data', (value: Buffer) => {
-      output += value.toString();
-    });
-  }
-  const rows = (): Record<string, unknown>[] =>
-    output
-      .split('\n')
-      .slice(0, -1)
-      .filter((line) => line.startsWith('{'))
-      .map((line) => JSON.parse(line));
-  const readiness = () => rows().find((row) => typeof row.port === 'number');
-  return {
-    rows,
-    async ready() {
-      await expect
-        .poll(readiness, { message: 'independent libmodbus listener' })
-        .toMatchObject({ library: '3.2.0', mode: 'tcp' });
-      const port = readiness()?.port;
-      if (typeof port !== 'number') throw new Error('Native peer has no port');
-      return port;
-    },
-    async stop() {
-      if (child.exitCode === null && child.signalCode === null)
-        child.kill('SIGTERM');
-      await closed;
-      return output;
-    },
-  };
-}
 
 async function withholdWriteAcknowledgement(peerPort: number) {
   const sockets = new Set<Socket>();
@@ -178,13 +142,20 @@ for (const order of [0, 1]) {
       };
       const retired = await request.post(`${gateway.origin}/api/channel`, {
         headers,
-        data: {
+        data: channelCreateRequest({
           ...configuration,
           driverConfig: { ...configuration.driverConfig, tcpPoolSize: 2 },
-        },
+        }),
       });
       expect(retired.status(), await retired.text()).toBe(422);
-      await api(request, gateway, token, 'POST', '/channel', configuration);
+      await api(
+        request,
+        gateway,
+        token,
+        'POST',
+        '/channel',
+        channelCreateRequest(configuration),
+      );
       const channels = await api(
         request,
         gateway,
@@ -200,7 +171,7 @@ for (const order of [0, 1]) {
         `${gateway.origin}/api/channel`,
         {
           headers,
-          data: { ...channelUpdate, driverId: channel.driverId },
+          data: { ...channelUpdate, driverId: configuration.driverId },
         },
       );
       expect(oldChannelField.status(), await oldChannelField.text()).toBe(400);
@@ -208,10 +179,10 @@ for (const order of [0, 1]) {
         await api(request, gateway, token, 'PUT', '/channel', channelUpdate),
       ).toBe(true);
       await api(request, gateway, token, 'POST', '/device', {
-        channelId: channel.id,
-        deviceName: 'Independent native Modbus memory',
-        deviceType: 'libmodbus-oracle',
-        driverConfig: { slaveId: 1 },
+        channel_id: channel.id,
+        device_name: 'Independent native Modbus memory',
+        device_type: 'libmodbus-oracle',
+        driver_config: { slaveId: 1 },
       });
       const [device] = await api(
         request,
@@ -223,8 +194,8 @@ for (const order of [0, 1]) {
       const deviceUpdate: DeviceUpdateRequest = {
         id: device.id,
         channel_id: channel.id,
-        device_name: device.deviceName,
-        device_type: device.deviceType,
+        device_name: device.device_name,
+        device_type: device.device_type,
       };
       const devicePath = `/device/detail/${device.id}`;
       const beforeDevice = await api(
@@ -251,56 +222,56 @@ for (const order of [0, 1]) {
         beforeDevice,
       );
       const base = {
-        deviceId: device.id,
+        device_id: device.id,
         type: 1,
-        minValue: null,
-        maxValue: null,
+        min_value: null,
+        max_value: null,
         unit: null,
-        transformDataType: null,
-        transformScale: null,
-        transformOffset: null,
-        transformNegate: false,
-        accessMode: 0,
+        transform_data_type: null,
+        transform_scale: null,
+        transform_offset: null,
+        transform_negate: false,
+        access_mode: 0,
       };
       for (const point of [
         {
           name: 'Scaled original register',
           key: 'modbus-scaled',
-          dataType: 4,
-          transformDataType: 10,
-          transformScale: 2,
-          accessMode: 2,
-          driverConfig: { functionCode: 3, address: 10, quantity: 1 },
+          data_type: 4,
+          transform_data_type: 10,
+          transform_scale: 2,
+          access_mode: 2,
+          driver_config: { functionCode: 3, address: 10, quantity: 1 },
         },
         {
           name: 'Same register alias',
           key: 'modbus-alias',
-          dataType: 4,
-          driverConfig: { functionCode: 3, address: 10, quantity: 1 },
+          data_type: 4,
+          driver_config: { functionCode: 3, address: 10, quantity: 1 },
         },
         {
           name: 'Native action register',
           key: 'modbus-action-register',
-          dataType: 4,
-          driverConfig: { functionCode: 3, address: 13, quantity: 1 },
+          data_type: 4,
+          driver_config: { functionCode: 3, address: 13, quantity: 1 },
         },
         {
           name: 'Native multiple registers',
           key: 'modbus-multiple',
-          dataType: 6,
-          driverConfig: { functionCode: 3, address: 20, quantity: 2 },
+          data_type: 6,
+          driver_config: { functionCode: 3, address: 20, quantity: 2 },
         },
         {
           name: 'Native single coil',
           key: 'modbus-coil',
-          dataType: 0,
-          driverConfig: { functionCode: 1, address: 10, quantity: 1 },
+          data_type: 0,
+          driver_config: { functionCode: 1, address: 10, quantity: 1 },
         },
         {
           name: 'Native coil range readback',
           key: 'modbus-coils',
-          dataType: 0,
-          driverConfig: { functionCode: 1, address: 30, quantity: 1 },
+          data_type: 0,
+          driver_config: { functionCode: 1, address: 30, quantity: 1 },
         },
       ])
         await api(request, gateway, token, 'POST', '/point', {
@@ -325,10 +296,10 @@ for (const order of [0, 1]) {
         name: alias.name,
         key: alias.key,
         type: alias.type,
-        data_type: alias.dataType,
-        access_mode: alias.accessMode,
+        data_type: alias.data_type,
+        access_mode: alias.access_mode,
         transform_negate: false,
-        driver_config: alias.driverConfig,
+        driver_config: alias.driver_config,
       };
       for (const [change, currentUnit] of [
         [{ ...pointUpdate, unit: 'C' }, 'C'],
@@ -347,8 +318,8 @@ for (const order of [0, 1]) {
           ...base,
           name: 'Invalid scalar width',
           key: 'invalid',
-          dataType: 9,
-          driverConfig: { functionCode: 3, address: 65_535, quantity: 3 },
+          data_type: 9,
+          driver_config: { functionCode: 3, address: 65_535, quantity: 3 },
         },
       });
       expect(invalid.status(), await invalid.text()).toBe(422);
@@ -388,12 +359,19 @@ for (const order of [0, 1]) {
         transformNegate: false,
         ...input,
       }));
-      await api(request, gateway, token, 'POST', '/action', {
-        deviceId: device.id,
-        name: 'Original native write services',
-        command: 'native-writes',
-        inputs,
-      });
+      await api(
+        request,
+        gateway,
+        token,
+        'POST',
+        '/action',
+        actionCreateRequest({
+          deviceId: device.id,
+          name: 'Original native write services',
+          command: 'native-writes',
+          inputs,
+        }),
+      );
       await api(request, gateway, token, 'PUT', '/channel/change-status', {
         id: channel.id,
         status: 0,
@@ -409,9 +387,9 @@ for (const order of [0, 1]) {
           );
           return (
             detail.configuration?.state === 'active' &&
-            detail.configuration.appliedRevision ===
-              detail.configuration.desiredRevision &&
-            detail.connectionState?.phase === 'Connected'
+            detail.configuration.applied_revision ===
+              detail.configuration.desired_revision &&
+            detail.connection_state?.phase === 'Connected'
           );
         })
         .toBe(true);
@@ -449,7 +427,7 @@ for (const order of [0, 1]) {
       await page.getByRole('combobox').nth(1).press('ArrowDown');
       await page
         .locator('.ant-select-dropdown:visible')
-        .getByText(device.deviceName, { exact: true })
+        .getByText(device.device_name, { exact: true })
         .click();
       const row = (key: string) =>
         page
@@ -519,7 +497,7 @@ for (const order of [0, 1]) {
       const expectation = {
         expectedChannelId: channel.id,
         expectedDeviceId: device.id,
-        expectedConfigurationRevision: active.configuration.appliedRevision,
+        expectedConfigurationRevision: active.configuration.applied_revision,
         timeoutMs: 3000,
       };
       const terminal = async (receipt: { operation_id: string }) => {
@@ -606,7 +584,7 @@ for (const order of [0, 1]) {
             'GET',
             `/channel/detail/${channel.id}`,
           );
-          return details.connectionState?.phase;
+          return details.connection_state?.phase;
         })
         .toBe('Disconnected');
       await expect
@@ -657,23 +635,30 @@ for (const interruption of ['crash', 'timeout'] as const) {
         '/driver/list',
       );
       const address = { host: '127.0.0.1', port: relay.port };
-      await api(request, gateway, token, 'POST', '/channel', {
-        name: 'modbus-write-recovery',
-        driverId: driver.id,
-        collectionType: 1,
-        period: 200,
-        reportType: 0,
-        connectionPolicy: {
-          connectTimeoutMs: 1000,
-          readTimeoutMs: 1000,
-          writeTimeoutMs: interruption === 'crash' ? 6000 : 500,
-        },
-        driverConfig: {
-          connection: { kind: 'tcp', ...address },
-          byteOrder: 0,
-          wordOrder: 0,
-        },
-      });
+      await api(
+        request,
+        gateway,
+        token,
+        'POST',
+        '/channel',
+        channelCreateRequest({
+          name: 'modbus-write-recovery',
+          driverId: driver.id,
+          collectionType: 1,
+          period: 200,
+          reportType: 0,
+          connectionPolicy: {
+            connectTimeoutMs: 1000,
+            readTimeoutMs: 1000,
+            writeTimeoutMs: interruption === 'crash' ? 6000 : 500,
+          },
+          driverConfig: {
+            connection: { kind: 'tcp', ...address },
+            byteOrder: 0,
+            wordOrder: 0,
+          },
+        }),
+      );
       const [channel] = await api(
         request,
         gateway,
@@ -682,10 +667,10 @@ for (const interruption of ['crash', 'timeout'] as const) {
         '/channel/list',
       );
       await api(request, gateway, token, 'POST', '/device', {
-        channelId: channel.id,
-        deviceName: 'Independent register',
-        deviceType: 'libmodbus-recovery',
-        driverConfig: { slaveId: 1 },
+        channel_id: channel.id,
+        device_name: 'Independent register',
+        device_type: 'libmodbus-recovery',
+        driver_config: { slaveId: 1 },
       });
       const [device] = await api(
         request,
@@ -695,20 +680,20 @@ for (const interruption of ['crash', 'timeout'] as const) {
         `/channel/${channel.id}/sub-devices`,
       );
       await api(request, gateway, token, 'POST', '/point', {
-        deviceId: device.id,
+        device_id: device.id,
         name: 'Recovered register',
         key: 'recovered-register',
         type: 0,
-        dataType: 4,
-        accessMode: 2,
-        minValue: null,
-        maxValue: null,
+        data_type: 4,
+        access_mode: 2,
+        min_value: null,
+        max_value: null,
         unit: null,
-        transformDataType: null,
-        transformScale: null,
-        transformOffset: null,
-        transformNegate: false,
-        driverConfig: { functionCode: 3, address: 1, quantity: 1 },
+        transform_data_type: null,
+        transform_scale: null,
+        transform_offset: null,
+        transform_negate: false,
+        driver_config: { functionCode: 3, address: 1, quantity: 1 },
       });
       const [point] = await api(request, gateway, token, 'GET', '/point/list');
       const channelDetail = () =>
@@ -716,13 +701,13 @@ for (const interruption of ['crash', 'timeout'] as const) {
       await expect
         .poll(async () => {
           const current = await channelDetail();
-          return current.connectionState?.phase;
+          return current.connection_state?.phase;
         })
         .toBe('Connected');
       const detail = await channelDetail();
       expect(detail.configuration.state).toBe('active');
-      expect(detail.configuration.desiredRevision).toBe(
-        detail.configuration.appliedRevision,
+      expect(detail.configuration.desired_revision).toBe(
+        detail.configuration.applied_revision,
       );
       const authorityId = randomUUID();
       const authority = await api(
@@ -777,7 +762,7 @@ for (const interruption of ['crash', 'timeout'] as const) {
       const intent = {
         expectedChannelId: channel.id,
         expectedDeviceId: device.id,
-        expectedConfigurationRevision: detail.configuration.appliedRevision,
+        expectedConfigurationRevision: detail.configuration.applied_revision,
         pointId: point.id,
         value: 542,
         idempotencyKey: randomUUID(),

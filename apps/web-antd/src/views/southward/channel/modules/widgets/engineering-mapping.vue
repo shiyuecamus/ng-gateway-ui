@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ChannelInfo, DriverInfo } from '@vben/types';
+import type { DriverInfo } from '@vben/types';
 
 import type { EngineeringDiagnostic } from './engineering-evidence';
 
@@ -14,6 +14,7 @@ import type {
   PublicationRequest,
   ReportMapping,
 } from '#/api/core/engineering';
+import type { ChannelDetailView } from '#/api/generated/channel-detail-view';
 import type { JsonValue } from '#/api/generated/engineering-publication-request';
 
 import {
@@ -56,7 +57,10 @@ import {
   fetchChannelList,
   getChannelById,
 } from '#/api/core/channel';
-import { channelConnectionRequest } from '#/api/core/channel-update';
+import {
+  channelConnectionRequest,
+  channelDriverFields,
+} from '#/api/core/channel-update';
 import { fetchAllDrivers } from '#/api/core/driver';
 import {
   getIedContract,
@@ -111,8 +115,8 @@ const stage = ref('channel');
 const selectedPoint = computed(() => points.value[activePoint.value]);
 const selectedReport = computed(() => reports.value[activeReport.value]);
 const drivers = ref<DriverInfo[]>([]);
-const channels = ref<ChannelInfo[]>([]);
-const current = ref<ChannelInfo | null>(null);
+const channels = ref<ChannelDetailView[]>([]);
+const current = ref<ChannelDetailView | null>(null);
 const target = ref('create');
 const contractEditor = ref<InstanceType<typeof IedContractEditor> | null>(null);
 const initialContract = ref<IedContract>({
@@ -212,7 +216,7 @@ async function loadTargets() {
       (driver) => driver.driverType === 'iec61850',
     );
     channels.value = existing.filter((item) =>
-      item.driverType.startsWith('iec61850:'),
+      item.driver_type.startsWith('iec61850:'),
     );
   } catch (error_) {
     if (alive && !controller.signal.aborted && targetsController === controller)
@@ -253,22 +257,22 @@ async function refreshTarget() {
       return;
     if (
       (record?.publication.desired_revision ?? null) !==
-      (selected.engineeringPublication?.desiredRevision ?? null)
+      (selected.engineering_publication?.desired_revision ?? null)
     )
       throw new EngineeringValidationError(`${key}.refreshRequired`);
     if (record) initialContract.value = record.contract;
     current.value = selected;
     channel.name = selected.name;
-    channel.driverId = Number(selected.driverId);
+    channel.driverId = Number(selected.driver_id);
     channel.enabled = selected.status === 0;
     channel.period = selected.period ?? 1000;
-    channel.reportType = selected.reportType;
+    channel.reportType = selected.report_type;
     channel.connectionPolicy = JSON.stringify(
-      channelConnectionRequest(selected.connectionPolicy),
+      selected.connection_policy,
       null,
       2,
     );
-    const config = selected.driverConfig;
+    const config = channelDriverFields(selected.driver_config);
     channel.transport =
       config.transport?.kind === 'tcp' || config.transport?.kind === 'tls'
         ? config.transport.kind
@@ -510,7 +514,7 @@ function proposal(): PublicationRequest {
       : {
           kind: 'replace',
           channel_id: Number(target.value),
-          base_revision: current.value?.configuration?.desiredRevision ?? '',
+          base_revision: current.value?.configuration?.desired_revision ?? '',
         };
   if (!contractEditor.value)
     throw new EngineeringValidationError(`${key}.refreshRequired`);
@@ -666,7 +670,7 @@ async function retry() {
         <Tag v-if="current?.configuration" color="geekblue">
           {{
             $t(`${key}.baseRevision`, {
-              revision: current.configuration.desiredRevision,
+              revision: current.configuration.desired_revision,
             })
           }}
         </Tag>
@@ -846,8 +850,8 @@ async function retry() {
               <Tag color="blue">
                 {{
                   $t(`${key}.revision`, {
-                    desired: current.configuration.desiredRevision,
-                    applied: current.configuration.appliedRevision ?? '—',
+                    desired: current.configuration.desired_revision,
+                    applied: current.configuration.applied_revision ?? '—',
                   })
                 }}
               </Tag>

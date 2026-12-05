@@ -266,7 +266,22 @@ const handleFormSubmit = async (
   id: IdType,
   values: PointInfo,
 ) => {
-  const payload = { ...values } as PointInfo;
+  const payload = {
+    device_id: Number(values.deviceId),
+    name: values.name,
+    key: values.key,
+    type: values.type,
+    data_type: values.dataType,
+    access_mode: values.accessMode,
+    unit: values.unit ?? null,
+    min_value: values.minValue ?? null,
+    max_value: values.maxValue ?? null,
+    transform_data_type: values.transformDataType ?? null,
+    transform_scale: values.transformScale ?? null,
+    transform_offset: values.transformOffset ?? null,
+    transform_negate: values.transformNegate ?? false,
+    driver_config: values.driverConfig,
+  };
   await (type === FormOpenType.CREATE
     ? handleRequest(
         () => createPoint(payload),
@@ -277,24 +292,7 @@ const handleFormSubmit = async (
         },
       )
     : handleRequest(
-        () =>
-          updatePoint({
-            id: Number(id),
-            device_id: Number(payload.deviceId),
-            name: payload.name,
-            key: payload.key,
-            type: payload.type,
-            data_type: payload.dataType,
-            access_mode: payload.accessMode,
-            unit: payload.unit ?? null,
-            min_value: payload.minValue ?? null,
-            max_value: payload.maxValue ?? null,
-            transform_data_type: payload.transformDataType ?? null,
-            transform_scale: payload.transformScale ?? null,
-            transform_offset: payload.transformOffset ?? null,
-            transform_negate: payload.transformNegate ?? false,
-            driver_config: payload.driverConfig,
-          }),
+        () => updatePoint({ id: Number(id), ...payload }),
         async () => {
           formDrawerApi.close();
           message.success($t('common.action.updateSuccess'));

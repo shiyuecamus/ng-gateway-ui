@@ -1,41 +1,35 @@
 <script lang="ts" setup>
-import type { TreeProps } from 'ant-design-vue';
-
 import type { FormOpenData } from '@vben/constants';
-import type { AppSubInfo, ChannelDeviceTree, IdType } from '@vben/types';
+import type { IdType } from '@vben/types';
 
-import { computed, nextTick, ref } from 'vue';
+import { nextTick, onBeforeUnmount, ref } from 'vue';
 
 import { useVbenModal } from '@vben/common-ui';
 import { useRequestHandler } from '@vben/hooks';
 import { $t } from '@vben/locales';
 
-import { message, Spin, TreeSelect } from 'ant-design-vue';
+import { Alert, Button, message, Spin } from 'ant-design-vue';
 
 import { useVbenForm } from '#/adapter/form';
-import {
-  createAppSub,
-  fetchAppSubs,
-  fetchDeviceTree,
-  updateAppSub,
-} from '#/api';
+import { createAppSub, fetchAppSubs, updateAppSub } from '#/api';
 
 import { useSubscriptionFormSchema } from '../schemas/form';
+import DeviceDirectoryPicker from './device-directory-picker.vue';
 
 const emit = defineEmits<{
   submitted: [];
 }>();
-const CHANNEL_KEY_PREFIX = 'channel-';
-const DEVICE_KEY_PREFIX = 'device-';
+let initialization: AbortController | undefined;
+onBeforeUnmount(() => initialization?.abort());
 
 const { handleRequest } = useRequestHandler();
 
 const loading = ref(false);
 const saving = ref(false);
+const selectionLoaded = ref(false);
 const appId = ref<IdType>();
 const appName = ref('');
 const subscriptionId = ref<IdType>();
-const channelTree = ref<ChannelDeviceTree[]>([]);
 
 const [Form, formApi] = useVbenForm({
   schema: useSubscriptionFormSchema(),
@@ -46,15 +40,6 @@ const [Form, formApi] = useVbenForm({
   },
   resetButtonOptions: {
     show: false,
-  },
-  handleValuesChange: async (values, fieldsChanged) => {
-    if (
-      fieldsChanged.includes('allDevices') &&
-      values.allDevices &&
-      normalizeDeviceKeys(values.deviceIds).length > 0
-    ) {
-      await formApi.setFieldValue('deviceIds', []);
-    }
   },
 });
 
@@ -71,119 +56,78 @@ const [Modal, modalApi] = useVbenModal({
     await formApi.validateAndSubmitForm();
   },
   async onOpenChange(isOpen) {
+    initialization?.abort();
     if (!isOpen) return;
     await nextTick();
     await init();
   },
 });
 
-const treeData = computed<TreeProps['treeData']>(() => {
-  if (!channelTree.value || channelTree.value.length === 0) {
-    return [];
-  }
-  return buildTreeData(channelTree.value);
-});
-
-function normalizeDeviceKeys(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  return value.map(String);
-}
-
-function toChannelKey(id: IdType) {
-  return `${CHANNEL_KEY_PREFIX}${id}`;
-}
-
-function toDeviceKey(id: IdType) {
-  return `${DEVICE_KEY_PREFIX}${id}`;
-}
-
-function extractDeviceId(key: string) {
-  return key.startsWith(DEVICE_KEY_PREFIX)
-    ? key.slice(DEVICE_KEY_PREFIX.length)
-    : key;
-}
-
-function buildTreeData(data: ChannelDeviceTree[]): TreeProps['treeData'] {
-  return data.map((channel) => ({
-    key: toChannelKey(channel.id),
-    title: channel.name,
-    selectable: false,
-    children: channel.devices.map((device) => {
-      const deviceKey = toDeviceKey(device.id);
-      return {
-        key: deviceKey,
-        title: device.name,
-      };
-    }),
-  }));
-}
-
 async function init() {
+  const controller = new AbortController();
+  initialization = controller;
   const data = modalApi.getData<FormOpenData & { name?: string }>();
   appId.value = data?.id;
   appName.value = data?.name ?? '';
   subscriptionId.value = undefined;
+  selectionLoaded.value = false;
   loading.value = true;
   await formApi.resetForm();
   try {
-    await Promise.all([loadDeviceTree(), loadSubscription()]);
-    await formApi.resetValidate();
+    const loaded = await loadSubscription(controller.signal);
+    if (!controller.signal.aborted) selectionLoaded.value = loaded;
+    if (!controller.signal.aborted) await formApi.resetValidate();
   } finally {
-    loading.value = false;
+    if (!controller.signal.aborted) loading.value = false;
   }
 }
 
-async function loadDeviceTree() {
-  await handleRequest(
-    () => fetchDeviceTree(),
-    (data) => {
-      channelTree.value = data ?? [];
-    },
-  );
-}
-
-async function loadSubscription() {
-  if (appId.value === undefined || appId.value === null) return;
-  await handleRequest(
-    () => fetchAppSubs(appId.value),
+async function loadSubscription(signal: AbortSignal) {
+  if (appId.value === undefined || appId.value === null) return false;
+  const response = await handleRequest(
+    () => fetchAppSubs(appId.value, signal),
     async (resp) => {
+      if (signal.aborted) return;
       const record = resp?.records[0];
       if (!record) {
         subscriptionId.value = undefined;
         return;
       }
       subscriptionId.value = record.id;
-      const deviceKeys = (record.device_ids ?? []).map((id) => toDeviceKey(id));
       await formApi.setValues(
         {
           allDevices: record.all_devices,
-          deviceIds: record.all_devices ? [] : deviceKeys,
+          deviceIds: record.device_ids ?? [],
           priority: record.priority,
         },
         false,
       );
     },
   );
+  return response !== null;
 }
 
 async function handleSubmit(values: Record<string, any>) {
-  if (appId.value === undefined || appId.value === null) {
+  if (
+    !selectionLoaded.value ||
+    appId.value === undefined ||
+    appId.value === null
+  ) {
     message.error($t('common.error.unknown'));
     return;
   }
 
   const allDevices = values.allDevices ?? false;
-  const deviceKeys = normalizeDeviceKeys(values.deviceIds);
-  if (!allDevices && deviceKeys.length === 0) {
+  const deviceIds: null | number[] = allDevices
+    ? null
+    : (values.deviceIds ?? []);
+  if (deviceIds?.length === 0) {
     message.warning(
       $t('page.northward.app.subscriptionForm.validation.deviceRequired'),
     );
     return;
   }
 
-  const deviceIds = allDevices
-    ? null
-    : deviceKeys.map((key) => Number(extractDeviceId(key)));
   const priority = values.priority ?? 0;
 
   saving.value = true;
@@ -191,11 +135,11 @@ async function handleSubmit(values: Record<string, any>) {
     subscriptionId.value === undefined || subscriptionId.value === null
       ? () =>
           createAppSub({
-            appId: Number(appId.value),
-            allDevices,
-            deviceIds,
+            app_id: Number(appId.value),
+            all_devices: allDevices,
+            device_ids: deviceIds,
             priority,
-          } as AppSubInfo)
+          })
       : () =>
           updateAppSub({
             id: Number(subscriptionId.value),
@@ -225,28 +169,20 @@ async function handleSubmit(values: Record<string, any>) {
 <template>
   <Modal>
     <Spin :spinning="loading">
-      <Form>
+      <Alert
+        v-if="!loading && !selectionLoaded"
+        type="error"
+        :message="$t('common.error.unknown')"
+      >
+        <template #action>
+          <Button size="small" @click="init">
+            {{ $t('page.northward.app.subscriptionForm.retry') }}
+          </Button>
+        </template>
+      </Alert>
+      <Form v-else>
         <template #deviceIds="slotProps">
-          <TreeSelect
-            v-bind="slotProps"
-            class="w-full"
-            :tree-data="treeData ?? []"
-            :field-names="{
-              label: 'title',
-              value: 'key',
-              children: 'children',
-            }"
-            :tree-checkable="true"
-            :show-search="true"
-            :allow-clear="true"
-            :tree-default-expand-all="true"
-            :placeholder="
-              $t('ui.placeholder.selectWithName', {
-                name: $t('page.northward.app.subscriptionForm.devices'),
-              })
-            "
-            tree-node-filter-prop="title"
-          />
+          <DeviceDirectoryPicker v-if="!loading" v-bind="slotProps" />
         </template>
       </Form>
     </Spin>

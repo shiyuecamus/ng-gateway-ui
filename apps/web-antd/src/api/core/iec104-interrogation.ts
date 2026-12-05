@@ -1,4 +1,6 @@
-import type { DeviceInfo, IdType } from '@vben/types';
+import type { IdType } from '@vben/types';
+
+import type { DeviceListView } from '#/api/generated/device-list-view';
 
 import { requestClient } from '#/api/request';
 
@@ -32,11 +34,15 @@ export interface InterrogationObservation {
 export async function getInterrogationSources(id: IdType, signal: AbortSignal) {
   const [inventory, devices] = await Promise.all([
     getChannelCapabilities(id, signal),
-    requestClient.get<DeviceInfo[]>(ChannelApi.subDevices(id), { signal }),
+    requestClient.get<DeviceListView>(ChannelApi.subDevices(id), { signal }),
   ]);
   const sources = new Map<number, string[]>();
   for (const device of devices) {
-    const ca = device.driverConfig?.ca;
+    const config = device.driver_config;
+    const ca =
+      config && typeof config === 'object' && !Array.isArray(config)
+        ? config.ca
+        : undefined;
     if (
       typeof ca !== 'number' ||
       !Number.isInteger(ca) ||
@@ -45,7 +51,7 @@ export async function getInterrogationSources(id: IdType, signal: AbortSignal) {
     )
       continue;
     const names = sources.get(ca) ?? [];
-    names.push(device.deviceName);
+    names.push(device.device_name);
     sources.set(ca, names);
   }
   return {

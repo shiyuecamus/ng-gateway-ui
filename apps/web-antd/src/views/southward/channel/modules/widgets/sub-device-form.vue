@@ -133,16 +133,22 @@ async function init() {
   if (type.value === FormOpenType.EDIT) {
     await handleRequest(
       () => getDeviceById(recordId.value as number),
-      async (data: DeviceInfo) => {
+      async (data) => {
         await basicFormApi.resetForm({
           values: {
             id: data.id,
-            channelId: data.channelId,
-            deviceName: data.deviceName,
-            deviceType: data.deviceType,
+            channelId: data.channel_id,
+            deviceName: data.device_name,
+            deviceType: data.device_type,
           },
         });
-        await driverFormApi.setValues(data.driverConfig ?? {});
+        await driverFormApi.setValues(
+          typeof data.driver_config === 'object' &&
+            data.driver_config &&
+            !Array.isArray(data.driver_config)
+            ? data.driver_config
+            : {},
+        );
       },
     );
   }

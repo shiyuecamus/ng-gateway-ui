@@ -29,7 +29,7 @@ export interface DevicePageView {
   /**
    * Complete rows in the selected window.
    */
-  records: DevicePageRecord[];
+  records: DeviceDetailView[];
   /**
    * Total matching rows, encoded as an unsigned decimal string.
    */
@@ -38,7 +38,7 @@ export interface DevicePageView {
 /**
  * One complete device in the management list.
  */
-export interface DevicePageRecord {
+export interface DeviceDetailView {
   /**
    * Owning channel identifier.
    */

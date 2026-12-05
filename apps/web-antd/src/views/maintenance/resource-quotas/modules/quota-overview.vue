@@ -829,6 +829,12 @@ const metrics = computed<QuotaMetric[]>(() => {
         use: sample?.bytes,
       },
       {
+        key: 'plugin-runtimes',
+        label: 'nativeRuntimes',
+        icon: Grip,
+        use: sample?.runtimes,
+      },
+      {
         key: 'execution',
         label: 'nativeLoaderJobs',
         icon: Grip,
@@ -1699,6 +1705,15 @@ const measurementPair = computed(
             :label="quotaText('fields.max_image_bytes')"
           >
             {{ amount(native.maxImageBytes) }} {{ quotaText('units.bytes') }}
+          </DescriptionsItem>
+          <DescriptionsItem v-if="native" :label="quotaText('nativeWorkers')">
+            {{ native.pluginWorkerThreads }}
+          </DescriptionsItem>
+          <DescriptionsItem
+            v-if="native"
+            :label="quotaText('nativeBlockingThreads')"
+          >
+            {{ native.pluginMaxBlockingThreads }}
           </DescriptionsItem>
           <DescriptionsItem
             v-if="native"

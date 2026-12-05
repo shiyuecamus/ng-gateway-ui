@@ -1,16 +1,27 @@
 import type { APIRequestContext } from '@playwright/test';
 import type { ChildProcess } from 'node:child_process';
 
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { createWriteStream } from 'node:fs';
-import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import {
+  access,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readlink,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { basename, resolve } from 'node:path';
 import process from 'node:process';
 import { setTimeout as delay } from 'node:timers/promises';
+import { promisify } from 'node:util';
 
 import { test as base, expect } from '@playwright/test';
 
@@ -23,8 +34,13 @@ const uiStore = resolve(
 export interface Gateway {
   origin: string;
   directory: string;
+  launchDirectory: string;
+  workingDirectory: () => Promise<string>;
   bootstrapPassword: string;
-  restart: (trustEnvironment?: BrokerTrustEnvironment) => Promise<void>;
+  restart: (
+    trustEnvironment?: BrokerTrustEnvironment,
+    inspectStopped?: () => void,
+  ) => Promise<void>;
   restartAfterCrash: () => Promise<void>;
 }
 
@@ -57,7 +73,7 @@ export async function loginAdmin(
 ) {
   const response = await request.post(`${gateway.origin}/api/auth/login`, {
     headers: { 'X-Gateway-Contract': 'boot' },
-    data: { username: 'system_admin', password, requestId: randomUUID() },
+    data: { username: 'system_admin', password, request_id: randomUUID() },
   });
   expect(response.status()).toBe(200);
   const body = await response.json();
@@ -75,8 +91,8 @@ export async function initializeAdmin(
   );
   const password = `Browser administrator ${randomUUID()}`;
   await api(request, gateway, bootstrap, 'PUT', '/auth/password', {
-    oldPassword: gateway.bootstrapPassword,
-    newPassword: password,
+    old_password: gateway.bootstrapPassword,
+    new_password: password,
   });
   return { token: await loginAdmin(request, gateway, password), password };
 }
@@ -134,12 +150,17 @@ export const test = base.extend<{
   controlLimits:
     | undefined
     | { maxBindingBytes: number; maxPending: number; maxRequestBytes: number };
+  engineeringMaxSourceWork: number | undefined;
   gateway: Gateway;
   runtimeStorageBytes: number | undefined;
 }>({
   controlLimits: [undefined, { option: true }],
+  engineeringMaxSourceWork: [undefined, { option: true }],
   runtimeStorageBytes: [undefined, { option: true }],
-  gateway: async ({ request, controlLimits, runtimeStorageBytes }, use) => {
+  gateway: async (
+    { request, controlLimits, engineeringMaxSourceWork, runtimeStorageBytes },
+    use,
+  ) => {
     const binary = resolve(nativeArtifactDirectory(), 'ng-gateway-bin');
     await access(binary);
     const architecture = process.arch === 'arm64' ? 'aarch64' : 'x86_64';
@@ -166,6 +187,10 @@ export const test = base.extend<{
     const port = address.port;
     listener.close();
     await once(listener, 'close');
+    const launcher = resolve(directory, 'launcher');
+    await mkdir(launcher);
+    const launchDirectory = await realpath(launcher);
+    await symlink(directory, resolve(launcher, 'installed'), 'dir');
     const config = resolve(directory, 'gateway.toml');
     const controlSection = controlLimits
       ? `[general.control]
@@ -179,15 +204,19 @@ max_pending = ${controlLimits.maxPending}
 storage_bytes = ${runtimeStorageBytes}
 `
       : '';
+    const sourceWorkSetting =
+      engineeringMaxSourceWork === undefined
+        ? ''
+        : `max_source_work = ${engineeringMaxSourceWork}\n`;
     await writeFile(
       config,
       `[general]
-runtime_dir = ${JSON.stringify(directory)}
+runtime_dir = "installed/launcher/.."
 [general.capabilities]
 max_pending = 1
 ${controlSection}${runtimeSection}[general.engineering]
 validator_path = ${JSON.stringify(validator)}
-[web]
+${sourceWorkSetting}[web]
 host = "127.0.0.1"
 port = ${port}
 workers = 2
@@ -204,10 +233,16 @@ login_burst = 128
     const log = createWriteStream(resolve(directory, 'gateway.log'), {
       mode: 0o600,
     });
+    const baseEnvironment = Object.fromEntries(
+      Object.entries(process.env).filter(([key]) => !key.startsWith('NG_')),
+    );
+    await promisify(execFile)(binary, ['--init-empty', '--config', config], {
+      cwd: launchDirectory,
+      env: baseEnvironment,
+      timeout: 60_000,
+    });
     const launch = (trust?: BrokerTrustEnvironment) => {
-      const environment = Object.fromEntries(
-        Object.entries(process.env).filter(([key]) => !key.startsWith('NG_')),
-      );
+      const environment = { ...baseEnvironment };
       if (trust) {
         delete environment.SSL_CERT_FILE;
         delete environment.SSL_CERT_DIR;
@@ -215,7 +250,7 @@ login_burst = 128
         if (trust.directory) environment.SSL_CERT_DIR = trust.directory;
       }
       return spawn(binary, ['--config', config], {
-        cwd: directory,
+        cwd: launchDirectory,
         env: environment,
         stdio: ['ignore', 'pipe', 'pipe'],
       });
@@ -255,9 +290,16 @@ login_burst = 128
       pipeLogs();
       await ready();
     }
-    async function restart(trustEnvironment?: BrokerTrustEnvironment) {
+    async function restart(
+      trustEnvironment?: BrokerTrustEnvironment,
+      inspectStopped?: () => void,
+    ) {
       await stop(child);
-      await relaunch(trustEnvironment);
+      try {
+        inspectStopped?.();
+      } finally {
+        await relaunch(trustEnvironment);
+      }
     }
     async function restartAfterCrash() {
       expect(child.exitCode).toBeNull();
@@ -282,6 +324,31 @@ login_burst = 128
       await use({
         origin,
         directory,
+        launchDirectory,
+        workingDirectory: async () => {
+          const pid = child.pid;
+          if (!pid)
+            throw new Error('The isolated Gateway has no process identifier');
+          if (process.platform === 'linux')
+            return realpath(await readlink(`/proc/${pid}/cwd`));
+          const cwd = await promisify(execFile)('/usr/sbin/lsof', [
+            '-a',
+            '-p',
+            String(pid),
+            '-d',
+            'cwd',
+            '-Fn',
+          ]);
+          const name = cwd.stdout
+            .split('\n')
+            .find((line) => line.startsWith('n'))
+            ?.slice(1);
+          if (!name)
+            throw new Error(
+              'The kernel did not report the running Gateway working directory',
+            );
+          return realpath(name);
+        },
         bootstrapPassword: credential.password,
         restart,
         restartAfterCrash,

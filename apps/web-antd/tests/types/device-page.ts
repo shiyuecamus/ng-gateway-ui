@@ -1,8 +1,5 @@
 import type { DevicePageRequest } from '../../src/api/generated/device-page-request';
-import type {
-  DevicePageRecord,
-  DevicePageView,
-} from '../../src/api/generated/device-page-view';
+import type { DevicePageView } from '../../src/api/generated/device-page-view';
 
 const query: DevicePageRequest = {
   channel_id: '42',
@@ -10,7 +7,7 @@ const query: DevicePageRequest = {
   sort_order: 'asc',
   status: 0,
 };
-const row: DevicePageRecord = {
+const row: DevicePageView['records'][number] = {
   channel_id: 42,
   device_name: 'Pump',
   device_type: 'fixture',

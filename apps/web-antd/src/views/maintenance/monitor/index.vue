@@ -1,13 +1,13 @@
 <script lang="ts" setup>
 import type {
-  ChannelInfo,
-  DeviceInfo,
   MonitorDeviceSnapshot,
   MonitorPointEntry,
   MonitorRow,
 } from '@vben/types';
 
 import type { VxeGridListeners, VxeGridProps } from '#/adapter/vxe-table';
+import type { ChannelDetailView } from '#/api/generated/channel-detail-view';
+import type { DeviceDetailView } from '#/api/generated/device-detail-view';
 
 import {
   computed,
@@ -31,8 +31,8 @@ import { useMonitorWs } from '#/shared/composables/use-monitor-ws';
 import { useMonitorColumns } from './modules/schemas';
 import SampleQuality from './modules/widgets/sample-quality.vue';
 
-const channelOptions = ref<ChannelInfo[]>([]);
-const deviceOptions = ref<DeviceInfo[]>([]);
+const channelOptions = ref<ChannelDetailView[]>([]);
+const deviceOptions = ref<DeviceDetailView[]>([]);
 const selectedChannelId = ref<number | undefined>();
 const selectedDeviceId = ref<number | undefined>();
 const keyword = ref('');
@@ -328,7 +328,7 @@ watch(
 
 async function loadChannels() {
   await handleRequest(
-    () => fetchChannelList({ sortBy: 'name', sortOrder: 'asc' }),
+    () => fetchChannelList({ sort_by: 'name', sort_order: 'asc' }),
     (resp) => {
       channelOptions.value = resp ?? [];
     },
@@ -343,8 +343,8 @@ async function loadDevices() {
   await handleRequest(
     () =>
       getSubDevicesById(selectedChannelId.value!, {
-        sortBy: 'deviceName',
-        sortOrder: 'asc',
+        sort_by: 'device_name',
+        sort_order: 'asc',
       }),
     (resp) => {
       deviceOptions.value = resp ?? [];
@@ -446,7 +446,7 @@ watch([selectedChannelId, selectedDeviceId, keyword], () => {
             :filter-option="filterSelectOption"
             :options="
               deviceOptions.map((d) => ({
-                label: d.deviceName,
+                label: d.device_name,
                 value: d.id,
               }))
             "

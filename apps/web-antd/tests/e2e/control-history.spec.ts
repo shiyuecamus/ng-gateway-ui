@@ -7,6 +7,7 @@ import { createServer } from 'node:net';
 
 import { expect } from '@playwright/test';
 
+import { channelCreateRequest } from '../../src/api/core/channel-update';
 import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
 
 test('real Modbus control evidence is discoverable and an unresolved operation stays visible', async ({
@@ -101,23 +102,30 @@ test('real Modbus control evidence is discoverable and an unresolved operation s
     expect(driver).toBeTruthy();
 
     expect(
-      await api(request, gateway, token, 'POST', '/channel', {
-        name: 'history-loopback',
-        driverId: driver.id,
-        collectionType: 1,
-        period: 500,
-        reportType: 0,
-        connectionPolicy: {
-          connectTimeoutMs: 1000,
-          readTimeoutMs: 1000,
-          writeTimeoutMs: 1000,
-        },
-        driverConfig: {
-          byteOrder: 0,
-          wordOrder: 0,
-          connection: { kind: 'tcp', host: '127.0.0.1', port: address.port },
-        },
-      }),
+      await api(
+        request,
+        gateway,
+        token,
+        'POST',
+        '/channel',
+        channelCreateRequest({
+          name: 'history-loopback',
+          driverId: driver.id,
+          collectionType: 1,
+          period: 500,
+          reportType: 0,
+          connectionPolicy: {
+            connectTimeoutMs: 1000,
+            readTimeoutMs: 1000,
+            writeTimeoutMs: 1000,
+          },
+          driverConfig: {
+            byteOrder: 0,
+            wordOrder: 0,
+            connection: { kind: 'tcp', host: '127.0.0.1', port: address.port },
+          },
+        }),
+      ),
     ).toBe(true);
     const channels = await api(request, gateway, token, 'GET', '/channel/list');
     const channel = channels.find(
@@ -126,10 +134,10 @@ test('real Modbus control evidence is discoverable and an unresolved operation s
     expect(channel).toBeTruthy();
     expect(
       await api(request, gateway, token, 'POST', '/device', {
-        channelId: channel.id,
-        deviceName: 'loopback-meter',
-        deviceType: 'isolated-peer',
-        driverConfig: { slaveId: 1 },
+        channel_id: channel.id,
+        device_name: 'loopback-meter',
+        device_type: 'isolated-peer',
+        driver_config: { slaveId: 1 },
       }),
     ).toBe(true);
     const devices = await api(
@@ -140,26 +148,26 @@ test('real Modbus control evidence is discoverable and an unresolved operation s
       `/channel/${channel.id}/sub-devices`,
     );
     const device = devices.find(
-      (candidate: { deviceName: string }) =>
-        candidate.deviceName === 'loopback-meter',
+      (candidate: { device_name: string }) =>
+        candidate.device_name === 'loopback-meter',
     );
     expect(device).toBeTruthy();
     expect(
       await api(request, gateway, token, 'POST', '/point', {
-        deviceId: device.id,
+        device_id: device.id,
         name: 'writable register',
         key: 'register0',
         type: 0,
-        dataType: 4,
-        accessMode: 2,
+        data_type: 4,
+        access_mode: 2,
         unit: null,
-        minValue: null,
-        maxValue: null,
-        transformDataType: null,
-        transformScale: null,
-        transformOffset: null,
-        transformNegate: false,
-        driverConfig: { address: 0, functionCode: 3, quantity: 1 },
+        min_value: null,
+        max_value: null,
+        transform_data_type: null,
+        transform_scale: null,
+        transform_offset: null,
+        transform_negate: false,
+        driver_config: { address: 0, functionCode: 3, quantity: 1 },
       }),
     ).toBe(true);
     const points = await api(request, gateway, token, 'GET', '/point/list');
@@ -179,8 +187,8 @@ test('real Modbus control evidence is discoverable and an unresolved operation s
           );
           return (
             current.configuration?.state === 'active' &&
-            current.configuration?.appliedRevision ===
-              current.configuration?.desiredRevision
+            current.configuration?.applied_revision ===
+              current.configuration?.desired_revision
           );
         },
         { timeout: 15_000 },
@@ -249,7 +257,7 @@ test('real Modbus control evidence is discoverable and an unresolved operation s
       api(request, gateway, token, 'POST', '/point/write', {
         expectedChannelId: channel.id,
         expectedDeviceId: device.id,
-        expectedConfigurationRevision: active.configuration.appliedRevision,
+        expectedConfigurationRevision: active.configuration.applied_revision,
         pointId: point.id,
         value,
         idempotencyKey: randomUUID(),

@@ -296,13 +296,7 @@ export function useSubscriptionFormSchema(): FormSchema[] {
       label: $t('page.northward.app.subscriptionForm.devices'),
       defaultValue: [],
       controlClass: 'w-full',
-      componentProps: {
-        allowClear: true,
-        showSearch: true,
-        multiple: true,
-        treeCheckable: true,
-        class: 'w-full',
-      },
+      modelPropName: 'value',
       dependencies: {
         triggerFields: ['allDevices'],
         if: (values) => values.allDevices === false,

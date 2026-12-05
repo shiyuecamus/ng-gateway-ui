@@ -15,7 +15,7 @@ This article is for O&M and secondary developers, aiming to let you quickly answ
 
 NG Gateway observability consists of 4 links (From light to heavy):
 
-- **Health (Liveness Probe)**: `GET /health`
+- **Health (Liveness Probe)**: `GET /health/ready`
 - **Prometheus Metrics (Long cycle, Alertable)**: `GET /metrics`
 - **UI Aggregated Metrics Stream (Low cardinality realtime overview)**: `GET /api/ws/metrics`
 - **Device Realtime Data Snapshot (Troubleshooting only, High cardinality not into Prom)**: `GET /api/ws/monitor`
@@ -48,7 +48,7 @@ When you face a failure, suggest a fixed order (SOP):
 
 | Capability | Endpoint | Usage | Typical Consumer |
 | --- | --- | --- | --- |
-| Health | `GET /health` | Liveness Probe (LB/K8s readiness/liveness) | K8s Probe / Load Balancer |
+| Health | `GET /health/ready` | Liveness Probe (LB/K8s readiness/liveness) | K8s Probe / Load Balancer |
 | Prometheus metrics | `GET /metrics` | Standard Prometheus exposition (Pull) | Prometheus / VictoriaMetrics |
 | UI Aggregated Metrics (WS) | `GET /api/ws/metrics` | UI Realtime Metrics (Low cardinality snapshot) | Web UI |
 | Device Snapshot (WS) | `GET /api/ws/monitor` | Device telemetry/attributes realtime view (Troubleshooting) | Web UI / Tool Script |

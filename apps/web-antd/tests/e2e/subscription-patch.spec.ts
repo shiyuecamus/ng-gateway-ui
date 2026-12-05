@@ -65,9 +65,9 @@ test('disabled app subscriptions persist edits and explicit clearing', async ({
     const created = await request.post(subscriptionUrl, {
       headers,
       data: {
-        appId: 1001,
-        allDevices: true,
-        deviceIds: [22, -3, 22],
+        app_id: 1001,
+        all_devices: true,
+        device_ids: [22, -3, 22],
         priority: 7,
       },
     });

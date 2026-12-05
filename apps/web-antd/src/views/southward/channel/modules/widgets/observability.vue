@@ -1,6 +1,5 @@
 <script lang="ts" setup>
 import type { AnalysisOverviewItem } from '@vben/common-ui';
-import type { ChannelInfo } from '@vben/types';
 
 import type { DeviceObservabilityRow } from '../schemas/types';
 
@@ -8,6 +7,7 @@ import type {
   VxeGridListeners,
   VxeTableGridOptions,
 } from '#/adapter/vxe-table';
+import type { ChannelDetailView } from '#/api/generated/channel-detail-view';
 
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
@@ -45,7 +45,7 @@ import { useDeviceObservabilityColumnsByType } from '../schemas/table-columns';
 const route = useRoute();
 const channelId = computed(() => Number(route.params.id));
 
-const channel = ref<ChannelInfo | null>(null);
+const channel = ref<ChannelDetailView | null>(null);
 const keyword = ref('');
 const pager = ref({
   currentPage: 1,
@@ -283,7 +283,7 @@ watch(
 );
 
 const isReportChannel = computed(() => {
-  const ct = channel.value?.collectionType;
+  const ct = channel.value?.collection_type;
   return ct === CollectionType.Report;
 });
 
@@ -672,7 +672,7 @@ async function loadChannel() {
   // Update device table columns based on channel collection type (Report vs Collection).
   gridApi.setGridOptions({
     columns: useDeviceObservabilityColumnsByType(
-      channel.value?.collectionType ?? CollectionType.Collection,
+      channel.value?.collection_type ?? CollectionType.Collection,
     ),
   });
 }

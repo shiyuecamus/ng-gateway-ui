@@ -13,7 +13,7 @@ export type AuthLoginRequest =
       /**
        * Stable login intent across lost responses.
        */
-      requestId: string;
+      request_id: string;
       /**
        * Username submitted for the original authority to validate.
        */

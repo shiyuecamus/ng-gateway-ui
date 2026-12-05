@@ -1,8 +1,5 @@
 import type { PointPageRequest } from '../../src/api/generated/point-page-request';
-import type {
-  PointPageRecord,
-  PointPageView,
-} from '../../src/api/generated/point-page-view';
+import type { PointPageView } from '../../src/api/generated/point-page-view';
 
 const query: PointPageRequest = {
   device_id: '42',
@@ -10,7 +7,7 @@ const query: PointPageRequest = {
   sort_order: 'desc',
   data_type: 5,
 };
-const row: PointPageRecord = {
+const row: PointPageView['records'][number] = {
   access_mode: 2,
   data_type: 5,
   device_id: 42,

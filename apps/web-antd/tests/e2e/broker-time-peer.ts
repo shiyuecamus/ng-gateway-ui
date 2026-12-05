@@ -173,9 +173,9 @@ export class BrokerTimePeers {
         const app = apps.find((item: { name: string }) => item.name === name);
         expect(app).toBeTruthy();
         await api(request, gateway, token, 'POST', '/northward-sub', {
-          appId: app.id,
-          allDevices: false,
-          deviceIds: [deviceId],
+          app_id: app.id,
+          all_devices: false,
+          device_ids: [deviceId],
           priority: 0,
         });
       }

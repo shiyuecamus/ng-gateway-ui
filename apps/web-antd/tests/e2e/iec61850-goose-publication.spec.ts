@@ -1,3 +1,5 @@
+import type { ChannelDetailView } from '../../src/api/generated/channel-detail-view';
+
 import { Buffer } from 'node:buffer';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -8,6 +10,7 @@ import process from 'node:process';
 
 import { expect } from '@playwright/test';
 
+import { channelDriverFields } from '../../src/api/core/channel-update';
 import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
 
 const root = '/engineering/iec61850';
@@ -624,16 +627,17 @@ for (const scenario of scenarios) {
       const published = publishedBody.data;
       expect(published.contract).toBeNull();
       expect(published.configuration.state).toBe('disabled');
-      const topology = await api(
+      const topology: ChannelDetailView = await api(
         request,
         gateway,
         token,
         'GET',
         `/channel/detail/${published.publication.channel_id}`,
       );
-      expect(topology.driverConfig.protocol).toBe('goose');
+      const driverConfiguration = channelDriverFields(topology.driver_config);
+      expect(driverConfiguration.protocol).toBe('goose');
       expect(topology.period).toBeNull();
-      expect(topology.driverConfig.reportSources).toBeUndefined();
+      expect(driverConfiguration.reportSources).toBeUndefined();
       await editor
         .getByText(locales.southward.channel.activation.disabled, {
           exact: true,

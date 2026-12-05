@@ -10,6 +10,8 @@ import process from 'node:process';
 
 import { expect } from '@playwright/test';
 
+import { actionCreateRequest } from '../../src/api/core/action-configuration';
+import { channelCreateRequest } from '../../src/api/core/channel-update';
 import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
 
 const peerBinary = process.env.NG_MC_REFERENCE_PEER;
@@ -70,28 +72,35 @@ for (const [series, frame] of [
         (entry: { driverType: string }) => entry.driverType === 'mc',
       );
       expect(driver).toBeTruthy();
-      await api(request, gateway, token, 'POST', '/channel', {
-        name: 'mc-kernel-native',
-        driverId: driver.id,
-        status: 1,
-        collectionType: 1,
-        period: 500,
-        reportType: 0,
-        connectionPolicy: {
-          connectTimeoutMs: 3000,
-          readTimeoutMs: 3000,
-          writeTimeoutMs: 1000,
-        },
-        driverConfig: {
-          host: '127.0.0.1',
-          port,
-          series,
-          frame,
-          connectionCount: 2,
-          maxBytesPerFrame: 256,
-          route: { network: 0, pc: 255, moduleIo: 1023, station: 0 },
-        },
-      });
+      await api(
+        request,
+        gateway,
+        token,
+        'POST',
+        '/channel',
+        channelCreateRequest({
+          name: 'mc-kernel-native',
+          driverId: driver.id,
+          status: 1,
+          collectionType: 1,
+          period: 500,
+          reportType: 0,
+          connectionPolicy: {
+            connectTimeoutMs: 3000,
+            readTimeoutMs: 3000,
+            writeTimeoutMs: 1000,
+          },
+          driverConfig: {
+            host: '127.0.0.1',
+            port,
+            series,
+            frame,
+            connectionCount: 2,
+            maxBytesPerFrame: 256,
+            route: { network: 0, pc: 255, moduleIo: 1023, station: 0 },
+          },
+        }),
+      );
       const channels = await api(
         request,
         gateway,
@@ -104,10 +113,10 @@ for (const [series, frame] of [
       );
       expect(channel).toBeTruthy();
       await api(request, gateway, token, 'POST', '/device', {
-        channelId: channel.id,
-        deviceName: 'Independent Mitsubishi manual PLC',
-        deviceType: 'independent-peer',
-        driverConfig: {},
+        channel_id: channel.id,
+        device_name: 'Independent Mitsubishi manual PLC',
+        device_type: 'independent-peer',
+        driver_config: {},
       });
       const devices = await api(
         request,
@@ -119,88 +128,95 @@ for (const [series, frame] of [
       expect(devices).toHaveLength(1);
       const device = devices[0];
       const base = {
-        deviceId: device.id,
+        device_id: device.id,
         type: 1,
         unit: null,
-        minValue: null,
-        maxValue: null,
-        transformDataType: null,
-        transformScale: null,
-        transformOffset: null,
-        transformNegate: false,
+        min_value: null,
+        max_value: null,
+        transform_data_type: null,
+        transform_scale: null,
+        transform_offset: null,
+        transform_negate: false,
       };
       for (const point of [
         {
           name: 'Scaled word',
           key: 'mc-scaled-word',
-          dataType: 4,
-          accessMode: 2,
-          transformDataType: 10,
-          transformScale: 2,
-          driverConfig: { address: 'D100' },
+          data_type: 4,
+          access_mode: 2,
+          transform_data_type: 10,
+          transform_scale: 2,
+          driver_config: { address: 'D100' },
         },
         {
           name: 'Native REAL',
           key: 'mc-real',
-          dataType: 9,
-          transformDataType: 10,
-          accessMode: 0,
-          driverConfig: { address: 'D110' },
+          data_type: 9,
+          transform_data_type: 10,
+          access_mode: 0,
+          driver_config: { address: 'D110' },
         },
         {
           name: 'Native bit',
           key: 'mc-bit',
-          dataType: 0,
-          accessMode: 2,
-          driverConfig: { address: 'M100' },
+          data_type: 0,
+          access_mode: 2,
+          driver_config: { address: 'M100' },
         },
         {
           name: 'Fixed STRING',
           key: 'mc-string',
-          dataType: 11,
-          accessMode: 0,
-          driverConfig: { address: 'D130', stringLenBytes: 4 },
+          data_type: 11,
+          access_mode: 0,
+          driver_config: { address: 'D130', stringLenBytes: 4 },
         },
         {
           name: 'Signed whole word',
           key: 'mc-int8',
-          dataType: 1,
-          accessMode: 0,
-          driverConfig: { address: 'D120' },
+          data_type: 1,
+          access_mode: 0,
+          driver_config: { address: 'D120' },
         },
         {
           name: 'Rejected address',
           key: 'mc-rejected-address',
-          dataType: 4,
-          accessMode: 2,
-          driverConfig: { address: 'D9999' },
+          data_type: 4,
+          access_mode: 2,
+          driver_config: { address: 'D9999' },
         },
       ])
         await api(request, gateway, token, 'POST', '/point', {
           ...base,
           ...point,
         });
-      await api(request, gateway, token, 'POST', '/action', {
-        deviceId: device.id,
-        name: 'MC exact scaled Action',
-        command: 'write-scaled-word',
-        inputs: [
-          {
-            name: 'Operator word',
-            key: 'word',
-            dataType: 4,
-            required: true,
-            defaultValue: null,
-            minValue: null,
-            maxValue: null,
-            transformDataType: 10,
-            transformScale: 2,
-            transformOffset: null,
-            transformNegate: false,
-            driverConfig: { address: 'D100' },
-          },
-        ],
-      });
+      await api(
+        request,
+        gateway,
+        token,
+        'POST',
+        '/action',
+        actionCreateRequest({
+          deviceId: device.id,
+          name: 'MC exact scaled Action',
+          command: 'write-scaled-word',
+          inputs: [
+            {
+              name: 'Operator word',
+              key: 'word',
+              dataType: 4,
+              required: true,
+              defaultValue: null,
+              minValue: null,
+              maxValue: null,
+              transformDataType: 10,
+              transformScale: 2,
+              transformOffset: null,
+              transformNegate: false,
+              driverConfig: { address: 'D100' },
+            },
+          ],
+        }),
+      );
       await api(request, gateway, token, 'PUT', '/channel/change-status', {
         id: channel.id,
         status: 0,
@@ -217,9 +233,9 @@ for (const [series, frame] of [
             );
             return (
               current.configuration?.state === 'active' &&
-              current.configuration.appliedRevision ===
-                current.configuration.desiredRevision &&
-              current.connectionState?.phase === 'Connected'
+              current.configuration.applied_revision ===
+                current.configuration.desired_revision &&
+              current.connection_state?.phase === 'Connected'
             );
           },
           { timeout: 20_000 },
@@ -267,7 +283,7 @@ for (const [series, frame] of [
       await page.getByRole('combobox').nth(1).press('ArrowDown');
       await page
         .locator('.ant-select-dropdown:visible')
-        .getByText(device.deviceName, { exact: true })
+        .getByText(device.device_name, { exact: true })
         .click();
       const locales = JSON.parse(
         await readFile(
@@ -354,7 +370,7 @@ for (const [series, frame] of [
       const expectation = {
         expectedChannelId: channel.id,
         expectedDeviceId: device.id,
-        expectedConfigurationRevision: active.configuration.appliedRevision,
+        expectedConfigurationRevision: active.configuration.applied_revision,
         timeoutMs: 3000,
       };
       const pointIntent = {
@@ -503,7 +519,7 @@ for (const [series, frame] of [
             'GET',
             `/channel/detail/${channel.id}`,
           );
-          return detail.connectionState?.phase;
+          return detail.connection_state?.phase;
         })
         .toBe('Disconnected');
       completed = true;

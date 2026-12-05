@@ -9,6 +9,8 @@ import process from 'node:process';
 
 import { expect } from '@playwright/test';
 
+import { actionCreateRequest } from '../../src/api/core/action-configuration';
+import { channelCreateRequest } from '../../src/api/core/channel-update';
 import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
 
 const peerPath = process.env.NG_DNP3_REFERENCE_PEER;
@@ -119,11 +121,18 @@ for (const slow of [false, true]) {
       ]) {
         const response = await request.post(`${gateway.origin}/api/channel`, {
           headers,
-          data: invalid,
+          data: channelCreateRequest(invalid),
         });
         expect(response.status(), await response.text()).toBe(422);
       }
-      await api(request, gateway, token, 'POST', '/channel', configuration);
+      await api(
+        request,
+        gateway,
+        token,
+        'POST',
+        '/channel',
+        channelCreateRequest(configuration),
+      );
       const channels = await api(
         request,
         gateway,
@@ -135,10 +144,10 @@ for (const slow of [false, true]) {
         (entry: { name: string }) => entry.name === configuration.name,
       );
       await api(request, gateway, token, 'POST', '/device', {
-        channelId: channel.id,
-        deviceName: 'Owned independent OpenDNP3 memory',
-        deviceType: 'OpenDNP3-3.1.2',
-        driverConfig: {},
+        channel_id: channel.id,
+        device_name: 'Owned independent OpenDNP3 memory',
+        device_type: 'OpenDNP3-3.1.2',
+        driver_config: {},
       });
       const [device] = await api(
         request,
@@ -148,39 +157,39 @@ for (const slow of [false, true]) {
         `/channel/${channel.id}/sub-devices`,
       );
       const base = {
-        deviceId: device.id,
+        device_id: device.id,
         type: 1,
-        minValue: null,
-        maxValue: null,
+        min_value: null,
+        max_value: null,
         unit: null,
-        transformDataType: null,
-        transformScale: null,
-        transformOffset: null,
-        transformNegate: false,
-        accessMode: 0,
+        transform_data_type: null,
+        transform_scale: null,
+        transform_offset: null,
+        transform_negate: false,
+        access_mode: 0,
       };
       for (const point of [
         {
           name: 'Original analog',
           key: 'dnp3-ai',
-          dataType: 10,
-          transformScale: 2,
-          driverConfig: { group: 30, index: 0 },
+          data_type: 10,
+          transform_scale: 2,
+          driver_config: { group: 30, index: 0 },
         },
         {
           name: 'Independent alias',
           key: 'dnp3-alias',
-          dataType: 10,
-          transformScale: 3,
-          driverConfig: { group: 30, index: 0 },
+          data_type: 10,
+          transform_scale: 3,
+          driver_config: { group: 30, index: 0 },
         },
         {
           name: 'Governed analog output',
           key: 'dnp3-ao',
-          dataType: 10,
-          transformScale: 2,
-          accessMode: 2,
-          driverConfig: {
+          data_type: 10,
+          transform_scale: 2,
+          access_mode: 2,
+          driver_config: {
             group: 40,
             index: 0,
             controlMode: 'selectBeforeOperate',
@@ -189,8 +198,8 @@ for (const slow of [false, true]) {
         {
           name: 'Native binary output',
           key: 'dnp3-bo',
-          dataType: 0,
-          driverConfig: { group: 10, index: 0 },
+          data_type: 0,
+          driver_config: { group: 10, index: 0 },
         },
       ])
         await api(request, gateway, token, 'POST', '/point', {
@@ -271,11 +280,18 @@ for (const slow of [false, true]) {
         })),
       ];
       for (const action of actions)
-        await api(request, gateway, token, 'POST', '/action', {
-          deviceId: device.id,
-          name: action.command,
-          ...action,
-        });
+        await api(
+          request,
+          gateway,
+          token,
+          'POST',
+          '/action',
+          actionCreateRequest({
+            deviceId: device.id,
+            name: action.command,
+            ...action,
+          }),
+        );
       await api(request, gateway, token, 'PUT', '/channel/change-status', {
         id: channel.id,
         status: 0,
@@ -291,9 +307,9 @@ for (const slow of [false, true]) {
           );
           return (
             detail.configuration?.state === 'active' &&
-            detail.configuration.appliedRevision ===
-              detail.configuration.desiredRevision &&
-            detail.connectionState?.phase === 'Connected'
+            detail.configuration.applied_revision ===
+              detail.configuration.desired_revision &&
+            detail.connection_state?.phase === 'Connected'
           );
         })
         .toBe(true);
@@ -335,7 +351,7 @@ for (const slow of [false, true]) {
       await page.getByRole('combobox').nth(1).press('ArrowDown');
       await page
         .locator('.ant-select-dropdown:visible')
-        .getByText(device.deviceName, { exact: true })
+        .getByText(device.device_name, { exact: true })
         .click();
       const row = (key: string) =>
         page
@@ -398,7 +414,7 @@ for (const slow of [false, true]) {
       const expectation = {
         expectedChannelId: channel.id,
         expectedDeviceId: device.id,
-        expectedConfigurationRevision: active.configuration.appliedRevision,
+        expectedConfigurationRevision: active.configuration.applied_revision,
         timeoutMs: slow ? 250 : 3000,
       };
       const records: unknown[] = [];
@@ -468,7 +484,7 @@ for (const slow of [false, true]) {
               'GET',
               `/channel/detail/${channel.id}`,
             );
-            return detail.connectionState?.phase;
+            return detail.connection_state?.phase;
           })
           .toBe('Connected');
         const denied = await request.post(`${gateway.origin}/api/point/write`, {
@@ -570,7 +586,7 @@ for (const slow of [false, true]) {
             'GET',
             `/channel/detail/${channel.id}`,
           );
-          return detail.connectionState?.phase;
+          return detail.connection_state?.phase;
         })
         .toBe('Disconnected');
       await expect

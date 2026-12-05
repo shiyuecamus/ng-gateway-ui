@@ -7,7 +7,7 @@ export interface AuthTicketView {
   /**
    * Ticket lifetime in milliseconds.
    */
-  expiresInMs: number;
+  expires_in_ms: string;
   /**
    * Product subprotocol offered during upgrade.
    */
@@ -15,5 +15,5 @@ export interface AuthTicketView {
   /**
    * Per-upgrade proof offered alongside the product subprotocol.
    */
-  ticketProtocol: string;
+  ticket_protocol: string;
 }

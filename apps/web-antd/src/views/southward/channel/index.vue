@@ -28,7 +28,10 @@ import {
   updateChannel,
 } from '#/api';
 import { activateChannel } from '#/api/core/channel';
-import { channelUpdateRequest } from '#/api/core/channel-update';
+import {
+  channelCreateRequest,
+  channelUpdateRequest,
+} from '#/api/core/channel-update';
 
 import { useChannelSearchFormSchema, useColumns } from './modules/schemas';
 import OpcuaClientCertificateModal from './modules/widgets/certificate.vue';
@@ -354,7 +357,7 @@ const handleFormSubmit = async (
 ) => {
   await (type === FormOpenType.CREATE
     ? handleRequest(
-        () => createChannel(values as ChannelInfo),
+        () => createChannel(channelCreateRequest(values as ChannelInfo)),
         async (_) => {
           formDrawerApi.close();
           message.success($t('common.action.createSuccess'));

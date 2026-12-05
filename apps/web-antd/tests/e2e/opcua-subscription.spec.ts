@@ -10,6 +10,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { expect } from '@playwright/test';
 
+import { actionCreateRequest } from '../../src/api/core/action-configuration';
+import { channelCreateRequest } from '../../src/api/core/channel-update';
 import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
 
 for (const mode of [
@@ -117,16 +119,23 @@ for (const mode of [
           'X-Gateway-Contract': 'boot',
           Authorization: `Bearer ${token}`,
         },
-        data: {
+        data: channelCreateRequest({
           ...configuration,
           driverConfig: { ...configuration.driverConfig, readMode: 0 },
-        },
+        }),
       });
       expect(legacy.status(), await legacy.text()).toBe(422);
       expect(
         await api(request, gateway, token, 'GET', '/channel/list'),
       ).toEqual([]);
-      await api(request, gateway, token, 'POST', '/channel', configuration);
+      await api(
+        request,
+        gateway,
+        token,
+        'POST',
+        '/channel',
+        channelCreateRequest(configuration),
+      );
       const [channel] = await api(
         request,
         gateway,
@@ -136,10 +145,10 @@ for (const mode of [
       );
       channelId = channel.id;
       await api(request, gateway, token, 'POST', '/device', {
-        channelId: channel.id,
-        deviceName: 'Independent OPC UA memory',
-        deviceType: 'FreeOpcUa 1.1.5',
-        driverConfig: {},
+        channel_id: channel.id,
+        device_name: 'Independent OPC UA memory',
+        device_type: 'FreeOpcUa 1.1.5',
+        driver_config: {},
       });
       const [device] = await api(
         request,
@@ -150,22 +159,22 @@ for (const mode of [
       );
       for (const name of ['First', 'Second'])
         await api(request, gateway, token, 'POST', '/point', {
-          deviceId: device.id,
+          device_id: device.id,
           name,
           key: name.toLowerCase(),
           type: 1,
-          dataType: 5,
-          accessMode: 2,
-          transformNegate: false,
-          transformDataType:
+          data_type: 5,
+          access_mode: 2,
+          transform_negate: false,
+          transform_data_type:
             (mode === 'healthy' || mode === 'polling') && name === 'First'
               ? 10
               : null,
-          transformScale:
+          transform_scale:
             (mode === 'healthy' || mode === 'polling') && name === 'First'
               ? 2
               : null,
-          driverConfig: { nodeId: `nsu=urn:ng:a4:physical-device;s=${name}` },
+          driver_config: { nodeId: `nsu=urn:ng:a4:physical-device;s=${name}` },
         });
       if (mode === 'healthy' || mode === 'polling') {
         for (const [name, dataType] of [
@@ -174,45 +183,56 @@ for (const mode of [
           ['Extended', 14],
         ] as const)
           await api(request, gateway, token, 'POST', '/point', {
-            deviceId: device.id,
+            device_id: device.id,
             name,
             key: name.toLowerCase(),
             type: 1,
-            dataType,
-            accessMode: 2,
-            transformNegate: false,
-            driverConfig: { nodeId: `nsu=urn:ng:a4:physical-device;s=${name}` },
+            data_type: dataType,
+            access_mode: 2,
+            transform_negate: false,
+            driver_config: {
+              nodeId: `nsu=urn:ng:a4:physical-device;s=${name}`,
+            },
           });
         await api(request, gateway, token, 'POST', '/point', {
-          deviceId: device.id,
+          device_id: device.id,
           name: 'First alias',
           key: 'alias',
           type: 1,
-          dataType: 5,
-          accessMode: 0,
-          transformNegate: false,
-          transformDataType: 10,
-          transformScale: 3,
-          driverConfig: { nodeId: 'nsu=urn:ng:a4:physical-device;s=First' },
+          data_type: 5,
+          access_mode: 0,
+          transform_negate: false,
+          transform_data_type: 10,
+          transform_scale: 3,
+          driver_config: { nodeId: 'nsu=urn:ng:a4:physical-device;s=First' },
         });
-        await api(request, gateway, token, 'POST', '/action', {
-          deviceId: device.id,
-          name: 'Set independent native scalars',
-          command: 'set-scalars',
-          inputs: [
-            {
-              name: 'Value',
-              key: 'value',
-              required: true,
-              defaultValue: null,
-              dataType: 5,
-              transformDataType: 10,
-              transformScale: 2,
-              transformNegate: false,
-              driverConfig: { nodeId: 'nsu=urn:ng:a4:physical-device;s=First' },
-            },
-          ],
-        });
+        await api(
+          request,
+          gateway,
+          token,
+          'POST',
+          '/action',
+          actionCreateRequest({
+            deviceId: device.id,
+            name: 'Set independent native scalars',
+            command: 'set-scalars',
+            inputs: [
+              {
+                name: 'Value',
+                key: 'value',
+                required: true,
+                defaultValue: null,
+                dataType: 5,
+                transformDataType: 10,
+                transformScale: 2,
+                transformNegate: false,
+                driverConfig: {
+                  nodeId: 'nsu=urn:ng:a4:physical-device;s=First',
+                },
+              },
+            ],
+          }),
+        );
       }
       await api(request, gateway, token, 'PUT', '/channel/change-status', {
         id: channel.id,
@@ -241,7 +261,7 @@ for (const mode of [
                 'GET',
                 `/channel/detail/${channel.id}`,
               );
-              return detail.connectionState?.phase;
+              return detail.connection_state?.phase;
             },
             { timeout: 20_000 },
           )
@@ -254,7 +274,7 @@ for (const mode of [
           'GET',
           `/channel/detail/${channel.id}`,
         );
-        expect(failed.connectionState.last_failure.summary).toContain(
+        expect(failed.connection_state.last_failure.summary).toContain(
           'BadUnexpectedError',
         );
 
@@ -323,7 +343,7 @@ for (const mode of [
             'GET',
             `/channel/detail/${channel.id}`,
           );
-          return detail.connectionState?.phase;
+          return detail.connection_state?.phase;
         };
         await expect.poll(connected, { timeout: 20_000 }).toBe('Connected');
         await page.goto(`${gateway.origin}/#/auth/login`);
@@ -401,7 +421,7 @@ for (const mode of [
             channelId: channel.id,
             expectedRevision: null,
             reason: 'Bind independent OPC UA memory',
-            routeSnapshot: detail.driverConfig,
+            routeSnapshot: detail.driver_config,
           },
         );
         await api(
@@ -430,7 +450,7 @@ for (const mode of [
         const expected = {
           expectedChannelId: channel.id,
           expectedDeviceId: device.id,
-          expectedConfigurationRevision: detail.configuration.appliedRevision,
+          expectedConfigurationRevision: detail.configuration.applied_revision,
           timeoutMs: 2000,
         };
         const controls: unknown[] = [];
@@ -647,7 +667,7 @@ for (const mode of [
               'GET',
               `/channel/detail/${channel.id}`,
             );
-            const phase = detail.connectionState?.phase;
+            const phase = detail.connection_state?.phase;
             if (typeof phase === 'string') phases.push(phase);
             return detail.configuration?.state;
           },
@@ -662,14 +682,14 @@ for (const mode of [
         'GET',
         `/channel/detail/${channel.id}`,
       );
-      expect(detail.connectionState?.phase).not.toBe('Connected');
+      expect(detail.connection_state?.phase).not.toBe('Connected');
       const failurePatterns = {
         capacity: /MaxMonitoredItems/,
         delayed: /deadline|Timeout|timed out/,
         rejected: /monitored item/,
         uncorrelated: /NamespaceArray read failed/,
       };
-      expect(detail.configuration.lastError).toMatch(failurePatterns[mode]);
+      expect(detail.configuration.last_error).toMatch(failurePatterns[mode]);
       await writeFile(
         testInfo.outputPath('subscription-initialization.json'),
         JSON.stringify({ phases, detail, peer: output }, null, 2),

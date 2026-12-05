@@ -1,13 +1,10 @@
 <script lang="ts" setup>
-import type {
-  ActionDebugRequest,
-  ActionInfo,
-  ChannelInfo,
-  DeviceInfo,
-  IdType,
-} from '@vben/types';
+import type { ActionDebugRequest, ActionInfo, IdType } from '@vben/types';
 
 import type { ControlIntent, StoredControlIntent } from './modules/intent';
+
+import type { ChannelDetailView } from '#/api/generated/channel-detail-view';
+import type { DeviceDetailView } from '#/api/generated/device-detail-view';
 
 import {
   computed,
@@ -15,6 +12,7 @@ import {
   onBeforeUnmount,
   onMounted,
   ref,
+  shallowRef,
   watch,
 } from 'vue';
 
@@ -68,8 +66,8 @@ const canReadAll = ref(false);
 const controlFault = ref('');
 const canReconcile = ref(false);
 
-const channelOptions = ref<ChannelInfo[]>([]);
-const deviceOptions = ref<DeviceInfo[]>([]);
+const channelOptions = shallowRef<ChannelDetailView[]>([]);
+const deviceOptions = ref<DeviceDetailView[]>([]);
 const actionOptions = ref<ActionInfo[]>([]);
 
 const selectedChannelId = ref<IdType | undefined>();
@@ -162,7 +160,7 @@ const configurationActive = computed(() => {
   )?.configuration;
   return (
     configuration?.state === 'active' &&
-    configuration.desiredRevision === configuration.appliedRevision
+    configuration.desired_revision === configuration.applied_revision
   );
 });
 
@@ -175,7 +173,7 @@ const isFormDisabled = computed(
     !actionInfo.value ||
     !channelOptions.value.find(
       (channel) => channel.id === selectedChannelId.value,
-    )?.configuration?.appliedRevision,
+    )?.configuration?.applied_revision,
 );
 
 const { handleRequest } = useRequestHandler();
@@ -196,7 +194,7 @@ const [Form, formApi] = useVbenForm({
     const selectedId = selectedActionId.value;
     const expectedConfigurationRevision = channelOptions.value.find(
       (channel) => channel.id === selectedChannelId.value,
-    )?.configuration?.appliedRevision;
+    )?.configuration?.applied_revision;
     if (!expectedConfigurationRevision) return;
     const request = {
       expectedChannelId: Number(selectedChannelId.value),
@@ -210,7 +208,7 @@ const [Form, formApi] = useVbenForm({
     );
     if (
       String(actionInfo.value?.deviceId) !== String(selectedDeviceId.value) ||
-      String(device?.channelId) !== String(selectedChannelId.value)
+      String(device?.channel_id) !== String(selectedChannelId.value)
     )
       return;
     const intent = prepareControlIntent(
@@ -270,7 +268,7 @@ async function applyAction(info: ActionInfo | null) {
 async function loadChannels() {
   const owner = principal.value;
   const resp = await handleRequest(() =>
-    fetchChannelList({ sortBy: 'name', sortOrder: 'asc' }),
+    fetchChannelList({ sort_by: 'name', sort_order: 'asc' }),
   );
   if (!resp || disposed || owner !== principal.value) {
     return;
@@ -289,8 +287,8 @@ async function loadDevices() {
   }
   const resp = await handleRequest(() =>
     getSubDevicesById(parentId!, {
-      sortBy: 'deviceName',
-      sortOrder: 'asc',
+      sort_by: 'device_name',
+      sort_order: 'asc',
     }),
   );
   if (!resp) {
@@ -311,8 +309,8 @@ async function loadActions() {
   }
   const resp = await handleRequest(() =>
     fetchActionsByDevice(parentId!, {
-      sortBy: 'name',
-      sortOrder: 'asc',
+      sort_by: 'name',
+      sort_order: 'asc',
     }),
   );
   if (!resp) {
@@ -442,7 +440,7 @@ onBeforeUnmount(() => {
             :disabled="!selectedChannelId"
             :options="
               deviceOptions.map((d) => ({
-                label: d.deviceName,
+                label: d.device_name,
                 value: d.id,
               }))
             "

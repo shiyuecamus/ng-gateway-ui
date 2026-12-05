@@ -13,6 +13,7 @@ import { promisify } from 'node:util';
 
 import { expect } from '@playwright/test';
 
+import { channelCreateRequest } from '../../src/api/core/channel-update';
 import { BrokerTimePeers } from './broker-time-peer';
 import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
 import { MqttTimePeer } from './mqtt-time-peer';
@@ -114,45 +115,52 @@ for (const protocol of ['modbus', 'iec104'] as const) {
         (entry: { driverType: string }) => entry.driverType === protocol,
       );
       expect(driver).toBeTruthy();
-      await api(request, gateway, token, 'POST', '/channel', {
-        name: 'time-semantics-native',
-        driverId: driver.id,
-        status: 1,
-        collectionType: suppliedTime ? 0 : 1,
-        period: suppliedTime ? null : 250,
-        reportType: 1,
-        connectionPolicy: {
-          connectTimeoutMs: 1000,
-          readTimeoutMs: 1000,
-          writeTimeoutMs: 1000,
-          // Hold the source state fixed while independently restarting both brokers.
-          ...(brokerPeers ? { backoff: { maxAttempts: 0 } } : {}),
-        },
-        driverConfig: suppliedTime
-          ? {
-              host: '127.0.0.1',
-              port,
-              t0Ms: 10_000,
-              t1Ms: 15_000,
-              t2Ms: 10_000,
-              t3Ms: 20_000,
-              sourceTime: { kind: 'utc', century: 2000 },
-              autoStartupGeneralInterrogation: false,
-              autoStartupCounterInterrogation: false,
-              periodicGiIntervalSecs: 0,
-              periodicCiIntervalSecs: 0,
-            }
-          : {
-              connection: { kind: 'tcp', host: '127.0.0.1', port },
-              byteOrder: 0,
-              wordOrder: 0,
-              maxBatchRegisters: 125,
-              maxGapRegisters: 0,
-              maxGapBits: 0,
-              maxPendingOperations: 32,
-              maxPendingBytes: 33_554_432,
-            },
-      });
+      await api(
+        request,
+        gateway,
+        token,
+        'POST',
+        '/channel',
+        channelCreateRequest({
+          name: 'time-semantics-native',
+          driverId: driver.id,
+          status: 1,
+          collectionType: suppliedTime ? 0 : 1,
+          period: suppliedTime ? null : 250,
+          reportType: 1,
+          connectionPolicy: {
+            connectTimeoutMs: 1000,
+            readTimeoutMs: 1000,
+            writeTimeoutMs: 1000,
+            // Hold the source state fixed while independently restarting both brokers.
+            ...(brokerPeers ? { backoff: { maxAttempts: 0 } } : {}),
+          },
+          driverConfig: suppliedTime
+            ? {
+                host: '127.0.0.1',
+                port,
+                t0Ms: 10_000,
+                t1Ms: 15_000,
+                t2Ms: 10_000,
+                t3Ms: 20_000,
+                sourceTime: { kind: 'utc', century: 2000 },
+                autoStartupGeneralInterrogation: false,
+                autoStartupCounterInterrogation: false,
+                periodicGiIntervalSecs: 0,
+                periodicCiIntervalSecs: 0,
+              }
+            : {
+                connection: { kind: 'tcp', host: '127.0.0.1', port },
+                byteOrder: 0,
+                wordOrder: 0,
+                maxBatchRegisters: 125,
+                maxGapRegisters: 0,
+                maxGapBits: 0,
+                maxPendingOperations: 32,
+                maxPendingBytes: 33_554_432,
+              },
+        }),
+      );
       const channels = await api(
         request,
         gateway,
@@ -164,10 +172,10 @@ for (const protocol of ['modbus', 'iec104'] as const) {
         (entry: { name: string }) => entry.name === 'time-semantics-native',
       );
       await api(request, gateway, token, 'POST', '/device', {
-        channelId: channel.id,
-        deviceName: 'Clock provenance oracle',
-        deviceType: 'libmodbus',
-        driverConfig: suppliedTime ? { ca: 1 } : { slaveId: 1 },
+        channel_id: channel.id,
+        device_name: 'Clock provenance oracle',
+        device_type: 'libmodbus',
+        driver_config: suppliedTime ? { ca: 1 } : { slaveId: 1 },
       });
       const [device] = await api(
         request,
@@ -177,20 +185,20 @@ for (const protocol of ['modbus', 'iec104'] as const) {
         `/channel/${channel.id}/sub-devices`,
       );
       await api(request, gateway, token, 'POST', '/point', {
-        deviceId: device.id,
+        device_id: device.id,
         name: 'Steady native register',
         key: 'steady-value',
         type: 1,
-        dataType: suppliedTime ? 0 : 4,
-        accessMode: 0,
+        data_type: suppliedTime ? 0 : 4,
+        access_mode: 0,
         unit: null,
-        minValue: null,
-        maxValue: null,
-        transformDataType: null,
-        transformScale: null,
-        transformOffset: null,
-        transformNegate: false,
-        driverConfig: suppliedTime
+        min_value: null,
+        max_value: null,
+        transform_data_type: null,
+        transform_scale: null,
+        transform_offset: null,
+        transform_negate: false,
+        driver_config: suppliedTime
           ? { ioa: 65_543, typeId: 30 }
           : { functionCode: 3, address: 10, quantity: 1 },
       });
@@ -316,9 +324,9 @@ for (const protocol of ['modbus', 'iec104'] as const) {
       );
       expect(app).toBeTruthy();
       await api(request, gateway, token, 'POST', '/northward-sub', {
-        appId: app.id,
-        allDevices: true,
-        deviceIds: null,
+        app_id: app.id,
+        all_devices: true,
+        device_ids: null,
         priority: 0,
       });
       await expect
@@ -403,9 +411,9 @@ for (const protocol of ['modbus', 'iec104'] as const) {
       );
       expect(uaApp).toBeTruthy();
       await api(request, gateway, token, 'POST', '/northward-sub', {
-        appId: uaApp.id,
-        allDevices: false,
-        deviceIds: [device.id],
+        app_id: uaApp.id,
+        all_devices: false,
+        device_ids: [device.id],
         priority: 0,
       });
       async function uaFacts(freshness: 'current' | 'stale') {

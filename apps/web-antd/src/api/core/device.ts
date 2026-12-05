@@ -1,11 +1,13 @@
 import type {
   CommitResult,
   CommonStatus,
-  DeviceInfo,
   IdType,
   ImportPreview,
 } from '@vben/types';
 
+import type { DeviceCreateRequest } from '#/api/generated/device-create-request';
+import type { DeviceCreateView } from '#/api/generated/device-create-view';
+import type { DeviceDetailView } from '#/api/generated/device-detail-view';
 import type { DevicePageRequest } from '#/api/generated/device-page-request';
 import type { DevicePageView } from '#/api/generated/device-page-view';
 import type { DeviceUpdateRequest } from '#/api/generated/device-update-request';
@@ -46,8 +48,8 @@ export async function fetchDevicePage(params: DevicePageRequest) {
  * @param data - Device data
  * @returns Promise with create device response
  */
-export async function createDevice(data: DeviceInfo) {
-  return requestClient.post(DeviceApi.base, data);
+export async function createDevice(data: DeviceCreateRequest) {
+  return requestClient.post<DeviceCreateView>(DeviceApi.base, data);
 }
 
 /**
@@ -74,7 +76,7 @@ export async function deleteDevice(id: IdType) {
  * @returns Promise with device response
  */
 export async function getDeviceById(id: IdType) {
-  return requestClient.get<DeviceInfo>(DeviceApi.getById(id));
+  return requestClient.get<DeviceDetailView>(DeviceApi.getById(id));
 }
 
 /**

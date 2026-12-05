@@ -2,18 +2,23 @@ import type {
   ChannelInfo,
   ChannelLogLevelView,
   CommitResult,
-  CommonSortRequest,
   CommonStatus,
-  DeviceInfo,
   IdType,
   ImportPreview,
   SetChannelLogLevelRequest,
 } from '@vben/types';
 
+import type { ChannelCreateRequest } from '#/api/generated/channel-create-request';
+import type { ChannelCreateView } from '#/api/generated/channel-create-view';
+import type { ChannelDetailView } from '#/api/generated/channel-detail-view';
+import type { ChannelListRequest } from '#/api/generated/channel-list-request';
+import type { ChannelListView } from '#/api/generated/channel-list-view';
 import type { ChannelPageRequest } from '#/api/generated/channel-page-request';
 import type { ChannelPageView } from '#/api/generated/channel-page-view';
 import type { ChannelUpdateRequest } from '#/api/generated/channel-update-request';
 import type { ChannelUpdateView } from '#/api/generated/channel-update-view';
+import type { DeviceListRequest } from '#/api/generated/device-list-request';
+import type { DeviceListView } from '#/api/generated/device-list-view';
 
 import { requestClient } from '#/api/request';
 
@@ -70,10 +75,13 @@ export async function fetchChannelPage(
  * Fetch all channels (for selectors / monitoring).
  */
 export async function fetchChannelList(
-  params?: CommonSortRequest,
+  params?: ChannelListRequest,
   signal?: AbortSignal,
 ) {
-  return requestClient.get<ChannelInfo[]>(ChannelApi.list, { params, signal });
+  return requestClient.get<ChannelListView>(ChannelApi.list, {
+    params,
+    signal,
+  });
 }
 
 /**
@@ -81,8 +89,8 @@ export async function fetchChannelList(
  * @param data - Channel data
  * @returns Promise with create channel response
  */
-export async function createChannel(data: ChannelInfo) {
-  return requestClient.post(ChannelApi.base, data);
+export async function createChannel(data: ChannelCreateRequest) {
+  return requestClient.post<ChannelCreateView>(ChannelApi.base, data);
 }
 
 /**
@@ -109,7 +117,9 @@ export async function deleteChannel(id: IdType) {
  * @returns Promise with channel response
  */
 export async function getChannelById(id: IdType, signal?: AbortSignal) {
-  return requestClient.get<ChannelInfo>(ChannelApi.getById(id), { signal });
+  return requestClient.get<ChannelDetailView>(ChannelApi.getById(id), {
+    signal,
+  });
 }
 
 /**
@@ -135,9 +145,11 @@ export async function changeChannelStatus(
  */
 export async function getSubDevicesById(
   id: IdType,
-  params?: CommonSortRequest,
+  params?: DeviceListRequest,
 ) {
-  return requestClient.get<DeviceInfo[]>(ChannelApi.subDevices(id), { params });
+  return requestClient.get<DeviceListView>(ChannelApi.subDevices(id), {
+    params,
+  });
 }
 
 /**

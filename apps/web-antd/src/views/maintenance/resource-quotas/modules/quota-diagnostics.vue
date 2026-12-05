@@ -116,6 +116,7 @@ const eventRefusals = computed(() => {
       { key: 'native_aggregate_bytes', value: sample.refusedTotalBytes },
       { key: 'native_image_bytes', value: sample.refusedImageBytes },
       { key: 'native_load_slots', value: sample.refusedLoads },
+      { key: 'native_runtime_slots', value: sample.refusedRuntimes },
     ];
   }
   if ('preflight' in sample) {

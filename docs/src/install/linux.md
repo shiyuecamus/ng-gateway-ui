@@ -142,7 +142,7 @@ sudo journalctl -u ng-gateway -n 200 --no-pager
 健康检查：
 
 ```bash
-curl -fsS "http://127.0.0.1:8978/health" && echo
+curl -fsS "http://127.0.0.1:8978/health/ready" && echo
 ```
 
 ## 7. 默认访问地址

@@ -15,7 +15,7 @@ export type PointUpdateRequest =
       null | string,
       null | number,
       null | number,
-      null | PointDataTypeCode,
+      DataTypeCode | null,
       null | number,
       null | number,
       boolean,
@@ -78,7 +78,7 @@ export type PointUpdateRequest =
       /**
        * Output data type change. Null clears the override.
        */
-      transform_data_type?: null | PointDataTypeCode;
+      transform_data_type?: DataTypeCode | null;
       /**
        * Whether to negate the transformed value.
        */
@@ -109,7 +109,7 @@ export type JsonValue =
   | {
       [k: string]: JsonValue | undefined;
     };
-export type PointDataTypeCode =
+export type DataTypeCode =
   | 0
   | 1
   | 2

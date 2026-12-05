@@ -4,10 +4,10 @@ import type { ActionInfo, ChannelInfo } from '@vben/types';
 import type { DeviceObservabilityRow } from './types';
 
 import type { OnActionClickFn } from '#/adapter/vxe-table';
-import type { ActionPageRecord } from '#/api/generated/action-page-view';
-import type { ChannelPageRecord } from '#/api/generated/channel-page-view';
-import type { DevicePageRecord } from '#/api/generated/device-page-view';
-import type { PointPageRecord } from '#/api/generated/point-page-view';
+import type { ActionDetailView } from '#/api/generated/action-detail-view';
+import type { ChannelDetailView } from '#/api/generated/channel-detail-view';
+import type { DeviceDetailView } from '#/api/generated/device-detail-view';
+import type { PointDetailView } from '#/api/generated/point-detail-view';
 
 import { $t } from '@vben/locales';
 import { CollectionType } from '@vben/types';
@@ -24,7 +24,7 @@ type ActionParameter = ActionInfo['inputs'][number];
 
 /** Channel row and opaque configuration passed to the config viewer. */
 export type ChannelGridRow = Pick<
-  ChannelPageRecord,
+  ChannelDetailView,
   | 'can_activate'
   | 'collection_type'
   | 'configuration'
@@ -178,7 +178,7 @@ export function useChannelColumns(
 }
 
 export type DeviceGridRow = Pick<
-  DevicePageRecord,
+  DeviceDetailView,
   'device_name' | 'device_type' | 'id' | 'status'
 >;
 
@@ -234,7 +234,7 @@ export function useDeviceColumns(
 }
 
 export type PointGridRow = Pick<
-  PointPageRecord,
+  PointDetailView,
   'access_mode' | 'data_type' | 'id' | 'key' | 'name' | 'type'
 >;
 
@@ -299,7 +299,7 @@ export function usePointColumns(
 }
 
 export type ActionGridRow = Pick<
-  ActionPageRecord,
+  ActionDetailView,
   'command' | 'id' | 'name'
 > & {
   inputCount: number;

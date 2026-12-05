@@ -43,10 +43,10 @@ export const useAuthStore = defineStore('auth', () => {
         pendingLogin.password !== password
       )
         pendingLogin = { id: requestId(), username, password };
-      const { token, mustChangePassword: mustChange } = await loginApi({
+      const { token, must_change_password: mustChange } = await loginApi({
         username,
         password,
-        requestId: pendingLogin.id,
+        request_id: pendingLogin.id,
       });
       pendingLogin = null;
       mustChangePassword.value = mustChange;
@@ -130,7 +130,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   async function fetchUserInfo() {
     const userInfo = await getUserInfoApi();
-    mustChangePassword.value = userInfo.mustChangePassword;
+    mustChangePassword.value = userInfo.must_change_password;
     sessionChecked.value = true;
     userStore.setUserInfo(userInfo);
     return userInfo;

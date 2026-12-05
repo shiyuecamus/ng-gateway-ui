@@ -10,6 +10,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { expect } from '@playwright/test';
 
+import { actionCreateRequest } from '../../src/api/core/action-configuration';
+import { channelCreateRequest } from '../../src/api/core/channel-update';
 import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
 
 type ReferenceManifest = {
@@ -164,7 +166,14 @@ for (const direct of [false, true]) {
           maxMetadataExchanges: 256,
         },
       };
-      await api(request, gateway, token, 'POST', '/channel', configuration);
+      await api(
+        request,
+        gateway,
+        token,
+        'POST',
+        '/channel',
+        channelCreateRequest(configuration),
+      );
       const channels = await api(
         request,
         gateway,
@@ -177,11 +186,11 @@ for (const direct of [false, true]) {
       );
       expect(channel).toBeTruthy();
       await api(request, gateway, token, 'POST', '/device', {
-        channelId: channel.id,
-        deviceName: 'Owned Logix catalogue memory',
-        deviceType:
+        channel_id: channel.id,
+        device_name: 'Owned Logix catalogue memory',
+        device_type:
           'Qualified reference; controller indicators and faults are simulated',
-        driverConfig: {},
+        driver_config: {},
       });
       const [device] = await api(
         request,
@@ -191,17 +200,17 @@ for (const direct of [false, true]) {
         `/channel/${channel.id}/sub-devices`,
       );
       const base = {
-        deviceId: device.id,
+        device_id: device.id,
         type: 1,
-        dataType: 11,
-        accessMode: 2,
+        data_type: 11,
+        access_mode: 2,
         unit: null,
-        minValue: null,
-        maxValue: null,
-        transformDataType: null,
-        transformScale: null,
-        transformOffset: null,
-        transformNegate: false,
+        min_value: null,
+        max_value: null,
+        transform_data_type: null,
+        transform_scale: null,
+        transform_offset: null,
+        transform_negate: false,
       };
       const points = [
         { key: 'logix-root', tag: 'tExT', initial: 'old' },
@@ -219,7 +228,7 @@ for (const direct of [false, true]) {
           ...base,
           key: point.key,
           name: point.key,
-          driverConfig: { tagName: point.tag },
+          driver_config: { tagName: point.tag },
         });
       const input = {
         required: true,
@@ -292,10 +301,17 @@ for (const direct of [false, true]) {
           ],
         },
       ])
-        await api(request, gateway, token, 'POST', '/action', {
-          deviceId: device.id,
-          ...action,
-        });
+        await api(
+          request,
+          gateway,
+          token,
+          'POST',
+          '/action',
+          actionCreateRequest({
+            deviceId: device.id,
+            ...action,
+          }),
+        );
       await api(request, gateway, token, 'PUT', '/channel/change-status', {
         id: channel.id,
         status: 0,
@@ -311,7 +327,7 @@ for (const direct of [false, true]) {
           );
           return (
             detail.configuration?.state === 'active' &&
-            detail.connectionState?.phase === 'Connected'
+            detail.connection_state?.phase === 'Connected'
           );
         })
         .toBe(true);
@@ -403,7 +419,7 @@ for (const direct of [false, true]) {
       const expected = {
         expectedChannelId: channel.id,
         expectedDeviceId: device.id,
-        expectedConfigurationRevision: active.configuration.appliedRevision,
+        expectedConfigurationRevision: active.configuration.applied_revision,
         timeoutMs: 3000,
       };
       const terminal = async (
@@ -470,7 +486,7 @@ for (const direct of [false, true]) {
       const showMonitor = async () => {
         await page.goto(`${gateway.origin}/#/maintenance/monitor`);
         await select('通道', configuration.name);
-        await select('设备', device.deviceName);
+        await select('设备', device.device_name);
       };
       const valueCell = (key: string) =>
         page
@@ -491,7 +507,7 @@ for (const direct of [false, true]) {
       await page.goto(`${gateway.origin}/#/maintenance/action-debug`);
       await expect(page.getByText('参数列表', { exact: true })).toBeVisible();
       await select('通道', configuration.name);
-      await select('设备', device.deviceName);
+      await select('设备', device.device_name);
       await select('动作', 'Set distinct template targets');
       await page.getByLabel('Array text', { exact: false }).fill('array-中');
       await page.getByLabel('Program text', { exact: false }).fill('program-ÿ');
@@ -679,7 +695,7 @@ for (const direct of [false, true]) {
             'GET',
             `/channel/detail/${channel.id}`,
           );
-          return detail.connectionState?.phase;
+          return detail.connection_state?.phase;
         })
         .toBe('Disconnected');
       expect(errors).toEqual([]);

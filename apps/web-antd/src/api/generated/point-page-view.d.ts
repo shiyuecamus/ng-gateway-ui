@@ -9,6 +9,22 @@ export type JsonValue =
   | {
       [k: string]: JsonValue | undefined;
     };
+export type DataTypeCode =
+  | 0
+  | 1
+  | 2
+  | 3
+  | 4
+  | 5
+  | 6
+  | 7
+  | 8
+  | 9
+  | 10
+  | 11
+  | 12
+  | 13
+  | 14;
 
 /**
  * The `data` payload of a successful point page response.
@@ -29,16 +45,16 @@ export interface PointPageView {
   /**
    * Complete rows in the selected window.
    */
-  records: PointPageRecord[];
+  records: PointDetailView[];
   /**
    * Total matching rows, encoded as an unsigned decimal string.
    */
   total: string;
 }
 /**
- * One complete point in the management list.
+ * One complete point configuration returned by detail, list and page.
  */
-export interface PointPageRecord {
+export interface PointDetailView {
   /**
    * Original numeric access mode.
    */
@@ -46,7 +62,7 @@ export interface PointPageRecord {
   /**
    * Original numeric wire data type.
    */
-  data_type: number;
+  data_type: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14;
   /**
    * Owning device identifier.
    */
@@ -86,7 +102,7 @@ export interface PointPageRecord {
   /**
    * Optional logical type after transformation.
    */
-  transform_data_type: null | number;
+  transform_data_type: DataTypeCode | null;
   /**
    * Whether to negate the transformed value.
    */

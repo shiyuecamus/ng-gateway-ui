@@ -10,6 +10,8 @@ import process from 'node:process';
 
 import { expect } from '@playwright/test';
 
+import { actionCreateRequest } from '../../src/api/core/action-configuration';
+import { channelCreateRequest } from '../../src/api/core/channel-update';
 import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
 
 const peerBinary = process.env.NG_S7_REFERENCE_PEER;
@@ -67,38 +69,45 @@ test('S7 native kernel keeps collection, point writes and Action on the real gov
       (entry: { driverType: string }) => entry.driverType === 's7',
     );
     expect(driver).toBeTruthy();
-    await api(request, gateway, token, 'POST', '/channel', {
-      name: 's7-kernel-native',
-      driverId: driver.id,
-      status: 1,
-      collectionType: 1,
-      period: 500,
-      reportType: 0,
-      connectionPolicy: {
-        connectTimeoutMs: 3000,
-        readTimeoutMs: 3000,
-        writeTimeoutMs: 1000,
-      },
-      driverConfig: {
-        cpu: 5,
-        host: '127.0.0.1',
-        port,
-        tsap: { kind: 'rackSlot', rack: 0, slot: 1 },
-        preferredPduSize: 240,
-        preferredAmqCaller: 2,
-        preferredAmqCallee: 80,
-      },
-    });
+    await api(
+      request,
+      gateway,
+      token,
+      'POST',
+      '/channel',
+      channelCreateRequest({
+        name: 's7-kernel-native',
+        driverId: driver.id,
+        status: 1,
+        collectionType: 1,
+        period: 500,
+        reportType: 0,
+        connectionPolicy: {
+          connectTimeoutMs: 3000,
+          readTimeoutMs: 3000,
+          writeTimeoutMs: 1000,
+        },
+        driverConfig: {
+          cpu: 5,
+          host: '127.0.0.1',
+          port,
+          tsap: { kind: 'rackSlot', rack: 0, slot: 1 },
+          preferredPduSize: 240,
+          preferredAmqCaller: 2,
+          preferredAmqCallee: 80,
+        },
+      }),
+    );
     const channels = await api(request, gateway, token, 'GET', '/channel/list');
     const channel = channels.find(
       (entry: { name: string }) => entry.name === 's7-kernel-native',
     );
     expect(channel).toBeTruthy();
     await api(request, gateway, token, 'POST', '/device', {
-      channelId: channel.id,
-      deviceName: 'Independent Snap7 PLC',
-      deviceType: 'independent-peer',
-      driverConfig: {},
+      channel_id: channel.id,
+      device_name: 'Independent Snap7 PLC',
+      device_type: 'independent-peer',
+      driver_config: {},
     });
     const devices = await api(
       request,
@@ -110,86 +119,93 @@ test('S7 native kernel keeps collection, point writes and Action on the real gov
     expect(devices).toHaveLength(1);
     const device = devices[0];
     const base = {
-      deviceId: device.id,
+      device_id: device.id,
       type: 1,
       unit: null,
-      minValue: null,
-      maxValue: null,
-      transformDataType: null,
-      transformScale: null,
-      transformOffset: null,
-      transformNegate: false,
+      min_value: null,
+      max_value: null,
+      transform_data_type: null,
+      transform_scale: null,
+      transform_offset: null,
+      transform_negate: false,
     };
     for (const point of [
       {
         name: 'Scaled word',
         key: 's7-scaled-word',
-        dataType: 10,
-        accessMode: 2,
-        transformScale: 2,
-        driverConfig: { address: 'DB1.DBW0' },
+        data_type: 10,
+        access_mode: 2,
+        transform_scale: 2,
+        driver_config: { address: 'DB1.DBW0' },
       },
       {
         name: 'Native REAL',
         key: 's7-real',
-        dataType: 10,
-        accessMode: 0,
-        driverConfig: { address: 'DB1.REAL4' },
+        data_type: 10,
+        access_mode: 0,
+        driver_config: { address: 'DB1.REAL4' },
       },
       {
         name: 'Native bit',
         key: 's7-bit',
-        dataType: 0,
-        accessMode: 2,
-        driverConfig: { address: 'DB1.DBX8.3' },
+        data_type: 0,
+        access_mode: 2,
+        driver_config: { address: 'DB1.DBX8.3' },
       },
       {
         name: 'Split STRING',
         key: 's7-string',
-        dataType: 11,
-        accessMode: 0,
-        driverConfig: { address: 'DB1.STRING64' },
+        data_type: 11,
+        access_mode: 0,
+        driver_config: { address: 'DB1.STRING64' },
       },
       {
         name: 'Split WSTRING',
         key: 's7-wstring',
-        dataType: 11,
-        accessMode: 0,
-        driverConfig: { address: 'DB1.WSTRING512' },
+        data_type: 11,
+        access_mode: 0,
+        driver_config: { address: 'DB1.WSTRING512' },
       },
       {
         name: 'Unavailable DB',
         key: 's7-rejected-db',
-        dataType: 10,
-        accessMode: 2,
-        driverConfig: { address: 'DB99.DBW0' },
+        data_type: 10,
+        access_mode: 2,
+        driver_config: { address: 'DB99.DBW0' },
       },
     ])
       await api(request, gateway, token, 'POST', '/point', {
         ...base,
         ...point,
       });
-    await api(request, gateway, token, 'POST', '/action', {
-      deviceId: device.id,
-      name: 'S7 exact scaled Action',
-      command: 'write-scaled-word',
-      inputs: [
-        {
-          name: 'Operator word',
-          key: 'word',
-          dataType: 10,
-          required: true,
-          defaultValue: null,
-          minValue: null,
-          maxValue: null,
-          transformDataType: null,
-          transformScale: 2,
-          transformOffset: null,
-          transformNegate: false,
-          driverConfig: { address: 'DB1.DBW0' },
-        },
-      ],
-    });
+    await api(
+      request,
+      gateway,
+      token,
+      'POST',
+      '/action',
+      actionCreateRequest({
+        deviceId: device.id,
+        name: 'S7 exact scaled Action',
+        command: 'write-scaled-word',
+        inputs: [
+          {
+            name: 'Operator word',
+            key: 'word',
+            dataType: 10,
+            required: true,
+            defaultValue: null,
+            minValue: null,
+            maxValue: null,
+            transformDataType: null,
+            transformScale: 2,
+            transformOffset: null,
+            transformNegate: false,
+            driverConfig: { address: 'DB1.DBW0' },
+          },
+        ],
+      }),
+    );
     await api(request, gateway, token, 'PUT', '/channel/change-status', {
       id: channel.id,
       status: 0,
@@ -206,9 +222,9 @@ test('S7 native kernel keeps collection, point writes and Action on the real gov
           );
           return (
             current.configuration?.state === 'active' &&
-            current.configuration.appliedRevision ===
-              current.configuration.desiredRevision &&
-            current.connectionState?.phase === 'Connected'
+            current.configuration.applied_revision ===
+              current.configuration.desired_revision &&
+            current.connection_state?.phase === 'Connected'
           );
         },
         { timeout: 20_000 },
@@ -252,7 +268,7 @@ test('S7 native kernel keeps collection, point writes and Action on the real gov
     await page.getByRole('combobox').nth(1).press('ArrowDown');
     await page
       .locator('.ant-select-dropdown:visible')
-      .getByText(device.deviceName, { exact: true })
+      .getByText(device.device_name, { exact: true })
       .click();
     const locales = JSON.parse(
       await readFile(
@@ -333,7 +349,7 @@ test('S7 native kernel keeps collection, point writes and Action on the real gov
     const expectation = {
       expectedChannelId: channel.id,
       expectedDeviceId: device.id,
-      expectedConfigurationRevision: active.configuration.appliedRevision,
+      expectedConfigurationRevision: active.configuration.applied_revision,
       timeoutMs: 3000,
     };
     const pointIntent = {
@@ -471,7 +487,7 @@ test('S7 native kernel keeps collection, point writes and Action on the real gov
           'GET',
           `/channel/detail/${channel.id}`,
         );
-        return detail.connectionState?.phase;
+        return detail.connection_state?.phase;
       })
       .toBe('Disconnected');
     completed = true;

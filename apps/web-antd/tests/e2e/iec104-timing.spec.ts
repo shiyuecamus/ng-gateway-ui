@@ -11,6 +11,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { expect } from '@playwright/test';
 
+import { channelCreateRequest } from '../../src/api/core/channel-update';
 import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
 
 test('IEC104 operator sees precise timing metadata from the current native driver', async ({
@@ -58,26 +59,33 @@ test('IEC104 operator sees precise timing metadata from the current native drive
     testInfo.outputPath('iec104-native-timing-metadata.json'),
     JSON.stringify(metadata, null, 2),
   );
-  await api(request, gateway, token, 'POST', '/channel', {
-    name: 'timing-review',
-    driverId: driver.id,
-    collectionType: 1,
-    period: 1000,
-    reportType: 0,
-    connectionPolicy: {
-      connectTimeoutMs: 1000,
-      readTimeoutMs: 1000,
-      writeTimeoutMs: 1000,
-    },
-    driverConfig: {
-      host: '127.0.0.1',
-      port: 2404,
-      t0Ms: 10_000,
-      t1Ms: 15_000,
-      t2Ms: 10_000,
-      t3Ms: 20_000,
-    },
-  });
+  await api(
+    request,
+    gateway,
+    token,
+    'POST',
+    '/channel',
+    channelCreateRequest({
+      name: 'timing-review',
+      driverId: driver.id,
+      collectionType: 1,
+      period: 1000,
+      reportType: 0,
+      connectionPolicy: {
+        connectTimeoutMs: 1000,
+        readTimeoutMs: 1000,
+        writeTimeoutMs: 1000,
+      },
+      driverConfig: {
+        host: '127.0.0.1',
+        port: 2404,
+        t0Ms: 10_000,
+        t1Ms: 15_000,
+        t2Ms: 10_000,
+        t3Ms: 20_000,
+      },
+    }),
+  );
   await page.goto(`${gateway.origin}/#/auth/login`);
   await page
     .getByPlaceholder('请输入用户名', { exact: true })
@@ -298,42 +306,49 @@ test('IEC104 monitor retains Unknown when an independent source omits quality', 
       (value: { driverType: string }) => value.driverType === 'iec104',
     );
     expect(driver).toBeTruthy();
-    await api(request, gateway, token, 'POST', '/channel', {
-      name: 'iec104-no-quality',
-      driverId: driver.id,
-      status: 1,
-      collectionType: 0,
-      period: null,
-      reportType: 0,
-      connectionPolicy: {
-        connectTimeoutMs: 1000,
-        readTimeoutMs: 1000,
-        writeTimeoutMs: 1000,
-      },
-      driverConfig: {
-        host: '127.0.0.1',
-        port,
-        t0Ms: 10_000,
-        t1Ms: 15_000,
-        t2Ms: 10_000,
-        t3Ms: 20_000,
-        sourceTime: { kind: 'unknown' },
-        autoStartupGeneralInterrogation: false,
-        autoStartupCounterInterrogation: false,
-        periodicGiIntervalSecs: 0,
-        periodicCiIntervalSecs: 0,
-      },
-    });
+    await api(
+      request,
+      gateway,
+      token,
+      'POST',
+      '/channel',
+      channelCreateRequest({
+        name: 'iec104-no-quality',
+        driverId: driver.id,
+        status: 1,
+        collectionType: 0,
+        period: null,
+        reportType: 0,
+        connectionPolicy: {
+          connectTimeoutMs: 1000,
+          readTimeoutMs: 1000,
+          writeTimeoutMs: 1000,
+        },
+        driverConfig: {
+          host: '127.0.0.1',
+          port,
+          t0Ms: 10_000,
+          t1Ms: 15_000,
+          t2Ms: 10_000,
+          t3Ms: 20_000,
+          sourceTime: { kind: 'unknown' },
+          autoStartupGeneralInterrogation: false,
+          autoStartupCounterInterrogation: false,
+          periodicGiIntervalSecs: 0,
+          periodicCiIntervalSecs: 0,
+        },
+      }),
+    );
     const channels = await api(request, gateway, token, 'GET', '/channel/list');
     const channel = channels.find(
       (value: { name: string }) => value.name === 'iec104-no-quality',
     );
     expect(channel).toBeTruthy();
     await api(request, gateway, token, 'POST', '/device', {
-      channelId: channel.id,
-      deviceName: 'Independent no-quality RTU',
-      deviceType: 'independent-peer',
-      driverConfig: { ca: 0x12_34 },
+      channel_id: channel.id,
+      device_name: 'Independent no-quality RTU',
+      device_type: 'independent-peer',
+      driver_config: { ca: 0x12_34 },
     });
     const devices = await api(
       request,
@@ -344,20 +359,20 @@ test('IEC104 monitor retains Unknown when an independent source omits quality', 
     );
     expect(devices).toHaveLength(1);
     await api(request, gateway, token, 'POST', '/point', {
-      deviceId: devices[0].id,
+      device_id: devices[0].id,
       name: 'Normalized without quality',
       key: 'normalized',
       type: 1,
-      dataType: 10,
-      accessMode: 0,
+      data_type: 10,
+      access_mode: 0,
       unit: null,
-      minValue: null,
-      maxValue: null,
-      transformDataType: null,
-      transformScale: null,
-      transformOffset: null,
-      transformNegate: false,
-      driverConfig: { ioa: 65_543, typeId: 21 },
+      min_value: null,
+      max_value: null,
+      transform_data_type: null,
+      transform_scale: null,
+      transform_offset: null,
+      transform_negate: false,
+      driver_config: { ioa: 65_543, typeId: 21 },
     });
     await api(request, gateway, token, 'PUT', '/channel/change-status', {
       id: channel.id,
@@ -375,8 +390,8 @@ test('IEC104 monitor retains Unknown when an independent source omits quality', 
           );
           return (
             detail.configuration?.state === 'active' &&
-            detail.configuration?.appliedRevision ===
-              detail.configuration?.desiredRevision
+            detail.configuration?.applied_revision ===
+              detail.configuration?.desired_revision
           );
         },
         { timeout: 15_000 },
@@ -417,7 +432,7 @@ test('IEC104 monitor retains Unknown when an independent source omits quality', 
     await page.getByRole('combobox').nth(1).press('ArrowDown');
     await page
       .locator('.ant-select-dropdown:visible')
-      .getByText(devices[0].deviceName, { exact: true })
+      .getByText(devices[0].device_name, { exact: true })
       .click();
     const row = page
       .locator('tr')
@@ -584,10 +599,10 @@ for (const scenario of ['operator', 'confirmation', 'late'] as const) {
             'X-Gateway-Contract': 'boot',
             Authorization: `Bearer ${token}`,
           },
-          data: {
+          data: channelCreateRequest({
             ...channelInput,
             driverConfig: { ...driverConfig, counterGroup },
-          },
+          }),
         });
         expect(denied.status(), await denied.text()).toBe(422);
       }
@@ -599,7 +614,14 @@ for (const scenario of ['operator', 'confirmation', 'late'] as const) {
         '/channel/list',
       );
       expect(beforeChannels).toHaveLength(0);
-      await api(request, gateway, token, 'POST', '/channel', channelInput);
+      await api(
+        request,
+        gateway,
+        token,
+        'POST',
+        '/channel',
+        channelCreateRequest(channelInput),
+      );
       const channels = await api(
         request,
         gateway,
@@ -612,10 +634,10 @@ for (const scenario of ['operator', 'confirmation', 'late'] as const) {
       );
       expect(channel).toBeTruthy();
       await api(request, gateway, token, 'POST', '/device', {
-        channelId: channel.id,
-        deviceName: 'Independent operator RTU',
-        deviceType: 'independent-peer',
-        driverConfig: { ca: 0x12_34 },
+        channel_id: channel.id,
+        device_name: 'Independent operator RTU',
+        device_type: 'independent-peer',
+        driver_config: { ca: 0x12_34 },
       });
       const devices = await api(
         request,
@@ -656,20 +678,20 @@ for (const scenario of ['operator', 'confirmation', 'late'] as const) {
         },
       ]) {
         await api(request, gateway, token, 'POST', '/point', {
-          deviceId: device.id,
+          device_id: device.id,
           name: point.key,
           key: point.key,
           type: 1,
-          dataType: point.dataType,
-          accessMode: 2,
+          data_type: point.dataType,
+          access_mode: 2,
           unit: null,
-          minValue: null,
-          maxValue: null,
-          transformDataType: point.transformDataType,
-          transformScale: point.transformScale,
-          transformOffset: point.transformOffset,
-          transformNegate: false,
-          driverConfig: { ioa: point.ioa, typeId: point.typeId },
+          min_value: null,
+          max_value: null,
+          transform_data_type: point.transformDataType,
+          transform_scale: point.transformScale,
+          transform_offset: point.transformOffset,
+          transform_negate: false,
+          driver_config: { ioa: point.ioa, typeId: point.typeId },
         });
       }
       await api(request, gateway, token, 'PUT', '/channel/change-status', {
@@ -688,8 +710,8 @@ for (const scenario of ['operator', 'confirmation', 'late'] as const) {
             );
             return (
               detail.configuration?.state === 'active' &&
-              detail.configuration?.desiredRevision ===
-                detail.configuration?.appliedRevision
+              detail.configuration?.desired_revision ===
+                detail.configuration?.applied_revision
             );
           },
           { timeout: 15_000 },
@@ -705,7 +727,7 @@ for (const scenario of ['operator', 'confirmation', 'late'] as const) {
               'GET',
               `/channel/detail/${channel.id}`,
             );
-            return current.connectionState?.phase;
+            return current.connection_state?.phase;
           },
           { timeout: 15_000 },
         )
@@ -781,7 +803,7 @@ for (const scenario of ['operator', 'confirmation', 'late'] as const) {
         const intent = {
           expectedChannelId: channel.id,
           expectedDeviceId: device.id,
-          expectedConfigurationRevision: active.configuration.appliedRevision,
+          expectedConfigurationRevision: active.configuration.applied_revision,
           pointId: point.id,
           value,
           idempotencyKey: randomUUID(),
@@ -900,7 +922,7 @@ for (const scenario of ['operator', 'confirmation', 'late'] as const) {
         data: {
           expectedChannelId: channel.id,
           expectedDeviceId: device.id,
-          expectedConfigurationRevision: active.configuration.appliedRevision,
+          expectedConfigurationRevision: active.configuration.applied_revision,
           pointId: normalized.id,
           value: 12,
           idempotencyKey: randomUUID(),
@@ -924,7 +946,7 @@ for (const scenario of ['operator', 'confirmation', 'late'] as const) {
               expectedChannelId: channel.id,
               expectedDeviceId: device.id,
               expectedConfigurationRevision:
-                active.configuration.appliedRevision,
+                active.configuration.applied_revision,
               pointId: doublePoint.id,
               value,
               idempotencyKey: randomUUID(),

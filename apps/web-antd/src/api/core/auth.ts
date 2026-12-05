@@ -19,6 +19,9 @@ export async function changePasswordApi(
   oldPassword: string,
   newPassword: string,
 ) {
-  const body: AuthPasswordRequest = { oldPassword, newPassword };
+  const body: AuthPasswordRequest = {
+    old_password: oldPassword,
+    new_password: newPassword,
+  };
   return requestClient.put<AuthPasswordView>('/auth/password', body);
 }

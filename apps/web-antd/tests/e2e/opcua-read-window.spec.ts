@@ -11,6 +11,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { expect } from '@playwright/test';
 
+import { channelCreateRequest } from '../../src/api/core/channel-update';
 import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
 
 for (const mode of ['readWindow', 'tooManyOperations'] as const) {
@@ -119,10 +120,10 @@ for (const mode of ['readWindow', 'tooManyOperations'] as const) {
             'X-Gateway-Contract': 'boot',
             Authorization: `Bearer ${token}`,
           },
-          data: {
+          data: channelCreateRequest({
             ...configuration,
             driverConfig: { ...configuration.driverConfig, maxConcurrentReads },
-          },
+          }),
         });
         expect(invalid.status(), await invalid.text()).toBe(422);
       }
@@ -132,13 +133,13 @@ for (const mode of ['readWindow', 'tooManyOperations'] as const) {
             'X-Gateway-Contract': 'boot',
             Authorization: `Bearer ${token}`,
           },
-          data: {
+          data: channelCreateRequest({
             ...configuration,
             driverConfig: {
               ...configuration.driverConfig,
               maxPendingPublishRequests,
             },
-          },
+          }),
         });
         expect(invalid.status(), await invalid.text()).toBe(422);
       }
@@ -154,17 +155,24 @@ for (const mode of ['readWindow', 'tooManyOperations'] as const) {
             'X-Gateway-Contract': 'boot',
             Authorization: `Bearer ${token}`,
           },
-          data: {
+          data: channelCreateRequest({
             ...configuration,
             driverConfig: { ...configuration.driverConfig, ...admission },
-          },
+          }),
         });
         expect(invalid.status(), await invalid.text()).toBe(422);
       }
       expect(
         await api(request, gateway, token, 'GET', '/channel/list'),
       ).toEqual([]);
-      await api(request, gateway, token, 'POST', '/channel', configuration);
+      await api(
+        request,
+        gateway,
+        token,
+        'POST',
+        '/channel',
+        channelCreateRequest(configuration),
+      );
       const [channel] = await api(
         request,
         gateway,
@@ -174,10 +182,10 @@ for (const mode of ['readWindow', 'tooManyOperations'] as const) {
       );
       channelId = channel.id;
       await api(request, gateway, token, 'POST', '/device', {
-        channelId,
-        deviceName: 'Bounded Read memory',
-        deviceType: 'Independent FreeOpcUa',
-        driverConfig: {},
+        channel_id: channelId,
+        device_name: 'Bounded Read memory',
+        device_type: 'Independent FreeOpcUa',
+        driver_config: {},
       });
       const [device] = await api(
         request,
@@ -188,14 +196,14 @@ for (const mode of ['readWindow', 'tooManyOperations'] as const) {
       );
       for (let index = 0; index < 16; index += 1)
         await api(request, gateway, token, 'POST', '/point', {
-          deviceId: device.id,
+          device_id: device.id,
           name: `Wide${index}`,
           key: `wide-${index}`,
           type: 1,
-          dataType: 5,
-          accessMode: 0,
-          transformNegate: false,
-          driverConfig: {
+          data_type: 5,
+          access_mode: 0,
+          transform_negate: false,
+          driver_config: {
             nodeId: `nsu=urn:ng:a4:physical-device;s=Wide${index}`,
           },
         });

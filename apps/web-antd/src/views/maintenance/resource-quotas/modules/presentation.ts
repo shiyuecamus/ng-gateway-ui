@@ -795,6 +795,7 @@ export function refusalTotal(
   if ('loads' in sample) {
     return (
       BigInt(sample.refusedCount) +
+      BigInt(sample.refusedRuntimes) +
       BigInt(sample.refusedImageBytes) +
       BigInt(sample.refusedLoads) +
       BigInt(sample.refusedTotalBytes)

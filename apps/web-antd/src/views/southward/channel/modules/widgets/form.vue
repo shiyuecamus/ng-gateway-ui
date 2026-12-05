@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import type { FormOpenData } from '@vben/constants';
-import type { ChannelInfo, DriverInfo, IdType, Recordable } from '@vben/types';
+import type { DriverInfo, IdType, Recordable } from '@vben/types';
 
 import type { CertificatePreviewView } from '#/api/generated/certificate-view';
 import type { DriverSchemas, Node } from '#/shared/dynamic-schema';
@@ -31,6 +31,10 @@ import {
 import { useVbenForm } from '#/adapter/form';
 import { fetchAllDrivers, getChannelById } from '#/api/core';
 import { previewCertificate } from '#/api/core/certificate';
+import {
+  channelDriverFields,
+  channelFormPolicy,
+} from '#/api/core/channel-update';
 import { fetchDriverSchemasById } from '#/api/core/driver';
 import {
   mapChannelSchemasToForm,
@@ -67,7 +71,7 @@ const [BasicForm, basicFormApi] = useVbenForm({
     currentTab.value = 1;
     // modalApi.close();
   },
-  schema: useChannelBasicFormSchema(),
+  schema: useChannelBasicFormSchema(true),
   commonConfig: {
     labelClass: 'text-[14px] w-1/6',
   },
@@ -149,6 +153,9 @@ async function init() {
   const { type: t, id: i } = modalApi.getData<FormOpenData>();
   type.value = t;
   recordId.value = i;
+  basicFormApi.setState({
+    schema: useChannelBasicFormSchema(t === FormOpenType.CREATE),
+  });
 
   await handleRequest(
     () => fetchAllDrivers(),
@@ -161,15 +168,21 @@ async function init() {
     loading.value = true;
     await handleRequest(
       () => getChannelById(recordId.value as IdType),
-      async (data: ChannelInfo) => {
-        await onDriverIdChange(data.driverId);
-        basicFormApi.setValues(data);
+      async (data) => {
+        await onDriverIdChange(data.driver_id);
+        basicFormApi.setValues({
+          name: data.name,
+          driverId: data.driver_id,
+          collectionType: data.collection_type,
+          period: data.period,
+          reportType: data.report_type,
+        });
         // The connect policy form schema uses nested field names like:
         // `connectionPolicy.backoff.maxAttempts`, so we must wrap values.
         connectPolicyFormApi.setValues({
-          connectionPolicy: data.connectionPolicy,
+          connectionPolicy: channelFormPolicy(data.connection_policy),
         });
-        driverFormApi.setValues(data.driverConfig);
+        driverFormApi.setValues(channelDriverFields(data.driver_config));
         loading.value = false;
       },
       (error) => {

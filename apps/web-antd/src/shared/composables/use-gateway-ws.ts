@@ -97,7 +97,7 @@ export function useGatewayWs<
         return;
       const current = new WebSocket(buildWsUrl(options.endpoint), [
         ticket.protocol,
-        ticket.ticketProtocol,
+        ticket.ticket_protocol,
       ]);
       socket = current;
       current.addEventListener('open', () => {

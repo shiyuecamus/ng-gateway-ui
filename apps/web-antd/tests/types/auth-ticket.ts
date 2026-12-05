@@ -7,5 +7,5 @@ export const tuple: AuthTicketRequest = ['monitor'];
 export const other: AuthTicketRequest = { endpoint: 'logs' };
 
 export function protocols(view: AuthTicketView): [string, string] {
-  return [view.protocol, view.ticketProtocol];
+  return [view.protocol, view.ticket_protocol];
 }

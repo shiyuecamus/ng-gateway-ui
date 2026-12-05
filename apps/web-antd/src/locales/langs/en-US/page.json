@@ -224,6 +224,13 @@
         "devices": "Select Devices",
         "priority": "Priority",
         "empty": "No devices available",
+        "channels": "Channels",
+        "previous": "Previous page",
+        "next": "Next page",
+        "selected": "Selected devices ({count})",
+        "emptyChannels": "No channels available",
+        "retry": "Retry",
+        "deviceId": "Device #{id}",
         "validation": {
           "deviceRequired": "Please select at least one device."
         }
@@ -1418,6 +1425,60 @@
       "title": "Monitor"
     },
     "resourceQuotas": {
+      "process": {
+        "tasks": "Supervised tasks",
+        "generation": "generation {value}",
+        "roles": {
+          "process_supervisor": "Process supervisor",
+          "http_server": "HTTP server",
+          "telemetry_forwarder": "Telemetry forwarding",
+          "northward_ingress": "Northward events",
+          "sqlite_writer": "SQLite writer",
+          "log_override_expiry": "Log override expiry"
+        },
+        "states": {
+          "running": "Running",
+          "completed": "Completed",
+          "stopped": "Stopped",
+          "cancelled_at_stop": "Cancelled at shutdown",
+          "unexpected_return": "Unexpected return",
+          "failed": "Failed",
+          "panicked": "Panicked",
+          "cancelled": "Unexpected cancellation"
+        },
+        "title": "Process lifecycle",
+        "loadFailed": "Process diagnostics are unavailable",
+        "phase": "Current phase",
+        "phases": {
+          "starting": "Starting",
+          "ready": "Ready",
+          "stopping": "Stopping",
+          "stopped": "Stopped",
+          "failed": "Failed"
+        },
+        "channels": "Connected / configured channels",
+        "management": "Management API",
+        "persistence": "Persistence",
+        "control": "Device control",
+        "configuration": "Configuration writes",
+        "available": "Available",
+        "unavailable": "Unavailable",
+        "run": "Current run ID",
+        "previous": "Previous run",
+        "outcomes": {
+          "clean": "Clean exit",
+          "failed": "Failed",
+          "unconfirmed": "Exit unconfirmed"
+        },
+        "first": "First run",
+        "watermark": "Previous forwarding boundary",
+        "managedMemory": "Managed memory",
+        "runtimeMemory": "Runtime memory",
+        "deliveries": "Deliveries at prior shutdown",
+        "deliveryCounts": "Issued {captured}, broker acknowledged {broker_acknowledged}, transport flushed {transport_flushed}, applied locally {applied_locally}, inapplicable {not_applicable}, rejected {rejected}, unconfirmed {unconfirmed}.",
+        "watermarkCounts": "{wakes} publication notifications. All eligible destinations locally accepted {accepted} of {offered} snapshots in the final pass.",
+        "noWatermark": "Forwarding boundary unconfirmed"
+      },
       "apps": {
         "editor": {
           "noCommitLabel": "Confirmed unsaved",
@@ -1868,6 +1929,10 @@
       "nativeLibraries": "Native library residency",
       "nativeArtifactCount": "Retained images",
       "nativeArtifactBytes": "Artifact file reservations",
+      "nativeRuntimes": "Reserved plugin runtimes",
+      "nativeRuntimeSlotsFull": "New plugin runtimes require a process restart",
+      "nativeWorkers": "Scheduler workers per image",
+      "nativeBlockingThreads": "Blocking thread limit per image",
       "nativeLoaderJobs": "Load and probe jobs",
       "nativeLoadsBusy": "All loader slots busy",
       "nativeNewImagesLimited": "Capacity for new images exhausted",
@@ -2189,6 +2254,7 @@
         "native_image_count": "Image count limit reached",
         "native_aggregate_bytes": "Insufficient aggregate artifact reservation",
         "native_image_bytes": "Individual artifact file limit reached",
+        "native_runtime_slots": "Plugin runtime slots exhausted",
         "native_load_slots": "No loader slot available",
         "control_preflight_count": "Preflight count limit reached",
         "control_preflight_bytes": "Insufficient preflight byte reservation",

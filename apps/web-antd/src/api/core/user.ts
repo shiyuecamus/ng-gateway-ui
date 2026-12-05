@@ -1,5 +1,6 @@
 import type { CommonStatus, IdType, UserInfo } from '@vben/types';
 
+import type { AuthProfileView } from '#/api/generated/auth-profile-view';
 import type { UserPageRequest } from '#/api/generated/user-page-request';
 import type { UserPageView } from '#/api/generated/user-page-view';
 
@@ -19,9 +20,13 @@ export namespace UserApi {
  * get user info
  */
 export async function getUserInfoApi() {
-  return requestClient.get<UserInfo & { mustChangePassword: boolean }>(
-    UserApi.info,
-  );
+  const profile = await requestClient.get<AuthProfileView>(UserApi.info);
+  return {
+    ...profile,
+    avatar: profile.avatar ?? '',
+    email: profile.email ?? undefined,
+    phone: profile.phone ?? undefined,
+  } satisfies Pick<AuthProfileView, 'must_change_password'> & UserInfo;
 }
 
 /**

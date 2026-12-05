@@ -224,6 +224,13 @@
         "devices": "请选择设备",
         "priority": "优先级",
         "empty": "暂无可用设备",
+        "channels": "通道",
+        "previous": "上一页",
+        "next": "下一页",
+        "selected": "已选设备（{count}）",
+        "emptyChannels": "通道列表为空",
+        "retry": "重试",
+        "deviceId": "设备 #{id}",
         "validation": {
           "deviceRequired": "请至少选择一个设备。"
         }
@@ -1418,6 +1425,60 @@
       "title": "监控"
     },
     "resourceQuotas": {
+      "process": {
+        "tasks": "受监督任务",
+        "generation": "代际 {value}",
+        "roles": {
+          "process_supervisor": "进程监督器",
+          "http_server": "HTTP 服务",
+          "telemetry_forwarder": "遥测转发",
+          "northward_ingress": "北向事件接收",
+          "sqlite_writer": "SQLite 写入",
+          "log_override_expiry": "日志级别回收"
+        },
+        "states": {
+          "running": "运行中",
+          "completed": "已完成",
+          "stopped": "已停止",
+          "cancelled_at_stop": "停机取消",
+          "unexpected_return": "意外返回",
+          "failed": "失败",
+          "panicked": "任务 panic",
+          "cancelled": "意外取消"
+        },
+        "title": "进程生命周期",
+        "loadFailed": "无法读取进程诊断",
+        "phase": "当前阶段",
+        "phases": {
+          "starting": "启动中",
+          "ready": "已就绪",
+          "stopping": "停机中",
+          "stopped": "已停止",
+          "failed": "失败"
+        },
+        "channels": "已连接通道 / 已配置通道",
+        "management": "管理 API",
+        "persistence": "持久化",
+        "control": "设备控制",
+        "configuration": "配置写入",
+        "available": "可用",
+        "unavailable": "不可用",
+        "run": "本次运行 ID",
+        "previous": "上次运行",
+        "outcomes": {
+          "clean": "正常结束",
+          "failed": "失败",
+          "unconfirmed": "退出未确认"
+        },
+        "first": "首次运行",
+        "watermark": "上次转发终点",
+        "managedMemory": "整机纳管内存",
+        "runtimeMemory": "运行时内存",
+        "deliveries": "上次停机时的投递",
+        "deliveryCounts": "已发起 {captured}，代理确认 {broker_acknowledged}，传输写出 {transport_flushed}，本地应用 {applied_locally}，不适用 {not_applicable}，已拒绝 {rejected}，未确认 {unconfirmed}。",
+        "watermarkCounts": "累计发布通知 {wakes} 次，末轮 {offered} 个快照中有 {accepted} 个已由全部适用目的端本地接纳。",
+        "noWatermark": "未确认转发终点"
+      },
       "apps": {
         "editor": {
           "noCommitLabel": "确认未保存",
@@ -1868,6 +1929,10 @@
       "nativeLibraries": "原生库驻留",
       "nativeArtifactCount": "映像占用数",
       "nativeArtifactBytes": "映像文件预留",
+      "nativeRuntimes": "已预留插件运行时",
+      "nativeRuntimeSlotsFull": "新增插件运行时需要重启进程",
+      "nativeWorkers": "每个镜像的调度工作线程",
+      "nativeBlockingThreads": "每个镜像的阻塞线程上限",
       "nativeLoaderJobs": "加载与探测任务",
       "nativeLoadsBusy": "加载槽位已满",
       "nativeNewImagesLimited": "新映像容量已满",
@@ -2189,6 +2254,7 @@
         "native_image_count": "达到映像数上限",
         "native_aggregate_bytes": "映像文件总预留不足",
         "native_image_bytes": "超过单个映像文件上限",
+        "native_runtime_slots": "插件运行时槽位不足",
         "native_load_slots": "加载槽位不足",
         "control_preflight_count": "达到预检数量上限",
         "control_preflight_bytes": "预检字节预留不足",

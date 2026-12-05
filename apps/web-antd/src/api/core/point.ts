@@ -1,5 +1,8 @@
-import type { IdType, PointInfo } from '@vben/types';
+import type { IdType } from '@vben/types';
 
+import type { PointCreateRequest } from '#/api/generated/point-create-request';
+import type { PointCreateView } from '#/api/generated/point-create-view';
+import type { PointDetailView } from '#/api/generated/point-detail-view';
 import type { PointPageRequest } from '#/api/generated/point-page-request';
 import type { PointPageView } from '#/api/generated/point-page-view';
 import type { PointUpdateRequest } from '#/api/generated/point-update-request';
@@ -20,8 +23,8 @@ export async function fetchPointPage(params: PointPageRequest) {
   return requestClient.get<PointPageView>(PointApi.page, { params });
 }
 
-export async function createPoint(data: PointInfo) {
-  return requestClient.post(PointApi.base, data);
+export async function createPoint(data: PointCreateRequest) {
+  return requestClient.post<PointCreateView>(PointApi.base, data);
 }
 
 export async function updatePoint(data: PointUpdateRequest) {
@@ -33,7 +36,7 @@ export async function deletePoint(id: IdType) {
 }
 
 export async function getPointById(id: IdType) {
-  return requestClient.get<PointInfo>(PointApi.getById(id));
+  return requestClient.get<PointDetailView>(PointApi.getById(id));
 }
 
 export async function batchDeletePoint(ids: IdType[]) {

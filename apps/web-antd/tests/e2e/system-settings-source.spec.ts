@@ -246,7 +246,7 @@ test('logging runtime uses the installed host logger', async ({
   );
   expect(output).toMatchObject({ applied: true, persisted: true });
   expect(output.runtimeWarning).toBeUndefined();
-  await api(request, gateway, token, 'GET', '/northward-sub/device-tree');
+  await gateway.restart();
 
   await expect
     .poll(
@@ -262,7 +262,7 @@ test('logging runtime uses the installed host logger', async ({
       },
       { timeout: 5000 },
     )
-    .toContain('device_tree built');
+    .toContain('Gateway shutdown confirmed');
 });
 
 test('application and channel leases use the installed log controller', async ({

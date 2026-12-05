@@ -3,7 +3,12 @@ import type { VbenFormSchema as FormSchema } from '@vben/common-ui';
 import type { ZodTypeAny } from '#/adapter/form';
 
 import { $t } from '@vben/locales';
-import { CollectionType, DataType, ReportType } from '@vben/types';
+import {
+  CollectionType,
+  CommonStatus,
+  DataType,
+  ReportType,
+} from '@vben/types';
 
 import { z } from '#/adapter/form';
 
@@ -15,7 +20,7 @@ import {
   reportTypeOptions,
 } from './options';
 
-export function useChannelBasicFormSchema(): FormSchema[] {
+export function useChannelBasicFormSchema(creating: boolean): FormSchema[] {
   return [
     {
       component: 'Input',
@@ -36,6 +41,29 @@ export function useChannelBasicFormSchema(): FormSchema[] {
       rules: 'required',
       controlClass: 'w-full',
     },
+    ...(creating
+      ? [
+          {
+            component: 'Select' as const,
+            componentProps: {
+              options: [
+                {
+                  label: $t('common.status.enabled'),
+                  value: CommonStatus.ENABLED,
+                },
+                {
+                  label: $t('common.status.disabled'),
+                  value: CommonStatus.DISABLED,
+                },
+              ],
+            },
+            defaultValue: CommonStatus.ENABLED,
+            fieldName: 'status',
+            label: $t('common.status.title'),
+            rules: 'required',
+          },
+        ]
+      : []),
     {
       component: 'Select',
       componentProps: {

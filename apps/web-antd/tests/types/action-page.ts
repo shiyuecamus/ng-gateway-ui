@@ -1,9 +1,5 @@
 import type { ActionPageRequest } from '../../src/api/generated/action-page-request';
-import type {
-  ActionPageParameter,
-  ActionPageRecord,
-  ActionPageView,
-} from '../../src/api/generated/action-page-view';
+import type { ActionPageView } from '../../src/api/generated/action-page-view';
 
 const query: ActionPageRequest = {
   device_id: '42',
@@ -11,7 +7,7 @@ const query: ActionPageRequest = {
   sort_order: 'desc',
   command: 'set',
 };
-const parameter: ActionPageParameter = {
+const parameter: ActionPageView['records'][number]['inputs'][number] = {
   name: 'Threshold',
   key: 'threshold',
   data_type: 5,
@@ -25,7 +21,7 @@ const parameter: ActionPageParameter = {
   transform_negate: false,
   driver_config: { register: [5, 6] },
 };
-const row: ActionPageRecord = {
+const row: ActionPageView['records'][number] = {
   id: 7,
   device_id: 42,
   name: 'Set threshold',

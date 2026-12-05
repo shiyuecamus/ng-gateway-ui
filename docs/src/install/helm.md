@@ -69,7 +69,7 @@ kubectl -n ng port-forward svc/ng-gateway-service 8979:8979
 3. 健康检查与访问：
 
 ```bash
-curl -fsS "http://127.0.0.1:8978/health" && echo
+curl -fsS "http://127.0.0.1:8978/health/ready" && echo
 ```
 
 - **UI**：`http://127.0.0.1:8978/`

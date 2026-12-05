@@ -15,7 +15,7 @@ description: 'NG Gateway 可观测性指南：Prometheus 指标（/metrics）、
 
 NG Gateway 的可观测性由 4 条链路组成（从轻到重）：
 
-- **Health（存活探针）**：`GET /health`
+- **Health（存活探针）**：`GET /health/ready`
 - **Prometheus Metrics（长周期、可告警）**：`GET /metrics`
 - **UI 聚合指标流（低基数实时概览）**：`GET /api/ws/metrics`
 - **设备实时数据快照（排障专用，高基数不进 Prom）**：`GET /api/ws/monitor`
@@ -48,7 +48,7 @@ NG Gateway 的可观测性由 4 条链路组成（从轻到重）：
 
 | 能力 | Endpoint | 用途 | 典型消费者 |
 | --- | --- | --- | --- |
-| Health | `GET /health` | 存活探针（LB/K8s readiness/liveness） | K8s Probe / 负载均衡 |
+| Health | `GET /health/ready` | 存活探针（LB/K8s readiness/liveness） | K8s Probe / 负载均衡 |
 | Prometheus metrics | `GET /metrics` | 标准 Prometheus exposition（Pull） | Prometheus / VictoriaMetrics |
 | UI 聚合指标（WS） | `GET /api/ws/metrics` | UI 实时指标（低基数快照） | Web UI |
 | 设备快照（WS） | `GET /api/ws/monitor` | 设备 telemetry/attributes 实时查看（排障） | Web UI / 工具脚本 |

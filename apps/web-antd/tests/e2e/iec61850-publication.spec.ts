@@ -327,7 +327,7 @@ test('real native publication binds source and revision and rejects stale or mal
     'GET',
     `/channel/detail/${id}`,
   );
-  expect(detail.engineeringPublication.sourceDigest).toBe(digest);
+  expect(detail.engineering_publication.source_digest).toBe(digest);
   const devices = await api(
     request,
     gateway,
@@ -389,8 +389,8 @@ test('real native publication binds source and revision and rejects stale or mal
     'GET',
     `/channel/detail/${id}`,
   );
-  expect(current.configuration.desiredRevision).toBe('2');
-  expect(current.engineeringPublication).toBeNull();
+  expect(current.configuration.desired_revision).toBe('2');
+  expect(current.engineering_publication).toBeNull();
 });
 
 function archivedPublication(
@@ -431,6 +431,7 @@ async function startPeer(
   const command = python ?? binary;
   const arguments_ = python
     ? [
+        '-B',
         resolve(
           import.meta.dirname,
           '../../../../../ng-gateway-protocols/iec61850/tests/fixtures/run_named_type_proxy.py',
@@ -996,11 +997,11 @@ test('Chromium publishes explicit native report bindings through GI and exposes 
       'GET',
       `/channel/detail/${receipt.publication.channel_id}`,
     );
-    expect(detail.driverConfig.reportSources[0].members).toHaveLength(6);
-    expect(detail.driverConfig.reportSources[0].members[1]).toEqual(
-      detail.driverConfig.reportSources[0].members[2],
+    expect(detail.driver_config.reportSources[0].members).toHaveLength(6);
+    expect(detail.driver_config.reportSources[0].members[1]).toEqual(
+      detail.driver_config.reportSources[0].members[2],
     );
-    expect(detail.driverConfig.reportSources[0].members[4].selection).toEqual([
+    expect(detail.driver_config.reportSources[0].members[4].selection).toEqual([
       1,
       'f',
     ]);
@@ -1073,8 +1074,8 @@ test('Chromium publishes explicit native report bindings through GI and exposes 
       'GET',
       `/channel/detail/${receipt.publication.channel_id}`,
     );
-    expect(repaired.driverConfig.reportSources[0].points).toEqual(
-      detail.driverConfig.reportSources[0].points,
+    expect(repaired.driver_config.reportSources[0].points).toEqual(
+      detail.driver_config.reportSources[0].points,
     );
     const result = editor.getByRole('region', {
       name: mapping.result,
@@ -1919,7 +1920,7 @@ async function observedPublicationJourney({
     'GET',
     `/channel/detail/${channelId}`,
   );
-  expect(restartedChannel.engineeringPublication.sourceDigest).toBe(
+  expect(restartedChannel.engineering_publication.source_digest).toBe(
     captured.digest,
   );
   const replayedComparison = await api(
@@ -1935,12 +1936,12 @@ async function observedPublicationJourney({
     test.info().outputPath('comparison-after-restart.json'),
     JSON.stringify(replayedComparison, null, 2),
   );
-  expect(restartedChannel.collectionType).toBe(0);
-  expect(restartedChannel.driverConfig).not.toHaveProperty('mode');
-  expect(restartedChannel.driverConfig.reportSources[0].reportId).toBe(
+  expect(restartedChannel.collection_type).toBe(0);
+  expect(restartedChannel.driver_config).not.toHaveProperty('mode');
+  expect(restartedChannel.driver_config.reportSources[0].reportId).toBe(
     'ArrayEvents',
   );
-  expect(restartedChannel.driverConfig.reportSources[0].confRev).toBe(7);
+  expect(restartedChannel.driver_config.reportSources[0].confRev).toBe(7);
   await expect
     .poll(async () => {
       const state = await api(
@@ -1971,7 +1972,7 @@ async function observedPublicationJourney({
   await page.getByRole('combobox').nth(1).click();
   await page
     .locator('.ant-select-dropdown:visible')
-    .getByText(liveDevices[0].deviceName, { exact: true })
+    .getByText(liveDevices[0].device_name, { exact: true })
     .click();
   const liveRow = (key: string) =>
     page.locator('tr').filter({ has: page.getByText(key, { exact: true }) });
@@ -2147,7 +2148,7 @@ async function gooseSourceOperatorJourney({
   ).toBe(compiled.observation.source.configurationRevision);
   expect(
     compiled.capturedDeclarations.snapshot.publication.desiredRevision,
-  ).not.toBe(before.configuration.desiredRevision);
+  ).not.toBe(before.configuration.desired_revision);
   expect(compiled.members).toHaveLength(6);
   for (const member of compiled.members) {
     expect(member.typeRelationship.status).toBe('agreement');
@@ -2190,11 +2191,11 @@ async function gooseSourceOperatorJourney({
     'GET',
     `/channel/detail/${channelId}`,
   );
-  expect(after.configuration.desiredRevision).toBe(
-    before.configuration.desiredRevision,
+  expect(after.configuration.desired_revision).toBe(
+    before.configuration.desired_revision,
   );
-  expect(after.configuration.appliedRevision).toBe(
-    before.configuration.appliedRevision,
+  expect(after.configuration.applied_revision).toBe(
+    before.configuration.applied_revision,
   );
   await writeFile(
     test.info().outputPath('goose-source-plan.json'),
@@ -3209,8 +3210,8 @@ async function comparisonOperatorJourney({
     `/channel/detail/${channelId}`,
   );
   expect(after.configuration).toEqual(before.configuration);
-  expect(after.driverConfig).toEqual(before.driverConfig);
-  expect(after.engineeringPublication).toEqual(before.engineeringPublication);
+  expect(after.driver_config).toEqual(before.driver_config);
+  expect(after.engineering_publication).toEqual(before.engineering_publication);
   await page.keyboard.press('Escape');
   await expect(dialog).not.toBeVisible();
   return {
@@ -3282,7 +3283,10 @@ test('Chromium selects both anonymous array axes, publishes reports and recovers
           'GET',
           `/channel/detail/${receipt.publication.channel_id}`,
         );
-        return [state.configuration.state, state.configuration.appliedRevision];
+        return [
+          state.configuration.state,
+          state.configuration.applied_revision,
+        ];
       })
       .toEqual(['active', '1']);
     const locales = JSON.parse(
@@ -3328,7 +3332,12 @@ for (const scenario of [
       'native MMS capture retains exact CF control values independently of EX and status metadata',
   },
 ] as const) {
-  test(scenario.title, async ({ gateway, request, page }) => {
+  // The unmodified 7-4 B6 namespace uses the host's explicit large-document profile.
+  const captureTest =
+    scenario.mode === 'control-profile'
+      ? test.extend({ engineeringMaxSourceWork: 2 * 1024 * 1024 })
+      : test;
+  captureTest(scenario.title, async ({ gateway, request, page }) => {
     const binary = process.env.NG_IEC61850_ENGINEERING_PEER_BIN;
     test.skip(!binary, 'Requires the pinned public independent capture peer');
     if (!binary) return;

@@ -10,7 +10,7 @@ export type JsonValue =
   | {
       [k: string]: JsonValue | undefined;
     };
-export type PointDataTypeCode =
+export type DataTypeCode =
   | 0
   | 1
   | 2
@@ -99,7 +99,7 @@ export interface ObservationView {
   time_quality: null | TimeQualityView;
   update_kind: string;
   value: JsonValue;
-  value_type: null | PointDataTypeCode;
+  value_type: DataTypeCode | null;
 }
 export interface ObservationDataTime {
   fallback: null | {

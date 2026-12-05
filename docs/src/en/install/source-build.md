@@ -125,14 +125,14 @@ cohort="$(cargo xtask cohort-dir --profile release)" &&
 
 ### 3.3 Health Check and Access Address
 
-- **Health Check**: `GET /health`
+- **Health Check**: `GET /health/ready`
 - **API**: Default prefix is `/api` (see `[web].router_prefix` in `gateway.toml`)
 - **UI**: When `[web.ui].enabled=true`, UI is provided by the gateway process at `/`
 
 Example:
 
 ```bash
-curl -fsS "http://127.0.0.1:5678/health" && echo
+curl -fsS "http://127.0.0.1:5678/health/ready" && echo
 ```
 
 ## 4. UI Sources and Headless Operation

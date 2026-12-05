@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ChannelInfo, ConnectionPolicy, DriverInfo } from '@vben/types';
+import type { ConnectionPolicy, DriverInfo } from '@vben/types';
 
 import type {
   GooseMemberType,
@@ -11,6 +11,7 @@ import type {
   PublicationReceipt,
   PublicationRequest,
 } from '#/api/core/engineering';
+import type { ChannelDetailView } from '#/api/generated/channel-detail-view';
 
 import {
   computed,
@@ -48,7 +49,11 @@ import {
 } from 'ant-design-vue';
 
 import { fetchChannelList, getChannelById } from '#/api/core/channel';
-import { channelConnectionRequest } from '#/api/core/channel-update';
+import {
+  channelConnectionRequest,
+  channelDriverFields,
+  channelFormPolicy,
+} from '#/api/core/channel-update';
 import { fetchAllDrivers } from '#/api/core/driver';
 import { previewPublication, publishEngineering } from '#/api/core/engineering';
 import EvidenceDigest from '#/shared/components/evidence-digest.vue';
@@ -67,8 +72,8 @@ const sourcePlans = ref<GooseSourcePlan[]>([]);
 const points = ref<GoosePublicationPoint[]>([]);
 const deviceBindings = ref<{ domain: string; name: string }[]>([]);
 const drivers = ref<DriverInfo[]>([]);
-const channels = ref<ChannelInfo[]>([]);
-const current = ref<ChannelInfo | null>(null);
+const channels = ref<ChannelDetailView[]>([]);
+const current = ref<ChannelDetailView | null>(null);
 const target = ref('create');
 const compiled = shallowRef<null | PublicationPreview>(null);
 const snapshot = shallowRef<null | PublicationRequest>(null);
@@ -476,7 +481,7 @@ async function loadTargets() {
       (driver) => driver.driverType === 'iec61850',
     );
     channels.value = existing.filter((item) =>
-      item.driverType.startsWith('iec61850:'),
+      item.driver_type.startsWith('iec61850:'),
     );
   } catch (error_) {
     if (alive && !controller.signal.aborted)
@@ -499,12 +504,15 @@ async function refreshTarget() {
     applyingTarget = true;
     try {
       channel.name = loaded.name;
-      channel.driverId = Number(loaded.driverId);
+      channel.driverId = Number(loaded.driver_id);
       channel.enabled = loaded.status === 0;
-      channel.reportType = loaded.reportType;
-      Object.assign(connectionPolicy, loaded.connectionPolicy);
-      if (loaded.driverConfig.protocol === 'goose') {
-        const config = loaded.driverConfig as Record<string, unknown>;
+      channel.reportType = loaded.report_type;
+      Object.assign(
+        connectionPolicy,
+        channelFormPolicy(loaded.connection_policy),
+      );
+      const config = channelDriverFields(loaded.driver_config);
+      if (config.protocol === 'goose') {
         const capture = config.capture as Record<string, unknown>;
         channel.interface =
           typeof capture.interface === 'string' ? capture.interface : '';
@@ -547,7 +555,7 @@ function proposal(): PublicationRequest {
         : {
             kind: 'replace',
             channel_id: Number(target.value),
-            base_revision: current.value!.configuration!.desiredRevision,
+            base_revision: current.value!.configuration!.desired_revision,
           },
     channel: {
       name: channel.name,

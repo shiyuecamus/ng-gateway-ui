@@ -373,7 +373,13 @@ const handleFormSubmit = async (
   id: IdType,
   values: Recordable<any>,
 ) => {
-  const payload = { ...values } as DeviceInfo;
+  const input = values as DeviceInfo;
+  const payload = {
+    channel_id: Number(input.channelId),
+    device_name: input.deviceName,
+    device_type: input.deviceType,
+    driver_config: input.driverConfig,
+  };
   await (type === FormOpenType.CREATE
     ? handleRequest(
         () => createDevice(payload),
@@ -387,10 +393,7 @@ const handleFormSubmit = async (
         () =>
           updateDevice({
             id: Number(id),
-            channel_id: Number(payload.channelId),
-            device_name: payload.deviceName,
-            device_type: payload.deviceType,
-            driver_config: payload.driverConfig,
+            ...payload,
           }),
         async () => {
           formDrawerApi.close();

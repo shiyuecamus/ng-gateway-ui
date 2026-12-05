@@ -9,6 +9,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { expect } from '@playwright/test';
 
+import { actionCreateRequest } from '../../src/api/core/action-configuration';
+import { channelCreateRequest } from '../../src/api/core/channel-update';
 import { CipTimeoutBridge } from './ethernet-ip-bridge';
 import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
 
@@ -155,7 +157,7 @@ for (const direct of [false, true]) {
       ]) {
         const invalid = await request.post(`${gateway.origin}/api/channel`, {
           headers,
-          data: { ...configuration, driverConfig },
+          data: channelCreateRequest({ ...configuration, driverConfig }),
         });
         expect(invalid.status(), await invalid.text()).toBe(422);
       }
@@ -163,7 +165,7 @@ for (const direct of [false, true]) {
         `${gateway.origin}/api/channel`,
         {
           headers,
-          data: {
+          data: channelCreateRequest({
             ...configuration,
             name: 'Refuse aggregate catalog capacity before commit',
             driverConfig: {
@@ -172,7 +174,7 @@ for (const direct of [false, true]) {
               poolSize: 32,
               maxMetadataBytes: 8 * 1024 * 1024,
             },
-          },
+          }),
         },
       );
       expect(overHostCapacity.status(), await overHostCapacity.text()).toBe(
@@ -181,7 +183,14 @@ for (const direct of [false, true]) {
       expect(
         await api(request, gateway, token, 'GET', '/channel/list'),
       ).toEqual([]);
-      await api(request, gateway, token, 'POST', '/channel', configuration);
+      await api(
+        request,
+        gateway,
+        token,
+        'POST',
+        '/channel',
+        channelCreateRequest(configuration),
+      );
       const channels = await api(
         request,
         gateway,
@@ -194,10 +203,10 @@ for (const direct of [false, true]) {
       );
       expect(channel).toBeTruthy();
       await api(request, gateway, token, 'POST', '/device', {
-        channelId: channel.id,
-        deviceName: 'Owned native CIP memory',
-        deviceType: 'Qualified libplctag software fixture',
-        driverConfig: {},
+        channel_id: channel.id,
+        device_name: 'Owned native CIP memory',
+        device_type: 'Qualified libplctag software fixture',
+        driver_config: {},
       });
       const [device] = await api(
         request,
@@ -207,59 +216,59 @@ for (const direct of [false, true]) {
         `/channel/${channel.id}/sub-devices`,
       );
       const base = {
-        deviceId: device.id,
+        device_id: device.id,
         type: 1,
         unit: null,
-        minValue: null,
-        maxValue: null,
-        transformDataType: null,
-        transformScale: null,
-        transformOffset: null,
-        transformNegate: false,
-        accessMode: 2,
+        min_value: null,
+        max_value: null,
+        transform_data_type: null,
+        transform_scale: null,
+        transform_offset: null,
+        transform_negate: false,
+        access_mode: 2,
       };
       for (const point of [
         {
           name: 'Counter engineering',
           key: 'eip-counter',
-          dataType: 5,
-          transformDataType: 10,
-          transformScale: 2,
-          driverConfig: { tagName: 'Counter' },
+          data_type: 5,
+          transform_data_type: 10,
+          transform_scale: 2,
+          driver_config: { tagName: 'Counter' },
         },
         {
           name: 'Counter alias',
           key: 'eip-alias',
-          dataType: 5,
-          transformDataType: 10,
-          transformScale: 3,
-          driverConfig: { tagName: 'Counter' },
+          data_type: 5,
+          transform_data_type: 10,
+          transform_scale: 3,
+          driver_config: { tagName: 'Counter' },
         },
         {
           name: 'Counter bit',
           key: 'eip-bit0',
-          dataType: 0,
-          driverConfig: { tagName: 'Counter.0' },
+          data_type: 0,
+          driver_config: { tagName: 'Counter.0' },
         },
         {
           name: 'Rate engineering',
           key: 'eip-rate',
-          dataType: 9,
-          transformDataType: 10,
-          transformScale: 4,
-          driverConfig: { tagName: 'Rate' },
+          data_type: 9,
+          transform_data_type: 10,
+          transform_scale: 4,
+          driver_config: { tagName: 'Rate' },
         },
         {
           name: 'Exact LINT',
           key: 'eip-exact',
-          dataType: 7,
-          driverConfig: { tagName: 'Exact' },
+          data_type: 7,
+          driver_config: { tagName: 'Exact' },
         },
         {
           name: 'Latin1 text',
           key: 'eip-text',
-          dataType: 11,
-          driverConfig: { tagName: 'Text' },
+          data_type: 11,
+          driver_config: { tagName: 'Text' },
         },
       ])
         await api(request, gateway, token, 'POST', '/point', {
@@ -272,8 +281,8 @@ for (const direct of [false, true]) {
           ...base,
           name: 'Ambiguous layout',
           key: 'eip-ambiguous',
-          dataType: 0,
-          driverConfig: { tagName: 'Flags[32]' },
+          data_type: 0,
+          driver_config: { tagName: 'Flags[32]' },
         },
       });
       expect(invalidPoint.status(), await invalidPoint.text()).toBe(422);
@@ -344,10 +353,17 @@ for (const direct of [false, true]) {
           ],
         },
       ])
-        await api(request, gateway, token, 'POST', '/action', {
-          deviceId: device.id,
-          ...action,
-        });
+        await api(
+          request,
+          gateway,
+          token,
+          'POST',
+          '/action',
+          actionCreateRequest({
+            deviceId: device.id,
+            ...action,
+          }),
+        );
       await api(request, gateway, token, 'PUT', '/channel/change-status', {
         id: channel.id,
         status: 0,
@@ -363,9 +379,9 @@ for (const direct of [false, true]) {
           );
           return (
             detail.configuration?.state === 'active' &&
-            detail.configuration.appliedRevision ===
-              detail.configuration.desiredRevision &&
-            detail.connectionState?.phase === 'Connected'
+            detail.configuration.applied_revision ===
+              detail.configuration.desired_revision &&
+            detail.connection_state?.phase === 'Connected'
           );
         })
         .toBe(true);
@@ -430,7 +446,7 @@ for (const direct of [false, true]) {
       const showMonitor = async () => {
         await page.goto(`${gateway.origin}/#/maintenance/monitor`);
         await select('通道', configuration.name);
-        await select('设备', device.deviceName);
+        await select('设备', device.device_name);
       };
       await showMonitor();
       const valueCell = (key: string) =>
@@ -490,7 +506,7 @@ for (const direct of [false, true]) {
       const expected = {
         expectedChannelId: channel.id,
         expectedDeviceId: device.id,
-        expectedConfigurationRevision: active.configuration.appliedRevision,
+        expectedConfigurationRevision: active.configuration.applied_revision,
         timeoutMs: 3000,
       };
       const terminal = async (
@@ -742,7 +758,7 @@ for (const direct of [false, true]) {
             'GET',
             `/channel/detail/${channel.id}`,
           );
-          return detail.connectionState?.phase;
+          return detail.connection_state?.phase;
         })
         .toBe('Connected');
       const restored = await api(
@@ -782,7 +798,7 @@ for (const direct of [false, true]) {
             'GET',
             `/channel/detail/${channel.id}`,
           );
-          return detail.connectionState?.phase;
+          return detail.connection_state?.phase;
         })
         .toBe('Disconnected');
       expect(errors).toEqual([]);

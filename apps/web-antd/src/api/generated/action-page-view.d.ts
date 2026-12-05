@@ -9,6 +9,22 @@ export type JsonValue =
   | {
       [k: string]: JsonValue | undefined;
     };
+export type DataTypeCode =
+  | 0
+  | 1
+  | 2
+  | 3
+  | 4
+  | 5
+  | 6
+  | 7
+  | 8
+  | 9
+  | 10
+  | 11
+  | 12
+  | 13
+  | 14;
 
 /**
  * The `data` payload of a successful action page response.
@@ -29,7 +45,7 @@ export interface ActionPageView {
   /**
    * Complete rows in the selected window.
    */
-  records: ActionPageRecord[];
+  records: ActionDetailView[];
   /**
    * Total matching rows, encoded as an unsigned decimal string.
    */
@@ -38,7 +54,7 @@ export interface ActionPageView {
 /**
  * One complete action in the management list.
  */
-export interface ActionPageRecord {
+export interface ActionDetailView {
   /**
    * Driver command.
    */
@@ -54,32 +70,24 @@ export interface ActionPageRecord {
   /**
    * Persisted input parameters in declaration order.
    */
-  inputs: ActionPageParameter[];
+  inputs: ActionParameter[];
   /**
    * Action name.
    */
   name: string;
 }
 /**
- * One configured input decoded from the persisted action parameters.
+ * A configured action input on the management wire.
  */
-export interface ActionPageParameter {
+export interface ActionParameter {
   /**
    * Original numeric wire data type.
    */
-  data_type: number;
+  data_type: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14;
   /**
    * Optional configured JSON value.
    */
-  default_value:
-    | boolean
-    | JsonValue[]
-    | null
-    | number
-    | string
-    | {
-        [k: string]: JsonValue | undefined;
-      };
+  default_value: JsonValue | null;
   /**
    * Driver-specific configuration JSON.
    */
@@ -115,7 +123,7 @@ export interface ActionPageParameter {
   /**
    * Optional logical data type after transformation.
    */
-  transform_data_type: null | number;
+  transform_data_type: DataTypeCode | null;
   /**
    * Whether to negate the transformed value.
    */

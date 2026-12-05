@@ -12,7 +12,10 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { expect } from '@playwright/test';
 
-import { channelUpdateRequest } from '../../src/api/core/channel-update';
+import {
+  channelCreateRequest,
+  channelUpdateRequest,
+} from '../../src/api/core/channel-update';
 import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
 
 const peerBinary = process.env.NG_IEC61850_CONTROL_PEER_BIN;
@@ -453,40 +456,47 @@ test('operator cancellation fences Operate and releases both selections on their
       (item: { driverType: string }) => item.driverType === 'iec61850',
     );
     expect(driver).toBeTruthy();
-    await api(request, gateway, token, 'POST', '/channel', {
-      name: 'iec-operator-cancel',
-      driverId: driver.id,
-      collectionType: 1,
-      period: 500,
-      reportType: 0,
-      connectionPolicy: {
-        connectTimeoutMs: 5000,
-        readTimeoutMs: 30_000,
-        writeTimeoutMs: 30_000,
-      },
-      driverConfig: {
-        protocol: 'mms',
-        transport: { kind: 'tcp', host: '127.0.0.1', port: proxy.port },
-        association: {
-          callingTransport: '0001',
-          calledTransport: '0001',
-          callingSession: '0001',
-          calledSession: '0001',
-          callingPresentation: '00000001',
-          calledPresentation: '00000001',
+    await api(
+      request,
+      gateway,
+      token,
+      'POST',
+      '/channel',
+      channelCreateRequest({
+        name: 'iec-operator-cancel',
+        driverId: driver.id,
+        collectionType: 1,
+        period: 500,
+        reportType: 0,
+        connectionPolicy: {
+          connectTimeoutMs: 5000,
+          readTimeoutMs: 30_000,
+          writeTimeoutMs: 30_000,
         },
-      },
-    });
+        driverConfig: {
+          protocol: 'mms',
+          transport: { kind: 'tcp', host: '127.0.0.1', port: proxy.port },
+          association: {
+            callingTransport: '0001',
+            calledTransport: '0001',
+            callingSession: '0001',
+            calledSession: '0001',
+            callingPresentation: '00000001',
+            calledPresentation: '00000001',
+          },
+        },
+      }),
+    );
     const channels = await api(request, gateway, token, 'GET', '/channel/list');
     const channel = channels.find(
       (item: { name: string }) => item.name === 'iec-operator-cancel',
     );
     expect(channel).toBeTruthy();
     await api(request, gateway, token, 'POST', '/device', {
-      channelId: channel.id,
-      deviceName: 'Operator cancellation IED',
-      deviceType: 'independent-peer',
-      driverConfig: { logicalDevice: 'simpleIOGenericIO' },
+      channel_id: channel.id,
+      device_name: 'Operator cancellation IED',
+      device_type: 'independent-peer',
+      driver_config: { logicalDevice: 'simpleIOGenericIO' },
     });
     const devices = await api(
       request,
@@ -496,26 +506,26 @@ test('operator cancellation fences Operate and releases both selections on their
       `/channel/${channel.id}/sub-devices`,
     );
     const device = devices.find(
-      (item: { deviceName: string }) =>
-        item.deviceName === 'Operator cancellation IED',
+      (item: { device_name: string }) =>
+        item.device_name === 'Operator cancellation IED',
     );
     expect(device).toBeTruthy();
     for (const model of [2, 4]) {
       await api(request, gateway, token, 'POST', '/point', {
-        deviceId: device.id,
+        device_id: device.id,
         name: `Operator SPCSO${model}`,
         key: `operator-spcso-${model}`,
         type: 0,
-        dataType: 0,
-        accessMode: 1,
+        data_type: 0,
+        access_mode: 1,
         unit: null,
-        minValue: null,
-        maxValue: null,
-        transformDataType: null,
-        transformScale: null,
-        transformOffset: null,
-        transformNegate: false,
-        driverConfig: {
+        min_value: null,
+        max_value: null,
+        transform_data_type: null,
+        transform_scale: null,
+        transform_offset: null,
+        transform_negate: false,
+        driver_config: {
           kind: 'control',
           configuration: {
             objectReference: `simpleIOGenericIO/GGIO1.SPCSO${model}`,
@@ -552,8 +562,8 @@ test('operator cancellation fences Operate and releases both selections on their
           );
           return (
             detail.configuration?.state === 'active' &&
-            detail.configuration.appliedRevision ===
-              detail.configuration.desiredRevision
+            detail.configuration.applied_revision ===
+              detail.configuration.desired_revision
           );
         },
         { timeout: 15_000 },
@@ -634,7 +644,7 @@ test('operator cancellation fences Operate and releases both selections on their
       const intent = {
         expectedChannelId: channel.id,
         expectedDeviceId: device.id,
-        expectedConfigurationRevision: active.configuration.appliedRevision,
+        expectedConfigurationRevision: active.configuration.applied_revision,
         pointId: pointFor(model).id,
         value: true,
         idempotencyKey: randomUUID(),
@@ -930,30 +940,37 @@ test('IEC CO control persists four models, negative evidence and operator histor
     );
     expect(driver).toBeTruthy();
     expect(
-      await api(request, gateway, token, 'POST', '/channel', {
-        name: 'iec-control-loopback',
-        driverId: driver.id,
-        collectionType: 1,
-        period: 500,
-        reportType: 0,
-        connectionPolicy: {
-          connectTimeoutMs: 5000,
-          readTimeoutMs: 1000,
-          writeTimeoutMs: 1000,
-        },
-        driverConfig: {
-          protocol: 'mms',
-          transport: { kind: 'tcp', host: '127.0.0.1', port },
-          association: {
-            callingTransport: '0001',
-            calledTransport: '0001',
-            callingSession: '0001',
-            calledSession: '0001',
-            callingPresentation: '00000001',
-            calledPresentation: '00000001',
+      await api(
+        request,
+        gateway,
+        token,
+        'POST',
+        '/channel',
+        channelCreateRequest({
+          name: 'iec-control-loopback',
+          driverId: driver.id,
+          collectionType: 1,
+          period: 500,
+          reportType: 0,
+          connectionPolicy: {
+            connectTimeoutMs: 5000,
+            readTimeoutMs: 1000,
+            writeTimeoutMs: 1000,
           },
-        },
-      }),
+          driverConfig: {
+            protocol: 'mms',
+            transport: { kind: 'tcp', host: '127.0.0.1', port },
+            association: {
+              callingTransport: '0001',
+              calledTransport: '0001',
+              callingSession: '0001',
+              calledSession: '0001',
+              callingPresentation: '00000001',
+              calledPresentation: '00000001',
+            },
+          },
+        }),
+      ),
     ).toBe(true);
     const channels = await api(request, gateway, token, 'GET', '/channel/list');
     const channel = channels.find(
@@ -963,10 +980,10 @@ test('IEC CO control persists four models, negative evidence and operator histor
     expect(channel).toBeTruthy();
     expect(
       await api(request, gateway, token, 'POST', '/device', {
-        channelId: channel.id,
-        deviceName: 'IEC control IED',
-        deviceType: 'independent-peer',
-        driverConfig: { logicalDevice: 'simpleIOGenericIO' },
+        channel_id: channel.id,
+        device_name: 'IEC control IED',
+        device_type: 'independent-peer',
+        driver_config: { logicalDevice: 'simpleIOGenericIO' },
       }),
     ).toBe(true);
     const devices = await api(
@@ -977,8 +994,8 @@ test('IEC CO control persists four models, negative evidence and operator histor
       `/channel/${channel.id}/sub-devices`,
     );
     const device = devices.find(
-      (candidate: { deviceName: string }) =>
-        candidate.deviceName === 'IEC control IED',
+      (candidate: { device_name: string }) =>
+        candidate.device_name === 'IEC control IED',
     );
     expect(device).toBeTruthy();
 
@@ -987,20 +1004,20 @@ test('IEC CO control persists four models, negative evidence and operator histor
       const enhanced = model === 3 || model === 4;
       expect(
         await api(request, gateway, token, 'POST', '/point', {
-          deviceId: device.id,
+          device_id: device.id,
           name: `SPCSO${model} control`,
           key: `spcso-${model}`,
           type: 0,
-          dataType: 0,
-          accessMode: 1,
+          data_type: 0,
+          access_mode: 1,
           unit: null,
-          minValue: null,
-          maxValue: null,
-          transformDataType: null,
-          transformScale: null,
-          transformOffset: null,
-          transformNegate: false,
-          driverConfig: {
+          min_value: null,
+          max_value: null,
+          transform_data_type: null,
+          transform_scale: null,
+          transform_offset: null,
+          transform_negate: false,
+          driver_config: {
             kind: 'control',
             configuration: {
               objectReference: `simpleIOGenericIO/GGIO1.SPCSO${model}`,
@@ -1039,8 +1056,8 @@ test('IEC CO control persists four models, negative evidence and operator histor
           );
           return (
             current.configuration?.state === 'active' &&
-            current.configuration?.appliedRevision ===
-              current.configuration?.desiredRevision
+            current.configuration?.applied_revision ===
+              current.configuration?.desired_revision
           );
         },
         { timeout: 15_000 },
@@ -1114,7 +1131,7 @@ test('IEC CO control persists four models, negative evidence and operator histor
         {
           expectedChannelId: channel.id,
           expectedDeviceId: device.id,
-          expectedConfigurationRevision: active.configuration.appliedRevision,
+          expectedConfigurationRevision: active.configuration.applied_revision,
           pointId: point.id,
           value: true,
           idempotencyKey: randomUUID(),
@@ -1148,7 +1165,7 @@ test('IEC CO control persists four models, negative evidence and operator histor
         {
           expectedChannelId: channel.id,
           expectedDeviceId: device.id,
-          expectedConfigurationRevision: active.configuration.appliedRevision,
+          expectedConfigurationRevision: active.configuration.applied_revision,
           pointId: point.id,
           value: false,
           idempotencyKey: randomUUID(),
@@ -1191,30 +1208,37 @@ test('IEC CO control persists four models, negative evidence and operator histor
     const delayedPort = await reservePort();
     delayedPeer = await startPeer('server-delayed', delayedPort);
     expect(
-      await api(request, gateway, token, 'POST', '/channel', {
-        name: 'iec-delayed-control-loopback',
-        driverId: driver.id,
-        collectionType: 1,
-        period: 500,
-        reportType: 0,
-        connectionPolicy: {
-          connectTimeoutMs: 5000,
-          readTimeoutMs: 1000,
-          writeTimeoutMs: 1000,
-        },
-        driverConfig: {
-          protocol: 'mms',
-          transport: { kind: 'tcp', host: '127.0.0.1', port: delayedPort },
-          association: {
-            callingTransport: '0001',
-            calledTransport: '0001',
-            callingSession: '0001',
-            calledSession: '0001',
-            callingPresentation: '00000001',
-            calledPresentation: '00000001',
+      await api(
+        request,
+        gateway,
+        token,
+        'POST',
+        '/channel',
+        channelCreateRequest({
+          name: 'iec-delayed-control-loopback',
+          driverId: driver.id,
+          collectionType: 1,
+          period: 500,
+          reportType: 0,
+          connectionPolicy: {
+            connectTimeoutMs: 5000,
+            readTimeoutMs: 1000,
+            writeTimeoutMs: 1000,
           },
-        },
-      }),
+          driverConfig: {
+            protocol: 'mms',
+            transport: { kind: 'tcp', host: '127.0.0.1', port: delayedPort },
+            association: {
+              callingTransport: '0001',
+              calledTransport: '0001',
+              callingSession: '0001',
+              calledSession: '0001',
+              callingPresentation: '00000001',
+              calledPresentation: '00000001',
+            },
+          },
+        }),
+      ),
     ).toBe(true);
     const delayedChannels = await api(
       request,
@@ -1230,10 +1254,10 @@ test('IEC CO control persists four models, negative evidence and operator histor
     expect(delayedChannel).toBeTruthy();
     expect(
       await api(request, gateway, token, 'POST', '/device', {
-        channelId: delayedChannel.id,
-        deviceName: 'IEC delayed control IED',
-        deviceType: 'independent-peer',
-        driverConfig: { logicalDevice: 'simpleIOGenericIO' },
+        channel_id: delayedChannel.id,
+        device_name: 'IEC delayed control IED',
+        device_type: 'independent-peer',
+        driver_config: { logicalDevice: 'simpleIOGenericIO' },
       }),
     ).toBe(true);
     const delayedDevices = await api(
@@ -1244,26 +1268,26 @@ test('IEC CO control persists four models, negative evidence and operator histor
       `/channel/${delayedChannel.id}/sub-devices`,
     );
     const delayedDevice = delayedDevices.find(
-      (candidate: { deviceName: string }) =>
-        candidate.deviceName === 'IEC delayed control IED',
+      (candidate: { device_name: string }) =>
+        candidate.device_name === 'IEC delayed control IED',
     );
     expect(delayedDevice).toBeTruthy();
     expect(
       await api(request, gateway, token, 'POST', '/point', {
-        deviceId: delayedDevice.id,
+        device_id: delayedDevice.id,
         name: 'Delayed enhanced control',
         key: 'delayed-spcso-3',
         type: 0,
-        dataType: 0,
-        accessMode: 1,
+        data_type: 0,
+        access_mode: 1,
         unit: null,
-        minValue: null,
-        maxValue: null,
-        transformDataType: null,
-        transformScale: null,
-        transformOffset: null,
-        transformNegate: false,
-        driverConfig: {
+        min_value: null,
+        max_value: null,
+        transform_data_type: null,
+        transform_scale: null,
+        transform_offset: null,
+        transform_negate: false,
+        driver_config: {
           kind: 'control',
           configuration: {
             objectReference: 'simpleIOGenericIO/GGIO1.SPCSO3',
@@ -1280,20 +1304,20 @@ test('IEC CO control persists four models, negative evidence and operator histor
     ).toBe(true);
     expect(
       await api(request, gateway, token, 'POST', '/point', {
-        deviceId: delayedDevice.id,
+        device_id: delayedDevice.id,
         name: 'Delayed negative enhanced control',
         key: 'delayed-spcso-4',
         type: 0,
-        dataType: 0,
-        accessMode: 1,
+        data_type: 0,
+        access_mode: 1,
         unit: null,
-        minValue: null,
-        maxValue: null,
-        transformDataType: null,
-        transformScale: null,
-        transformOffset: null,
-        transformNegate: false,
-        driverConfig: {
+        min_value: null,
+        max_value: null,
+        transform_data_type: null,
+        transform_scale: null,
+        transform_offset: null,
+        transform_negate: false,
+        driver_config: {
           kind: 'control',
           configuration: {
             objectReference: 'simpleIOGenericIO/GGIO1.SPCSO4',
@@ -1337,8 +1361,8 @@ test('IEC CO control persists four models, negative evidence and operator histor
           );
           return (
             current.configuration?.state === 'active' &&
-            current.configuration?.appliedRevision ===
-              current.configuration?.desiredRevision
+            current.configuration?.applied_revision ===
+              current.configuration?.desired_revision
           );
         },
         { timeout: 15_000 },
@@ -1408,7 +1432,7 @@ test('IEC CO control persists four models, negative evidence and operator histor
         expectedChannelId: delayedChannel.id,
         expectedDeviceId: delayedDevice.id,
         expectedConfigurationRevision:
-          delayedActive.configuration.appliedRevision,
+          delayedActive.configuration.applied_revision,
         pointId: delayedPoint.id,
         value: true,
         idempotencyKey: randomUUID(),
@@ -1437,7 +1461,7 @@ test('IEC CO control persists four models, negative evidence and operator histor
         expectedChannelId: delayedChannel.id,
         expectedDeviceId: delayedDevice.id,
         expectedConfigurationRevision:
-          delayedActive.configuration.appliedRevision,
+          delayedActive.configuration.applied_revision,
         pointId: delayedNegativePoint.id,
         value: false,
         idempotencyKey: randomUUID(),
@@ -1506,30 +1530,37 @@ test('operateMany keeps the result and object occupied until a separately grante
     );
     expect(driver).toBeTruthy();
     expect(
-      await api(request, gateway, token, 'POST', '/channel', {
-        name: 'iec-operate-many',
-        driverId: driver.id,
-        collectionType: 1,
-        period: 500,
-        reportType: 0,
-        connectionPolicy: {
-          connectTimeoutMs: 5000,
-          readTimeoutMs: 1000,
-          writeTimeoutMs: 1000,
-        },
-        driverConfig: {
-          protocol: 'mms',
-          transport: { kind: 'tcp', host: '127.0.0.1', port: proxy.port },
-          association: {
-            callingTransport: '0001',
-            calledTransport: '0001',
-            callingSession: '0001',
-            calledSession: '0001',
-            callingPresentation: '00000001',
-            calledPresentation: '00000001',
+      await api(
+        request,
+        gateway,
+        token,
+        'POST',
+        '/channel',
+        channelCreateRequest({
+          name: 'iec-operate-many',
+          driverId: driver.id,
+          collectionType: 1,
+          period: 500,
+          reportType: 0,
+          connectionPolicy: {
+            connectTimeoutMs: 5000,
+            readTimeoutMs: 1000,
+            writeTimeoutMs: 1000,
           },
-        },
-      }),
+          driverConfig: {
+            protocol: 'mms',
+            transport: { kind: 'tcp', host: '127.0.0.1', port: proxy.port },
+            association: {
+              callingTransport: '0001',
+              calledTransport: '0001',
+              callingSession: '0001',
+              calledSession: '0001',
+              callingPresentation: '00000001',
+              calledPresentation: '00000001',
+            },
+          },
+        }),
+      ),
     ).toBe(true);
     const channels = await api(request, gateway, token, 'GET', '/channel/list');
     const channel = channels.find(
@@ -1538,10 +1569,10 @@ test('operateMany keeps the result and object occupied until a separately grante
     expect(channel).toBeTruthy();
     expect(
       await api(request, gateway, token, 'POST', '/device', {
-        channelId: channel.id,
-        deviceName: 'Operate many IED',
-        deviceType: 'independent-peer',
-        driverConfig: { logicalDevice: 'simpleIOGenericIO' },
+        channel_id: channel.id,
+        device_name: 'Operate many IED',
+        device_type: 'independent-peer',
+        driver_config: { logicalDevice: 'simpleIOGenericIO' },
       }),
     ).toBe(true);
     const devices = await api(
@@ -1552,27 +1583,27 @@ test('operateMany keeps the result and object occupied until a separately grante
       `/channel/${channel.id}/sub-devices`,
     );
     const device = devices.find(
-      (candidate: { deviceName: string }) =>
-        candidate.deviceName === 'Operate many IED',
+      (candidate: { device_name: string }) =>
+        candidate.device_name === 'Operate many IED',
     );
     expect(device).toBeTruthy();
     for (const model of [2, 4]) {
       expect(
         await api(request, gateway, token, 'POST', '/point', {
-          deviceId: device.id,
+          device_id: device.id,
           name: `Operate many SPCSO${model}`,
           key: `many-spcso-${model}`,
           type: 0,
-          dataType: 0,
-          accessMode: 1,
+          data_type: 0,
+          access_mode: 1,
           unit: null,
-          minValue: null,
-          maxValue: null,
-          transformDataType: null,
-          transformScale: null,
-          transformOffset: null,
-          transformNegate: false,
-          driverConfig: {
+          min_value: null,
+          max_value: null,
+          transform_data_type: null,
+          transform_scale: null,
+          transform_offset: null,
+          transform_negate: false,
+          driver_config: {
             kind: 'control',
             configuration: {
               objectReference: `simpleIOGenericIO/GGIO1.SPCSO${model}`,
@@ -1610,8 +1641,8 @@ test('operateMany keeps the result and object occupied until a separately grante
           );
           return (
             detail.configuration?.state === 'active' &&
-            detail.configuration?.appliedRevision ===
-              detail.configuration?.desiredRevision
+            detail.configuration?.applied_revision ===
+              detail.configuration?.desired_revision
           );
         },
         { timeout: 15_000 },
@@ -1688,7 +1719,7 @@ test('operateMany keeps the result and object occupied until a separately grante
         {
           expectedChannelId: channel.id,
           expectedDeviceId: device.id,
-          expectedConfigurationRevision: active.configuration.appliedRevision,
+          expectedConfigurationRevision: active.configuration.applied_revision,
           pointId: byModel(model).id,
           value,
           idempotencyKey: randomUUID(),
@@ -1750,7 +1781,7 @@ test('operateMany keeps the result and object occupied until a separately grante
     const lateIntent = {
       expectedChannelId: channel.id,
       expectedDeviceId: device.id,
-      expectedConfigurationRevision: active.configuration.appliedRevision,
+      expectedConfigurationRevision: active.configuration.applied_revision,
       pointId: byModel(2).id,
       value: true,
       idempotencyKey: randomUUID(),
@@ -1871,7 +1902,7 @@ test('operateMany keeps the result and object occupied until a separately grante
     const retry = await api(request, gateway, token, 'POST', '/point/write', {
       expectedChannelId: channel.id,
       expectedDeviceId: device.id,
-      expectedConfigurationRevision: active.configuration.appliedRevision,
+      expectedConfigurationRevision: active.configuration.applied_revision,
       pointId: byModel(2).id,
       value: false,
       idempotencyKey: randomUUID(),
@@ -1897,7 +1928,7 @@ test('operateMany keeps the result and object occupied until a separately grante
     const lostIntent = {
       expectedChannelId: channel.id,
       expectedDeviceId: device.id,
-      expectedConfigurationRevision: active.configuration.appliedRevision,
+      expectedConfigurationRevision: active.configuration.applied_revision,
       pointId: byModel(2).id,
       value: true,
       idempotencyKey: randomUUID(),
@@ -1948,7 +1979,7 @@ test('operateMany keeps the result and object occupied until a separately grante
         'GET',
         `/channel/detail/${channel.id}`,
       );
-      return current.connectionState?.phase;
+      return current.connection_state?.phase;
     };
     await expect.poll(connectionPhase).not.toBe('Connected');
     const operateCount = proxy.operateRequestCount;
@@ -2096,15 +2127,22 @@ test('URCB keeps current observations and distinct controls live during late Can
       calledPresentation: '00000001',
     };
     expect(
-      await api(request, gateway, token, 'POST', '/channel', {
-        name: channelName,
-        driverId: driver.id,
-        collectionType: 1,
-        period: 500,
-        reportType: 0,
-        connectionPolicy,
-        driverConfig: { protocol: 'mms', transport, association },
-      }),
+      await api(
+        request,
+        gateway,
+        token,
+        'POST',
+        '/channel',
+        channelCreateRequest({
+          name: channelName,
+          driverId: driver.id,
+          collectionType: 1,
+          period: 500,
+          reportType: 0,
+          connectionPolicy,
+          driverConfig: { protocol: 'mms', transport, association },
+        }),
+      ),
     ).toBe(true);
     const channels = await api(request, gateway, token, 'GET', '/channel/list');
     const channel = channels.find(
@@ -2115,10 +2153,10 @@ test('URCB keeps current observations and distinct controls live during late Can
     const deviceName = 'URCB concurrent IED';
     expect(
       await api(request, gateway, token, 'POST', '/device', {
-        channelId: channel.id,
-        deviceName,
-        deviceType: 'independent-peer',
-        driverConfig: { logicalDevice: 'simpleIOGenericIO' },
+        channel_id: channel.id,
+        device_name: deviceName,
+        device_type: 'independent-peer',
+        driver_config: { logicalDevice: 'simpleIOGenericIO' },
       }),
     ).toBe(true);
     const devices = await api(
@@ -2129,21 +2167,21 @@ test('URCB keeps current observations and distinct controls live during late Can
       `/channel/${channel.id}/sub-devices`,
     );
     const device = devices.find(
-      (candidate: { deviceName: string }) =>
-        candidate.deviceName === deviceName,
+      (candidate: { device_name: string }) =>
+        candidate.device_name === deviceName,
     );
     expect(device).toBeTruthy();
     for (const model of [2, 4]) {
       const base = {
-        deviceId: device.id,
-        dataType: 0,
+        device_id: device.id,
+        data_type: 0,
         unit: null,
-        minValue: null,
-        maxValue: null,
-        transformDataType: null,
-        transformScale: null,
-        transformOffset: null,
-        transformNegate: false,
+        min_value: null,
+        max_value: null,
+        transform_data_type: null,
+        transform_scale: null,
+        transform_offset: null,
+        transform_negate: false,
       };
       expect(
         await api(request, gateway, token, 'POST', '/point', {
@@ -2151,8 +2189,8 @@ test('URCB keeps current observations and distinct controls live during late Can
           name: `Reported SPCSO${model} status`,
           key: `report-status-${model}`,
           type: 1,
-          accessMode: 0,
-          driverConfig: {
+          access_mode: 0,
+          driver_config: {
             kind: 'read',
             configuration: {
               objectReference: `simpleIOGenericIO/GGIO1.SPCSO${model}`,
@@ -2168,8 +2206,8 @@ test('URCB keeps current observations and distinct controls live during late Can
           name: `Reported SPCSO${model} control`,
           key: `report-control-${model}`,
           type: 0,
-          accessMode: 1,
-          driverConfig: {
+          access_mode: 1,
+          driver_config: {
             kind: 'control',
             configuration: {
               objectReference: `simpleIOGenericIO/GGIO1.SPCSO${model}`,
@@ -2262,8 +2300,8 @@ test('URCB keeps current observations and distinct controls live during late Can
           );
           return (
             detail.configuration?.state === 'active' &&
-            detail.configuration?.appliedRevision ===
-              detail.configuration?.desiredRevision
+            detail.configuration?.applied_revision ===
+              detail.configuration?.desired_revision
           );
         },
         { timeout: 20_000 },
@@ -2276,9 +2314,9 @@ test('URCB keeps current observations and distinct controls live during late Can
       'GET',
       `/channel/detail/${channel.id}`,
     );
-    expect(active.collectionType).toBe(0);
+    expect(active.collection_type).toBe(0);
     expect(active.period).toBeNull();
-    expect(active.driverConfig).not.toHaveProperty('mode');
+    expect(active.driver_config).not.toHaveProperty('mode');
     const authorityId = randomUUID();
     const authority = await api(
       request,
@@ -2359,7 +2397,7 @@ test('URCB keeps current observations and distinct controls live during late Can
     const intent = {
       expectedChannelId: channel.id,
       expectedDeviceId: device.id,
-      expectedConfigurationRevision: active.configuration.appliedRevision,
+      expectedConfigurationRevision: active.configuration.applied_revision,
       pointId: pointFor('report-control-2').id,
       value: true,
       idempotencyKey: randomUUID(),
@@ -2546,30 +2584,37 @@ test('negative Cancel retains the original Operate result and physical occupancy
     expect(driver).toBeTruthy();
     const channelName = 'iec-negative-cancel';
     expect(
-      await api(request, gateway, token, 'POST', '/channel', {
-        name: channelName,
-        driverId: driver.id,
-        collectionType: 1,
-        period: 500,
-        reportType: 0,
-        connectionPolicy: {
-          connectTimeoutMs: 5000,
-          readTimeoutMs: 1000,
-          writeTimeoutMs: 1000,
-        },
-        driverConfig: {
-          protocol: 'mms',
-          transport: { kind: 'tcp', host: '127.0.0.1', port },
-          association: {
-            callingTransport: '0001',
-            calledTransport: '0001',
-            callingSession: '0001',
-            calledSession: '0001',
-            callingPresentation: '00000001',
-            calledPresentation: '00000001',
+      await api(
+        request,
+        gateway,
+        token,
+        'POST',
+        '/channel',
+        channelCreateRequest({
+          name: channelName,
+          driverId: driver.id,
+          collectionType: 1,
+          period: 500,
+          reportType: 0,
+          connectionPolicy: {
+            connectTimeoutMs: 5000,
+            readTimeoutMs: 1000,
+            writeTimeoutMs: 1000,
           },
-        },
-      }),
+          driverConfig: {
+            protocol: 'mms',
+            transport: { kind: 'tcp', host: '127.0.0.1', port },
+            association: {
+              callingTransport: '0001',
+              calledTransport: '0001',
+              callingSession: '0001',
+              calledSession: '0001',
+              callingPresentation: '00000001',
+              calledPresentation: '00000001',
+            },
+          },
+        }),
+      ),
     ).toBe(true);
     const channels = await api(request, gateway, token, 'GET', '/channel/list');
     const channel = channels.find(
@@ -2579,10 +2624,10 @@ test('negative Cancel retains the original Operate result and physical occupancy
     const deviceName = 'Cancel rejection IED';
     expect(
       await api(request, gateway, token, 'POST', '/device', {
-        channelId: channel.id,
-        deviceName,
-        deviceType: 'independent-peer',
-        driverConfig: { logicalDevice: 'simpleIOGenericIO' },
+        channel_id: channel.id,
+        device_name: deviceName,
+        device_type: 'independent-peer',
+        driver_config: { logicalDevice: 'simpleIOGenericIO' },
       }),
     ).toBe(true);
     const devices = await api(
@@ -2593,26 +2638,26 @@ test('negative Cancel retains the original Operate result and physical occupancy
       `/channel/${channel.id}/sub-devices`,
     );
     const device = devices.find(
-      (candidate: { deviceName: string }) =>
-        candidate.deviceName === deviceName,
+      (candidate: { device_name: string }) =>
+        candidate.device_name === deviceName,
     );
     expect(device).toBeTruthy();
     expect(
       await api(request, gateway, token, 'POST', '/point', {
-        deviceId: device.id,
+        device_id: device.id,
         name: 'SPCSO2 held Operate',
         key: 'held-spcso-2',
         type: 0,
-        dataType: 0,
-        accessMode: 1,
+        data_type: 0,
+        access_mode: 1,
         unit: null,
-        minValue: null,
-        maxValue: null,
-        transformDataType: null,
-        transformScale: null,
-        transformOffset: null,
-        transformNegate: false,
-        driverConfig: {
+        min_value: null,
+        max_value: null,
+        transform_data_type: null,
+        transform_scale: null,
+        transform_offset: null,
+        transform_negate: false,
+        driver_config: {
           kind: 'control',
           configuration: {
             objectReference: 'simpleIOGenericIO/GGIO1.SPCSO2',
@@ -2645,8 +2690,8 @@ test('negative Cancel retains the original Operate result and physical occupancy
           );
           return (
             detail.configuration?.state === 'active' &&
-            detail.configuration?.appliedRevision ===
-              detail.configuration?.desiredRevision
+            detail.configuration?.applied_revision ===
+              detail.configuration?.desired_revision
           );
         },
         { timeout: 15_000 },
@@ -2709,7 +2754,7 @@ test('negative Cancel retains the original Operate result and physical occupancy
     const intent = {
       expectedChannelId: channel.id,
       expectedDeviceId: device.id,
-      expectedConfigurationRevision: active.configuration.appliedRevision,
+      expectedConfigurationRevision: active.configuration.applied_revision,
       pointId: point.id,
       value: true,
       idempotencyKey: randomUUID(),
@@ -2804,40 +2849,47 @@ test('SBOw rejection is durable and subsequent control remains available', async
     expect(driver).toBeTruthy();
     const name = 'iec-sbow-diagnosis';
     expect(
-      await api(request, gateway, token, 'POST', '/channel', {
-        name,
-        driverId: driver.id,
-        collectionType: 1,
-        period: 500,
-        reportType: 0,
-        connectionPolicy: {
-          connectTimeoutMs: 5000,
-          readTimeoutMs: 1000,
-          writeTimeoutMs: 1000,
-        },
-        driverConfig: {
-          protocol: 'mms',
-          transport: { kind: 'tcp', host: '127.0.0.1', port },
-          association: {
-            callingTransport: '0001',
-            calledTransport: '0001',
-            callingSession: '0001',
-            calledSession: '0001',
-            callingPresentation: '00000001',
-            calledPresentation: '00000001',
+      await api(
+        request,
+        gateway,
+        token,
+        'POST',
+        '/channel',
+        channelCreateRequest({
+          name,
+          driverId: driver.id,
+          collectionType: 1,
+          period: 500,
+          reportType: 0,
+          connectionPolicy: {
+            connectTimeoutMs: 5000,
+            readTimeoutMs: 1000,
+            writeTimeoutMs: 1000,
           },
-        },
-      }),
+          driverConfig: {
+            protocol: 'mms',
+            transport: { kind: 'tcp', host: '127.0.0.1', port },
+            association: {
+              callingTransport: '0001',
+              calledTransport: '0001',
+              callingSession: '0001',
+              calledSession: '0001',
+              callingPresentation: '00000001',
+              calledPresentation: '00000001',
+            },
+          },
+        }),
+      ),
     ).toBe(true);
     const channels = await api(request, gateway, token, 'GET', '/channel/list');
     const channel = channels.find((v: { name: string }) => v.name === name);
     expect(channel).toBeTruthy();
     expect(
       await api(request, gateway, token, 'POST', '/device', {
-        channelId: channel.id,
-        deviceName: 'Selection IED',
-        deviceType: 'independent-peer',
-        driverConfig: { logicalDevice: 'simpleIOGenericIO' },
+        channel_id: channel.id,
+        device_name: 'Selection IED',
+        device_type: 'independent-peer',
+        driver_config: { logicalDevice: 'simpleIOGenericIO' },
       }),
     ).toBe(true);
     const devices = await api(
@@ -2848,25 +2900,25 @@ test('SBOw rejection is durable and subsequent control remains available', async
       `/channel/${channel.id}/sub-devices`,
     );
     const device = devices.find(
-      (v: { deviceName: string }) => v.deviceName === 'Selection IED',
+      (v: { device_name: string }) => v.device_name === 'Selection IED',
     );
     expect(device).toBeTruthy();
     expect(
       await api(request, gateway, token, 'POST', '/point', {
-        deviceId: device.id,
+        device_id: device.id,
         name: 'SBOw control',
         key: 'sbow-control',
         type: 0,
-        dataType: 0,
-        accessMode: 1,
+        data_type: 0,
+        access_mode: 1,
         unit: null,
-        minValue: null,
-        maxValue: null,
-        transformDataType: null,
-        transformScale: null,
-        transformOffset: null,
-        transformNegate: false,
-        driverConfig: {
+        min_value: null,
+        max_value: null,
+        transform_data_type: null,
+        transform_scale: null,
+        transform_offset: null,
+        transform_negate: false,
+        driver_config: {
           kind: 'control',
           configuration: {
             objectReference: 'simpleIOGenericIO/GGIO1.SPCSO4',
@@ -2954,7 +3006,7 @@ test('SBOw rejection is durable and subsequent control remains available', async
       const intent = {
         expectedChannelId: channel.id,
         expectedDeviceId: device.id,
-        expectedConfigurationRevision: active.configuration.appliedRevision,
+        expectedConfigurationRevision: active.configuration.applied_revision,
         pointId: point.id,
         value: false,
         idempotencyKey: randomUUID(),
@@ -2998,14 +3050,14 @@ test('SBOw rejection is durable and subsequent control remains available', async
       expect(duplicate.operation_id).toBe(receipt.operation_id);
       const currentState = await current();
       expect(currentState.configuration.state).toBe('active');
-      expect(currentState.configuration.appliedRevision).toBe(
-        active.configuration.appliedRevision,
+      expect(currentState.configuration.applied_revision).toBe(
+        active.configuration.applied_revision,
       );
     }
     const success = await api(request, gateway, token, 'POST', '/point/write', {
       expectedChannelId: channel.id,
       expectedDeviceId: device.id,
-      expectedConfigurationRevision: active.configuration.appliedRevision,
+      expectedConfigurationRevision: active.configuration.applied_revision,
       pointId: point.id,
       value: true,
       idempotencyKey: randomUUID(),

@@ -9,6 +9,8 @@ import process from 'node:process';
 
 import { expect } from '@playwright/test';
 
+import { actionCreateRequest } from '../../src/api/core/action-configuration';
+import { channelCreateRequest } from '../../src/api/core/channel-update';
 import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
 
 const peerPath = process.env.NG_DLT645_REFERENCE_PEER;
@@ -81,28 +83,35 @@ for (const [version, di, rejectedDi, controlFault] of [
         (entry: { driverType: string }) => entry.driverType === 'dlt645',
       );
       expect(driver).toBeTruthy();
-      await api(request, gateway, token, 'POST', '/channel', {
-        name: `dlt645-${version}-native`,
-        driverId: driver.id,
-        status: 1,
-        collectionType: 1,
-        period: 500,
-        reportType: 0,
-        connectionPolicy: {
-          connectTimeoutMs: 3000,
-          readTimeoutMs: 3000,
-          writeTimeoutMs: 1000,
-        },
-        driverConfig: {
-          version,
-          connection: { kind: 'tcp', host: '127.0.0.1', port },
-          wakeupPreamble: [254, 254, 254, 254],
-          maxResponseFrames: 8,
-          maxResponseBytes: 1600,
-          maxNoiseBytes: 1024,
-          maxPendingRequests: 32,
-        },
-      });
+      await api(
+        request,
+        gateway,
+        token,
+        'POST',
+        '/channel',
+        channelCreateRequest({
+          name: `dlt645-${version}-native`,
+          driverId: driver.id,
+          status: 1,
+          collectionType: 1,
+          period: 500,
+          reportType: 0,
+          connectionPolicy: {
+            connectTimeoutMs: 3000,
+            readTimeoutMs: 3000,
+            writeTimeoutMs: 1000,
+          },
+          driverConfig: {
+            version,
+            connection: { kind: 'tcp', host: '127.0.0.1', port },
+            wakeupPreamble: [254, 254, 254, 254],
+            maxResponseFrames: 8,
+            maxResponseBytes: 1600,
+            maxNoiseBytes: 1024,
+            maxPendingRequests: 32,
+          },
+        }),
+      );
       const channels = await api(
         request,
         gateway,
@@ -115,10 +124,10 @@ for (const [version, di, rejectedDi, controlFault] of [
       );
       expect(channel).toBeTruthy();
       await api(request, gateway, token, 'POST', '/device', {
-        channelId: channel.id,
-        deviceName: 'Independent DL/T645 meter',
-        deviceType: 'independent-peer',
-        driverConfig: {
+        channel_id: channel.id,
+        device_name: 'Independent DL/T645 meter',
+        device_type: 'independent-peer',
+        driver_config: {
           address: '000000000001',
           password: '00000000',
           operatorCode: '00000000',
@@ -134,36 +143,36 @@ for (const [version, di, rejectedDi, controlFault] of [
       expect(devices).toHaveLength(1);
       const device = devices[0];
       const base = {
-        deviceId: device.id,
+        device_id: device.id,
         type: 1,
         unit: null,
-        minValue: null,
-        maxValue: null,
-        transformDataType: null,
-        transformOffset: null,
-        transformNegate: false,
-        dataType: 10,
-        accessMode: 2,
+        min_value: null,
+        max_value: null,
+        transform_data_type: null,
+        transform_offset: null,
+        transform_negate: false,
+        data_type: 10,
+        access_mode: 2,
       };
       for (const point of [
         {
           name: 'Scaled BCD',
           key: 'dlt645-scaled',
-          transformScale: 2,
-          driverConfig: { di, decimals: 2, bcdBytes: 4, bcdSigned: false },
+          transform_scale: 2,
+          driver_config: { di, decimals: 2, bcdBytes: 4, bcdSigned: false },
         },
         {
           name: 'Same DI alias',
           key: 'dlt645-alias',
-          transformScale: 3,
-          accessMode: 0,
-          driverConfig: { di, decimals: 2, bcdBytes: 4, bcdSigned: false },
+          transform_scale: 3,
+          access_mode: 0,
+          driver_config: { di, decimals: 2, bcdBytes: 4, bcdSigned: false },
         },
         {
           name: 'Rejected original DI',
           key: 'dlt645-rejected',
-          transformScale: null,
-          driverConfig: {
+          transform_scale: null,
+          driver_config: {
             di: rejectedDi,
             decimals: 2,
             bcdBytes: 4,
@@ -175,33 +184,40 @@ for (const [version, di, rejectedDi, controlFault] of [
           ...base,
           ...point,
         });
-      await api(request, gateway, token, 'POST', '/action', {
-        deviceId: device.id,
-        name: 'Exact BCD Action',
-        command: 'exact-bcd',
-        inputs: [
-          {
-            name: 'Value',
-            key: 'value',
-            dataType: 10,
-            required: true,
-            defaultValue: null,
-            minValue: null,
-            maxValue: null,
-            transformDataType: null,
-            transformScale: 2,
-            transformOffset: null,
-            transformNegate: false,
-            driverConfig: {
-              functionCode: 20,
-              di,
-              decimals: 2,
-              bcdBytes: 4,
-              bcdSigned: false,
+      await api(
+        request,
+        gateway,
+        token,
+        'POST',
+        '/action',
+        actionCreateRequest({
+          deviceId: device.id,
+          name: 'Exact BCD Action',
+          command: 'exact-bcd',
+          inputs: [
+            {
+              name: 'Value',
+              key: 'value',
+              dataType: 10,
+              required: true,
+              defaultValue: null,
+              minValue: null,
+              maxValue: null,
+              transformDataType: null,
+              transformScale: 2,
+              transformOffset: null,
+              transformNegate: false,
+              driverConfig: {
+                functionCode: 20,
+                di,
+                decimals: 2,
+                bcdBytes: 4,
+                bcdSigned: false,
+              },
             },
-          },
-        ],
-      });
+          ],
+        }),
+      );
       for (const service of [
         { command: 'freeze', code: 22, dataType: 11, name: 'Frozen snapshot' },
         {
@@ -218,27 +234,34 @@ for (const [version, di, rejectedDi, controlFault] of [
           name: 'Clear event class',
         },
       ]) {
-        await api(request, gateway, token, 'POST', '/action', {
-          deviceId: device.id,
-          name: service.name,
-          command: service.command,
-          inputs: [
-            {
-              name: 'Execution input',
-              key: 'input',
-              dataType: service.dataType,
-              required: true,
-              defaultValue: null,
-              minValue: null,
-              maxValue: null,
-              transformDataType: null,
-              transformScale: null,
-              transformOffset: null,
-              transformNegate: false,
-              driverConfig: { functionCode: service.code },
-            },
-          ],
-        });
+        await api(
+          request,
+          gateway,
+          token,
+          'POST',
+          '/action',
+          actionCreateRequest({
+            deviceId: device.id,
+            name: service.name,
+            command: service.command,
+            inputs: [
+              {
+                name: 'Execution input',
+                key: 'input',
+                dataType: service.dataType,
+                required: true,
+                defaultValue: null,
+                minValue: null,
+                maxValue: null,
+                transformDataType: null,
+                transformScale: null,
+                transformOffset: null,
+                transformNegate: false,
+                driverConfig: { functionCode: service.code },
+              },
+            ],
+          }),
+        );
       }
       await api(request, gateway, token, 'PUT', '/channel/change-status', {
         id: channel.id,
@@ -256,9 +279,9 @@ for (const [version, di, rejectedDi, controlFault] of [
             );
             return (
               detail.configuration?.state === 'active' &&
-              detail.configuration.appliedRevision ===
-                detail.configuration.desiredRevision &&
-              detail.connectionState?.phase === 'Connected'
+              detail.configuration.applied_revision ===
+                detail.configuration.desired_revision &&
+              detail.connection_state?.phase === 'Connected'
             );
           },
           { timeout: 20_000 },
@@ -306,7 +329,7 @@ for (const [version, di, rejectedDi, controlFault] of [
       await page.getByRole('combobox').nth(1).press('ArrowDown');
       await page
         .locator('.ant-select-dropdown:visible')
-        .getByText(device.deviceName, { exact: true })
+        .getByText(device.device_name, { exact: true })
         .click();
       const row = page
         .locator('tr')
@@ -383,7 +406,7 @@ for (const [version, di, rejectedDi, controlFault] of [
       const expectation = {
         expectedChannelId: channel.id,
         expectedDeviceId: device.id,
-        expectedConfigurationRevision: active.configuration.appliedRevision,
+        expectedConfigurationRevision: active.configuration.applied_revision,
         timeoutMs: 3000,
       };
       const pointIntent = {
@@ -648,7 +671,7 @@ for (const [version, di, rejectedDi, controlFault] of [
             'GET',
             `/channel/detail/${channel.id}`,
           );
-          return detail.connectionState?.phase;
+          return detail.connection_state?.phase;
         })
         .toBe('Disconnected');
       await expect

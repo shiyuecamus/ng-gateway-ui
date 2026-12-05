@@ -33,7 +33,7 @@ export interface ChannelPageView {
   /**
    * Complete records in the selected window.
    */
-  records: ChannelPageRecord[];
+  records: ChannelDetailView[];
   /**
    * Matching record count as unsigned decimal text.
    */
@@ -42,7 +42,7 @@ export interface ChannelPageView {
 /**
  * Complete channel observation and activation permissions for one row.
  */
-export interface ChannelPageRecord {
+export interface ChannelDetailView {
   /**
    * Activation permission projected by the authenticated host.
    */
@@ -50,7 +50,7 @@ export interface ChannelPageRecord {
   /**
    * Original numeric collection mode.
    */
-  collection_type: number;
+  collection_type: 0 | 1;
   /**
    * Desired and applied configuration state when available.
    */
@@ -99,7 +99,7 @@ export interface ChannelPageRecord {
   /**
    * Original numeric reporting mode.
    */
-  report_type: number;
+  report_type: 0 | 1;
   /**
    * Installed runtime driver type when available.
    */
@@ -107,7 +107,7 @@ export interface ChannelPageRecord {
   /**
    * Original numeric status.
    */
-  status: number;
+  status: 0 | 1;
 }
 /**
  * Channel configuration apply state and lossless revision identifiers.

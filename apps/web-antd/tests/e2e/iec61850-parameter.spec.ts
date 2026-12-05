@@ -7,6 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { expect } from '@playwright/test';
 
+import { channelCreateRequest } from '../../src/api/core/channel-update';
 import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
 
 const peerBinary = process.env.NG_IEC61850_PEER_BIN;
@@ -78,30 +79,37 @@ test('IEC parameter Write uses durable control authority and appears in operator
     expect(driver).toBeTruthy();
 
     expect(
-      await api(request, gateway, token, 'POST', '/channel', {
-        name: 'iec-parameter-loopback',
-        driverId: driver.id,
-        collectionType: 1,
-        period: 500,
-        reportType: 0,
-        connectionPolicy: {
-          connectTimeoutMs: 5000,
-          readTimeoutMs: 1000,
-          writeTimeoutMs: 1000,
-        },
-        driverConfig: {
-          protocol: 'mms',
-          transport: { kind: 'tcp', host: '127.0.0.1', port },
-          association: {
-            callingTransport: '0001',
-            calledTransport: '0001',
-            callingSession: '0001',
-            calledSession: '0001',
-            callingPresentation: '00000001',
-            calledPresentation: '00000001',
+      await api(
+        request,
+        gateway,
+        token,
+        'POST',
+        '/channel',
+        channelCreateRequest({
+          name: 'iec-parameter-loopback',
+          driverId: driver.id,
+          collectionType: 1,
+          period: 500,
+          reportType: 0,
+          connectionPolicy: {
+            connectTimeoutMs: 5000,
+            readTimeoutMs: 1000,
+            writeTimeoutMs: 1000,
           },
-        },
-      }),
+          driverConfig: {
+            protocol: 'mms',
+            transport: { kind: 'tcp', host: '127.0.0.1', port },
+            association: {
+              callingTransport: '0001',
+              calledTransport: '0001',
+              callingSession: '0001',
+              calledSession: '0001',
+              callingPresentation: '00000001',
+              calledPresentation: '00000001',
+            },
+          },
+        }),
+      ),
     ).toBe(true);
     const channels = await api(request, gateway, token, 'GET', '/channel/list');
     const channel = channels.find(
@@ -111,10 +119,10 @@ test('IEC parameter Write uses durable control authority and appears in operator
     expect(channel).toBeTruthy();
     expect(
       await api(request, gateway, token, 'POST', '/device', {
-        channelId: channel.id,
-        deviceName: 'IEC parameter IED',
-        deviceType: 'independent-peer',
-        driverConfig: { logicalDevice: 'SampleIEDDevice1' },
+        channel_id: channel.id,
+        device_name: 'IEC parameter IED',
+        device_type: 'independent-peer',
+        driver_config: { logicalDevice: 'SampleIEDDevice1' },
       }),
     ).toBe(true);
     const devices = await api(
@@ -125,20 +133,20 @@ test('IEC parameter Write uses durable control authority and appears in operator
       `/channel/${channel.id}/sub-devices`,
     );
     const device = devices.find(
-      (candidate: { deviceName: string }) =>
-        candidate.deviceName === 'IEC parameter IED',
+      (candidate: { device_name: string }) =>
+        candidate.device_name === 'IEC parameter IED',
     );
     expect(device).toBeTruthy();
     const pointBase = {
-      deviceId: device.id,
-      dataType: 5,
+      device_id: device.id,
+      data_type: 5,
       unit: null,
-      minValue: null,
-      maxValue: null,
-      transformDataType: null,
-      transformScale: null,
-      transformOffset: null,
-      transformNegate: false,
+      min_value: null,
+      max_value: null,
+      transform_data_type: null,
+      transform_scale: null,
+      transform_offset: null,
+      transform_negate: false,
     };
     expect(
       await api(request, gateway, token, 'POST', '/point', {
@@ -146,8 +154,8 @@ test('IEC parameter Write uses durable control authority and appears in operator
         name: 'Setpoint observation',
         key: 'setpoint-read',
         type: 1,
-        accessMode: 0,
-        driverConfig: {
+        access_mode: 0,
+        driver_config: {
           kind: 'read',
           configuration: {
             objectReference: 'SampleIEDDevice1/LLN0.Setpoint.setVal',
@@ -163,8 +171,8 @@ test('IEC parameter Write uses durable control authority and appears in operator
         name: 'Setpoint write',
         key: 'setpoint-write',
         type: 0,
-        accessMode: 1,
-        driverConfig: {
+        access_mode: 1,
+        driver_config: {
           kind: 'parameterWrite',
           configuration: {
             objectReference: 'SampleIEDDevice1/LLN0.Setpoint.setVal',
@@ -190,8 +198,8 @@ test('IEC parameter Write uses durable control authority and appears in operator
           );
           return (
             current.configuration?.state === 'active' &&
-            current.configuration?.appliedRevision ===
-              current.configuration?.desiredRevision
+            current.configuration?.applied_revision ===
+              current.configuration?.desired_revision
           );
         },
         { timeout: 15_000 },
@@ -257,7 +265,7 @@ test('IEC parameter Write uses durable control authority and appears in operator
     const intent = {
       expectedChannelId: channel.id,
       expectedDeviceId: device.id,
-      expectedConfigurationRevision: active.configuration.appliedRevision,
+      expectedConfigurationRevision: active.configuration.applied_revision,
       pointId: point.id,
       value: 123,
       idempotencyKey: key,

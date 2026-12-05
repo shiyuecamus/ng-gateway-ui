@@ -14,11 +14,12 @@ import { createServer } from 'node:net';
 
 import { expect } from '@playwright/test';
 
+import { channelCreateRequest } from '../../src/api/core/channel-update';
 import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
 
 async function readMetrics(
   page: Page,
-  ticket: { protocol: string; ticketProtocol: string },
+  ticket: { protocol: string; ticket_protocol: string },
   channelId: number,
   appId: number,
 ) {
@@ -29,7 +30,7 @@ async function readMetrics(
       new Promise<MetricsSnapshotMessage[]>((resolve, reject) => {
         const socket = new WebSocket(endpoint, [
           ticket.protocol,
-          ticket.ticketProtocol,
+          ticket.ticket_protocol,
         ]);
         const subscriptions = [
           { type: 'subscribe', scope: 'global', request_id: 'global' },
@@ -241,23 +242,37 @@ test('operator views northward and southward public certificates from the real g
       writeTimeoutMs: 1000,
     },
   };
-  await api(request, gateway, admin, 'POST', '/channel', {
-    ...channelBase,
-    name: 'browser-secure-client',
-    driverConfig: channelConfig,
-  });
-  await api(request, gateway, admin, 'POST', '/channel', {
-    ...channelBase,
-    name: 'browser-none-client',
-    driverConfig: {
-      ...channelConfig,
-      applicationName: 'browser-none',
-      applicationUri: 'urn:ng:browser:none',
-      securityPolicy: 0,
-      securityMode: 1,
-      trustedServerCerts: [],
-    },
-  });
+  await api(
+    request,
+    gateway,
+    admin,
+    'POST',
+    '/channel',
+    channelCreateRequest({
+      ...channelBase,
+      name: 'browser-secure-client',
+      driverConfig: channelConfig,
+    }),
+  );
+  await api(
+    request,
+    gateway,
+    admin,
+    'POST',
+    '/channel',
+    channelCreateRequest({
+      ...channelBase,
+      name: 'browser-none-client',
+      driverConfig: {
+        ...channelConfig,
+        applicationName: 'browser-none',
+        applicationUri: 'urn:ng:browser:none',
+        securityPolicy: 0,
+        securityMode: 1,
+        trustedServerCerts: [],
+      },
+    }),
+  );
   const channels = await api(request, gateway, admin, 'GET', '/channel/list');
   const secure = channels.find(
     (item: { name: string }) => item.name === 'browser-secure-client',
@@ -344,10 +359,10 @@ test('operator views northward and southward public certificates from the real g
     clientDer.toString('base64'),
   );
   await api(request, gateway, admin, 'POST', '/device', {
-    channelId: secure.id,
-    deviceName: 'Browser metrics device',
-    deviceType: 'OPC UA',
-    driverConfig: {},
+    channel_id: secure.id,
+    device_name: 'Browser metrics device',
+    device_type: 'OPC UA',
+    driver_config: {},
   });
   const [device] = await api(
     request,
@@ -356,7 +371,7 @@ test('operator views northward and southward public certificates from the real g
     'GET',
     `/channel/${secure.id}/sub-devices`,
   );
-  expect(device).toMatchObject({ deviceName: 'Browser metrics device' });
+  expect(device).toMatchObject({ device_name: 'Browser metrics device' });
   const configured = await api(
     request,
     gateway,
@@ -365,7 +380,7 @@ test('operator views northward and southward public certificates from the real g
     `/channel/detail/${secure.id}`,
   );
   await api(request, gateway, admin, 'POST', `/channel/${secure.id}/activate`, {
-    expectedRevision: configured.configuration.desiredRevision,
+    expectedRevision: configured.configuration.desired_revision,
   });
   await expect
     .poll(async () => {
@@ -376,7 +391,7 @@ test('operator views northward and southward public certificates from the real g
         'GET',
         `/channel/detail/${secure.id}`,
       );
-      return channel.connectionState?.phase;
+      return channel.connection_state?.phase;
     })
     .toBe('Connected');
 
@@ -403,7 +418,7 @@ test('operator views northward and southward public certificates from the real g
         {
           device_id: device.id,
           channel_id: secure.id,
-          device_name: device.deviceName,
+          device_name: device.device_name,
           collect_success_total: expect.stringMatching(/^\d+$/),
         },
       ],
@@ -423,7 +438,7 @@ test('operator views northward and southward public certificates from the real g
     `${gateway.origin}/#/southward/channel/${secure.id}/observability`,
   );
   await expect(
-    page.getByText(device.deviceName, { exact: true }),
+    page.getByText(device.device_name, { exact: true }),
   ).toBeVisible();
   await page.goto(`${gateway.origin}/#/northward/app/${app.id}/observability`);
   await expect(
@@ -446,7 +461,7 @@ test('operator views northward and southward public certificates from the real g
     }),
   ).toBeVisible();
   await expect(
-    clientDialog.getByText(configured.configuration.desiredRevision, {
+    clientDialog.getByText(configured.configuration.desired_revision, {
       exact: true,
     }),
   ).toBeVisible();
@@ -468,16 +483,23 @@ test('operator views northward and southward public certificates from the real g
     .getByRole('button', { name: /关\s*闭/ })
     .click();
 
-  const created = await api(request, gateway, admin, 'POST', '/channel', {
-    ...channelBase,
-    name: 'browser-upload-client',
-    driverConfig: {
-      ...channelConfig,
-      applicationName: 'browser-upload-client',
-      applicationUri: 'urn:ng:browser:upload-client',
-      trustedServerCerts: [],
-    },
-  });
+  const created = await api(
+    request,
+    gateway,
+    admin,
+    'POST',
+    '/channel',
+    channelCreateRequest({
+      ...channelBase,
+      name: 'browser-upload-client',
+      driverConfig: {
+        ...channelConfig,
+        applicationName: 'browser-upload-client',
+        applicationUri: 'urn:ng:browser:upload-client',
+        trustedServerCerts: [],
+      },
+    }),
+  );
   expect(created).toBe(true);
   await page.reload();
   const uploadRow = page
@@ -530,7 +552,7 @@ test('operator views northward and southward public certificates from the real g
   const uploaded = updatedChannels.find(
     (item: { name: string }) => item.name === 'browser-upload-client',
   );
-  expect(uploaded.driverConfig.trustedServerCerts).toContain(
+  expect(uploaded.driver_config.trustedServerCerts).toContain(
     serverDer.toString('base64'),
   );
   expect(errors).toEqual([]);

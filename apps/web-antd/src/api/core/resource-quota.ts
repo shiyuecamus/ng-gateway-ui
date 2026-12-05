@@ -506,6 +506,10 @@ export interface NativeLibraryUsage {
   bytes: QuotaUse;
   images: QuotaUse;
   loads: QuotaUse;
+  pluginMaxBlockingThreads: number;
+  pluginWorkerThreads: number;
+  refusedRuntimes: string;
+  runtimes: QuotaUse;
   maxImageBytes: string;
   ownerId: string;
   policyRevision: string;

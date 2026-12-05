@@ -14,6 +14,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { expect } from '@playwright/test';
 
+import { channelCreateRequest } from '../../src/api/core/channel-update';
 import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
 
 const peerBinary = process.env.NG_IEC104_INTERROGATION_PEER_BIN;
@@ -98,35 +99,42 @@ async function configure(
   );
   expect(driver).toBeTruthy();
   const name = `iec104-read-${scenario}`;
-  await api(request, gateway, token, 'POST', '/channel', {
-    name,
-    driverId: driver.id,
-    status: 1,
-    collectionType: 0,
-    period: null,
-    reportType: 0,
-    connectionPolicy: {
-      connectTimeoutMs: 3000,
-      readTimeoutMs: 15_000,
-      writeTimeoutMs: 1000,
-    },
-    driverConfig: {
-      host: '127.0.0.1',
-      port,
-      t0Ms: 3000,
-      t1Ms: 1500,
-      t2Ms: 500,
-      t3Ms: 5000,
-      autoStartupGeneralInterrogation: scenario !== 'operator',
-      autoStartupCounterInterrogation: scenario === 'background',
-      periodicGiIntervalSecs: scenario === 'background' ? 1 : 0,
-      periodicCiIntervalSecs: 0,
-      dataSilenceTimeoutSecs: scenario === 'silent' ? 1 : 0,
-      interrogationQoi: 20,
-      counterGroup: 5,
-      interrogationParallelism: 4,
-    },
-  });
+  await api(
+    request,
+    gateway,
+    token,
+    'POST',
+    '/channel',
+    channelCreateRequest({
+      name,
+      driverId: driver.id,
+      status: 1,
+      collectionType: 0,
+      period: null,
+      reportType: 0,
+      connectionPolicy: {
+        connectTimeoutMs: 3000,
+        readTimeoutMs: 15_000,
+        writeTimeoutMs: 1000,
+      },
+      driverConfig: {
+        host: '127.0.0.1',
+        port,
+        t0Ms: 3000,
+        t1Ms: 1500,
+        t2Ms: 500,
+        t3Ms: 5000,
+        autoStartupGeneralInterrogation: scenario !== 'operator',
+        autoStartupCounterInterrogation: scenario === 'background',
+        periodicGiIntervalSecs: scenario === 'background' ? 1 : 0,
+        periodicCiIntervalSecs: 0,
+        dataSilenceTimeoutSecs: scenario === 'silent' ? 1 : 0,
+        interrogationQoi: 20,
+        counterGroup: 5,
+        interrogationParallelism: 4,
+      },
+    }),
+  );
   const channels = await api(request, gateway, token, 'GET', '/channel/list');
   const channel = channels.find(
     (entry: { name: string }) => entry.name === name,
@@ -134,10 +142,10 @@ async function configure(
   expect(channel).toBeTruthy();
   const deviceName = 'Independent interrogation RTU';
   await api(request, gateway, token, 'POST', '/device', {
-    channelId: channel.id,
-    deviceName,
-    deviceType: 'independent-peer',
-    driverConfig: { ca: 0x12_34 },
+    channel_id: channel.id,
+    device_name: deviceName,
+    device_type: 'independent-peer',
+    driver_config: { ca: 0x12_34 },
   });
   const devices = await api(
     request,
@@ -149,31 +157,31 @@ async function configure(
   expect(devices).toHaveLength(1);
   const device = devices[0];
   const base = {
-    deviceId: device.id,
+    device_id: device.id,
     type: 1,
     unit: null,
-    minValue: null,
-    maxValue: null,
-    transformDataType: null,
-    transformScale: null,
-    transformOffset: null,
-    transformNegate: false,
+    min_value: null,
+    max_value: null,
+    transform_data_type: null,
+    transform_scale: null,
+    transform_offset: null,
+    transform_negate: false,
   };
   await api(request, gateway, token, 'POST', '/point', {
     ...base,
     name: 'Read service pulse',
     key: 'service-pulse',
-    dataType: 0,
-    accessMode: 0,
-    driverConfig: { ioa: 65_559, typeId: 1 },
+    data_type: 0,
+    access_mode: 0,
+    driver_config: { ioa: 65_559, typeId: 1 },
   });
   await api(request, gateway, token, 'POST', '/point', {
     ...base,
     name: 'Concurrent normalized control',
     key: 'concurrent-control',
-    dataType: 10,
-    accessMode: 2,
-    driverConfig: { ioa: 65_543, typeId: 9 },
+    data_type: 10,
+    access_mode: 2,
+    driver_config: { ioa: 65_543, typeId: 9 },
   });
   await api(request, gateway, token, 'PUT', '/channel/change-status', {
     id: channel.id,
@@ -191,9 +199,9 @@ async function configure(
         );
         return (
           detail.configuration?.state === 'active' &&
-          detail.configuration?.appliedRevision ===
-            detail.configuration?.desiredRevision &&
-          detail.connectionState?.phase === 'Connected'
+          detail.configuration?.applied_revision ===
+            detail.configuration?.desired_revision &&
+          detail.connection_state?.phase === 'Connected'
         );
       },
       { timeout: 20_000 },
@@ -227,7 +235,7 @@ async function configure(
     ),
   ).toBe(true);
   expect(inventory.configurationRevision).toBe(
-    detail.configuration.appliedRevision,
+    detail.configuration.applied_revision,
   );
   return {
     token,
@@ -354,7 +362,7 @@ for (const scenario of ['background', 'operator', 'silent'] as const) {
         await page.getByRole('combobox').nth(1).press('ArrowDown');
         await page
           .locator('.ant-select-dropdown:visible')
-          .getByText(lab.device.deviceName, { exact: true })
+          .getByText(lab.device.device_name, { exact: true })
           .click();
         const row = page
           .locator('tr')
@@ -425,7 +433,7 @@ for (const scenario of ['background', 'operator', 'silent'] as const) {
             expectedChannelId: lab.channel.id,
             expectedDeviceId: lab.device.id,
             expectedConfigurationRevision:
-              lab.detail.configuration.appliedRevision,
+              lab.detail.configuration.applied_revision,
             pointId: lab.control.id,
             value: 0.5,
             idempotencyKey: randomUUID(),
@@ -541,7 +549,7 @@ for (const scenario of ['background', 'operator', 'silent'] as const) {
             data: {
               username: 'interrogation_reader',
               password,
-              requestId: randomUUID(),
+              request_id: randomUUID(),
             },
           },
         );
@@ -552,8 +560,8 @@ for (const scenario of ['background', 'operator', 'silent'] as const) {
       const bootstrap = await readerLogin(initialPassword);
       const changedPassword = `Changed reader ${randomUUID()}`;
       await api(request, gateway, bootstrap, 'PUT', '/auth/password', {
-        oldPassword: initialPassword,
-        newPassword: changedPassword,
+        old_password: initialPassword,
+        new_password: changedPassword,
       });
       const readerToken = await readerLogin(changedPassword);
       const allowed = await invoke(
@@ -577,7 +585,7 @@ for (const scenario of ['background', 'operator', 'silent'] as const) {
             expectedChannelId: lab.channel.id,
             expectedDeviceId: lab.device.id,
             expectedConfigurationRevision:
-              lab.detail.configuration.appliedRevision,
+              lab.detail.configuration.applied_revision,
             pointId: lab.control.id,
             value: 0.5,
             idempotencyKey: randomUUID(),

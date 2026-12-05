@@ -7,7 +7,7 @@ export interface AuthLoginView {
   /**
    * Issued session lifetime in seconds.
    */
-  access_token_expire: number;
+  access_token_expire: string;
   /**
    * Optional audience of the issued token.
    */
@@ -15,11 +15,11 @@ export interface AuthLoginView {
   /**
    * Expiration instant as epoch seconds.
    */
-  exp: number;
+  exp: string;
   /**
    * Issuance instant as epoch seconds.
    */
-  iat: number;
+  iat: string;
   /**
    * Credential issuer.
    */
@@ -31,11 +31,11 @@ export interface AuthLoginView {
   /**
    * Whether the session is restricted to changing the initial credential.
    */
-  mustChangePassword: boolean;
+  must_change_password: boolean;
   /**
    * Earliest admission instant as epoch seconds.
    */
-  nbf: number;
+  nbf: string;
   /**
    * Credential subject.
    */

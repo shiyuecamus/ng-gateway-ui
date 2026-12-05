@@ -8,6 +8,8 @@ import process from 'node:process';
 
 import { expect } from '@playwright/test';
 
+import { actionCreateRequest } from '../../src/api/core/action-configuration';
+import { channelCreateRequest } from '../../src/api/core/channel-update';
 import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
 
 const peerPath = process.env.NG_CJT188_REFERENCE_PEER;
@@ -73,7 +75,7 @@ for (const profile of [
       };
       const old = await request.post(`${gateway.origin}/api/channel`, {
         headers,
-        data: {
+        data: channelCreateRequest({
           name: 'retired-cjt188-config',
           driverId: driver.id,
           status: 1,
@@ -89,31 +91,38 @@ for (const profile of [
             version: 'V2018',
             connection: { type: 'Tcp', host: '127.0.0.1', port },
           },
-        },
+        }),
       });
       expect(old.status(), await old.text()).toBe(422);
       const name = `cjt188-${profile}-native`;
-      await api(request, gateway, token, 'POST', '/channel', {
-        name,
-        driverId: driver.id,
-        status: 1,
-        collectionType: 1,
-        period: 500,
-        reportType: 0,
-        connectionPolicy: {
-          connectTimeoutMs: 3000,
-          readTimeoutMs: 3000,
-          writeTimeoutMs: 1000,
-        },
-        driverConfig: {
-          profile,
-          connection: { kind: 'tcp', host: '127.0.0.1', port },
-          wakeupPreamble: [254, 254, 254, 254],
-          idleMs: 30,
-          maxNoiseBytes: 1024,
-          maxPendingRequests: 32,
-        },
-      });
+      await api(
+        request,
+        gateway,
+        token,
+        'POST',
+        '/channel',
+        channelCreateRequest({
+          name,
+          driverId: driver.id,
+          status: 1,
+          collectionType: 1,
+          period: 500,
+          reportType: 0,
+          connectionPolicy: {
+            connectTimeoutMs: 3000,
+            readTimeoutMs: 3000,
+            writeTimeoutMs: 1000,
+          },
+          driverConfig: {
+            profile,
+            connection: { kind: 'tcp', host: '127.0.0.1', port },
+            wakeupPreamble: [254, 254, 254, 254],
+            idleMs: 30,
+            maxNoiseBytes: 1024,
+            maxPendingRequests: 32,
+          },
+        }),
+      );
       const channels = await api(
         request,
         gateway,
@@ -126,10 +135,10 @@ for (const profile of [
       );
       expect(channel).toBeTruthy();
       await api(request, gateway, token, 'POST', '/device', {
-        channelId: channel.id,
-        deviceName: 'Independent CJ/T188 meter',
-        deviceType: 'independent-peer',
-        driverConfig: { meterType: 16, address: '00000000000001' },
+        channel_id: channel.id,
+        device_name: 'Independent CJ/T188 meter',
+        device_type: 'independent-peer',
+        driver_config: { meterType: 16, address: '00000000000001' },
       });
       const devices = await api(
         request,
@@ -141,34 +150,34 @@ for (const profile of [
       expect(devices).toHaveLength(1);
       const device = devices[0];
       const base = {
-        deviceId: device.id,
+        device_id: device.id,
         type: 1,
         unit: 'm3',
-        minValue: null,
-        maxValue: null,
-        transformDataType: null,
-        transformOffset: null,
-        transformNegate: false,
-        dataType: 10,
-        accessMode: 2,
+        min_value: null,
+        max_value: null,
+        transform_data_type: null,
+        transform_offset: null,
+        transform_negate: false,
+        data_type: 10,
+        access_mode: 2,
       };
       for (const point of [
         {
           name: 'Scaled native volume',
           key: 'cjt188-scaled',
-          transformScale: 2,
+          transform_scale: 2,
         },
         {
           name: 'Same DI alias',
           key: 'cjt188-alias',
-          transformScale: 3,
-          accessMode: 0,
+          transform_scale: 3,
+          access_mode: 0,
         },
       ]) {
         await api(request, gateway, token, 'POST', '/point', {
           ...base,
           ...point,
-          driverConfig: { di: '901F', fieldKey: 'current_flow' },
+          driver_config: { di: '901F', fieldKey: 'current_flow' },
         });
       }
       await api(request, gateway, token, 'PUT', '/channel/change-status', {
@@ -187,9 +196,9 @@ for (const profile of [
             );
             return (
               detail.configuration?.state === 'active' &&
-              detail.configuration.appliedRevision ===
-                detail.configuration.desiredRevision &&
-              detail.connectionState?.phase === 'Connected'
+              detail.configuration.applied_revision ===
+                detail.configuration.desired_revision &&
+              detail.connection_state?.phase === 'Connected'
             );
           },
           { timeout: 20_000 },
@@ -223,7 +232,7 @@ for (const profile of [
       await page.getByRole('combobox').nth(1).press('ArrowDown');
       await page
         .locator('.ant-select-dropdown:visible')
-        .getByText(device.deviceName, { exact: true })
+        .getByText(device.device_name, { exact: true })
         .click();
       const row = page
         .locator('tr')
@@ -301,7 +310,7 @@ for (const profile of [
         data: {
           expectedChannelId: channel.id,
           expectedDeviceId: device.id,
-          expectedConfigurationRevision: active.configuration.appliedRevision,
+          expectedConfigurationRevision: active.configuration.applied_revision,
           timeoutMs: 3000,
           pointId: point.id,
           value: 20,
@@ -314,12 +323,12 @@ for (const profile of [
       );
       const action = await request.post(`${gateway.origin}/api/action`, {
         headers,
-        data: {
+        data: actionCreateRequest({
           deviceId: device.id,
           name: 'Unsupported native downlink',
           command: 'unqualified-control',
           inputs: [],
-        },
+        }),
       });
       expect(action.status(), await action.text()).toBe(422);
       await writeFile(
@@ -347,7 +356,7 @@ for (const profile of [
             'GET',
             `/channel/detail/${channel.id}`,
           );
-          return detail.connectionState?.phase;
+          return detail.connection_state?.phase;
         })
         .toBe('Disconnected');
       expect(errors).toEqual([]);

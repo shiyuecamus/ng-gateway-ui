@@ -1,6 +1,8 @@
 import type { VueWrapper } from '@vue/test-utils';
 import type { Slots } from 'vue';
 
+import type { DeviceDetailView } from '#/api/generated/device-list-view';
+
 import { flushPromises, mount } from '@vue/test-utils';
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -166,6 +168,17 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
+function device(id: number, channel: number, name: string): DeviceDetailView {
+  return {
+    channel_id: channel,
+    device_name: name,
+    device_type: 'test',
+    driver_config: null,
+    id,
+    status: 0,
+  };
+}
+
 describe('control page identity and selection ownership', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -176,8 +189,8 @@ describe('control page identity and selection ownership', () => {
         name: `channel-${id}`,
         configuration: {
           state: 'active',
-          desiredRevision: '7',
-          appliedRevision: '7',
+          desired_revision: '7',
+          applied_revision: '7',
         },
       })),
     );
@@ -191,8 +204,8 @@ describe('control page identity and selection ownership', () => {
   });
 
   it('discards a late channel-A device list after the operator selects channel B', async () => {
-    const first = deferred<unknown[]>();
-    const second = deferred<unknown[]>();
+    const first = deferred<DeviceDetailView[]>();
+    const second = deferred<DeviceDetailView[]>();
     api.devices.mockImplementation((id) =>
       id === 1 ? first.promise : second.promise,
     );
@@ -200,9 +213,9 @@ describe('control page identity and selection ownership', () => {
     await flushPromises();
     await requiredSelect(page, 0).setValue('1');
     await requiredSelect(page, 0).setValue('2');
-    second.resolve([{ id: 22, channelId: 2, deviceName: 'B-device' }]);
+    second.resolve([device(22, 2, 'B-device')]);
     await flushPromises();
-    first.resolve([{ id: 11, channelId: 1, deviceName: 'A-device' }]);
+    first.resolve([device(11, 1, 'A-device')]);
     await flushPromises();
     expect(requiredSelect(page, 1).text()).toBe('B-device');
     page.unmount();
@@ -232,9 +245,7 @@ describe('control page identity and selection ownership', () => {
   });
 
   it('freezes the submitted body after a lost response and retries the original identity', async () => {
-    api.devices.mockResolvedValue([
-      { id: 11, channelId: 1, deviceName: 'device' },
-    ]);
+    api.devices.mockResolvedValue([device(11, 1, 'device')]);
     api.actions.mockResolvedValue([{ id: 101, deviceId: 11, name: 'action' }]);
     api.debug.mockRejectedValueOnce(new Error('lost response'));
     const page = mount(ActionDebug);

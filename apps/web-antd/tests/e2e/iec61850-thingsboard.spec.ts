@@ -15,6 +15,7 @@ import { createServer as createTlsServer } from 'node:tls';
 
 import { expect } from '@playwright/test';
 
+import { channelCreateRequest } from '../../src/api/core/channel-update';
 import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
 import { tlsFixture } from './iec61850-tls-peer';
 
@@ -432,6 +433,24 @@ test('ThingsBoard loaded plugin isolates App and process trust', async ({
         success: false,
         error: 'Command not found',
       });
+    const installationCa = 'process-trust/peer-ca.pem';
+    expect(await gateway.workingDirectory()).toBe(gateway.launchDirectory);
+    const relative = await createApp('installation-app-trust', installationCa);
+    expect(relative.status(), await relative.text()).toBe(200);
+    await expect.poll(() => broker.connections, { timeout: 15_000 }).toBe(2);
+    const apps = await api(
+      request,
+      gateway,
+      token,
+      'GET',
+      '/northward-app/list',
+    );
+    const installed = apps.find(
+      (entry: { name: string }) => entry.name === 'installation-app-trust',
+    );
+    expect(installed.config.communication.transport.ca_path).toBe(
+      installationCa,
+    );
   } finally {
     await broker.stop();
   }
@@ -489,30 +508,37 @@ controlPeerTest(
       expect(plugin).toBeTruthy();
       expect(opcuaPlugin).toBeTruthy();
       expect(
-        await api(request, gateway, token, 'POST', '/channel', {
-          name: 'tb-iec-loopback',
-          driverId: driver.id,
-          collectionType: 1,
-          period: 500,
-          reportType: 0,
-          connectionPolicy: {
-            connectTimeoutMs: 5000,
-            readTimeoutMs: 1000,
-            writeTimeoutMs: 1000,
-          },
-          driverConfig: {
-            protocol: 'mms',
-            transport: { kind: 'tcp', host: '127.0.0.1', port: peerPort },
-            association: {
-              callingTransport: '0001',
-              calledTransport: '0001',
-              callingSession: '0001',
-              calledSession: '0001',
-              callingPresentation: '00000001',
-              calledPresentation: '00000001',
+        await api(
+          request,
+          gateway,
+          token,
+          'POST',
+          '/channel',
+          channelCreateRequest({
+            name: 'tb-iec-loopback',
+            driverId: driver.id,
+            collectionType: 1,
+            period: 500,
+            reportType: 0,
+            connectionPolicy: {
+              connectTimeoutMs: 5000,
+              readTimeoutMs: 1000,
+              writeTimeoutMs: 1000,
             },
-          },
-        }),
+            driverConfig: {
+              protocol: 'mms',
+              transport: { kind: 'tcp', host: '127.0.0.1', port: peerPort },
+              association: {
+                callingTransport: '0001',
+                calledTransport: '0001',
+                callingSession: '0001',
+                calledSession: '0001',
+                callingPresentation: '00000001',
+                calledPresentation: '00000001',
+              },
+            },
+          }),
+        ),
       ).toBe(true);
       const channels = await api(
         request,
@@ -527,10 +553,10 @@ controlPeerTest(
       expect(channel).toBeTruthy();
       expect(
         await api(request, gateway, token, 'POST', '/device', {
-          channelId: channel.id,
-          deviceName: 'TB IEC IED',
-          deviceType: 'independent-peer',
-          driverConfig: { logicalDevice: 'simpleIOGenericIO' },
+          channel_id: channel.id,
+          device_name: 'TB IEC IED',
+          device_type: 'independent-peer',
+          driver_config: { logicalDevice: 'simpleIOGenericIO' },
         }),
       ).toBe(true);
       const devices = await api(
@@ -541,25 +567,25 @@ controlPeerTest(
         `/channel/${channel.id}/sub-devices`,
       );
       const device = devices.find(
-        (item: { deviceName: string }) => item.deviceName === 'TB IEC IED',
+        (item: { device_name: string }) => item.device_name === 'TB IEC IED',
       );
       expect(device).toBeTruthy();
       expect(
         await api(request, gateway, token, 'POST', '/point', {
-          deviceId: device.id,
+          device_id: device.id,
           name: 'Enhanced control',
           key: 'trip',
           type: 0,
-          dataType: 0,
-          accessMode: 1,
+          data_type: 0,
+          access_mode: 1,
           unit: null,
-          minValue: null,
-          maxValue: null,
-          transformDataType: null,
-          transformScale: null,
-          transformOffset: null,
-          transformNegate: false,
-          driverConfig: {
+          min_value: null,
+          max_value: null,
+          transform_data_type: null,
+          transform_scale: null,
+          transform_offset: null,
+          transform_negate: false,
+          driver_config: {
             kind: 'control',
             configuration: {
               objectReference: 'simpleIOGenericIO/GGIO1.SPCSO4',
@@ -588,8 +614,8 @@ controlPeerTest(
             );
             return (
               detail.configuration?.state === 'active' &&
-              detail.configuration?.desiredRevision ===
-                detail.configuration?.appliedRevision
+              detail.configuration?.desired_revision ===
+                detail.configuration?.applied_revision
             );
           },
           { timeout: 15_000 },
@@ -683,9 +709,9 @@ controlPeerTest(
       expect(app).toBeTruthy();
       expect(
         await api(request, gateway, token, 'POST', '/northward-sub', {
-          appId: app.id,
-          allDevices: true,
-          deviceIds: null,
+          app_id: app.id,
+          all_devices: true,
+          device_ids: null,
           priority: 0,
         }),
       ).toBe(true);
@@ -763,7 +789,7 @@ controlPeerTest(
         `/control/operations/${operationId}`,
       );
       expect(history.operation.configuration_revision).toBe(
-        active.configuration.appliedRevision,
+        active.configuration.applied_revision,
       );
       expect(
         history.events.filter(
@@ -849,9 +875,9 @@ controlPeerTest(
         .toBe('Connected');
       expect(
         await api(request, gateway, token, 'POST', '/northward-sub', {
-          appId: opcuaApp.id,
-          allDevices: false,
-          deviceIds: [device.id],
+          app_id: opcuaApp.id,
+          all_devices: false,
+          device_ids: [device.id],
           priority: 0,
         }),
       ).toBe(true);
@@ -945,9 +971,9 @@ controlPeerTest(
       );
       expect(
         await api(request, gateway, token, 'POST', '/northward-sub', {
-          appId: opcuaApp.id,
-          allDevices: false,
-          deviceIds: [device.id],
+          app_id: opcuaApp.id,
+          all_devices: false,
+          device_ids: [device.id],
           priority: 0,
         }),
       ).toBe(true);

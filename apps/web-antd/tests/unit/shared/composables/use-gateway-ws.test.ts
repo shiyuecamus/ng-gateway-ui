@@ -84,8 +84,8 @@ beforeEach(() => {
   useAccessStore().accessToken = 'fixture';
   mocks.post.mockReset().mockResolvedValue({
     protocol: 'ng-gateway-boot',
-    ticketProtocol: 'ng-ticket.one',
-    expiresInMs: 30_000,
+    ticket_protocol: 'ng-ticket.one',
+    expires_in_ms: '30000',
   });
 });
 afterEach(() => {
@@ -142,8 +142,8 @@ describe('gateway stream ownership', () => {
     api.disconnect();
     grant?.({
       protocol: 'ng-gateway-boot',
-      ticketProtocol: 'ng-ticket.late',
-      expiresInMs: 30_000,
+      ticket_protocol: 'ng-ticket.late',
+      expires_in_ms: '30000',
     });
     await settle();
     expect(Socket.instances).toHaveLength(0);

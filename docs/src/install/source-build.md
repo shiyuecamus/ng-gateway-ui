@@ -125,14 +125,14 @@ cohort="$(cargo xtask cohort-dir --profile release)" &&
 
 ### 3.3 健康检查与访问地址
 
-- **健康检查**：`GET /health`
+- **健康检查**：`GET /health/ready`
 - **API**：默认前缀为 `/api`（见 `gateway.toml` 的 `[web].router_prefix`）
 - **UI**：当 `[web.ui].enabled=true` 时，UI 由网关进程在 `/` 提供
 
 示例：
 
 ```bash
-curl -fsS "http://127.0.0.1:5678/health" && echo
+curl -fsS "http://127.0.0.1:5678/health/ready" && echo
 ```
 
 ## 4. UI 的两种来源与纯后端开关

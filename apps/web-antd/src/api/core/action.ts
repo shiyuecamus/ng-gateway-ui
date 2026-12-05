@@ -1,15 +1,19 @@
-import type {
-  ActionDebugRequest,
-  ActionInfo,
-  CommonSortRequest,
-  IdType,
-} from '@vben/types';
+import type { ActionDebugRequest, IdType } from '@vben/types';
 
+import type { ActionCreateRequest } from '#/api/generated/action-create-request';
+import type { ActionCreateView } from '#/api/generated/action-create-view';
+import type { ActionDetailView } from '#/api/generated/action-detail-view';
+import type { ActionListRequest } from '#/api/generated/action-list-request';
+import type { ActionListView } from '#/api/generated/action-list-view';
 import type { ActionPageRequest } from '#/api/generated/action-page-request';
 import type { ActionPageView } from '#/api/generated/action-page-view';
+import type { ActionUpdateRequest } from '#/api/generated/action-update-request';
+import type { ActionUpdateView } from '#/api/generated/action-update-view';
 import type { ControlOperationView } from '#/api/generated/control-detail-view';
 
 import { requestClient } from '#/api/request';
+
+import { actionForm } from './action-configuration';
 
 export namespace ActionApi {
   export const base = '/action';
@@ -26,12 +30,12 @@ export async function fetchActionPage(params: ActionPageRequest) {
   return requestClient.get<ActionPageView>(ActionApi.page, { params });
 }
 
-export async function createAction(data: ActionInfo) {
-  return requestClient.post(ActionApi.base, data);
+export async function createAction(data: ActionCreateRequest) {
+  return requestClient.post<ActionCreateView>(ActionApi.base, data);
 }
 
-export async function updateAction(data: ActionInfo) {
-  return requestClient.put(ActionApi.base, data);
+export async function updateAction(data: ActionUpdateRequest) {
+  return requestClient.put<ActionUpdateView>(ActionApi.base, data);
 }
 
 export async function deleteAction(id: IdType) {
@@ -39,7 +43,9 @@ export async function deleteAction(id: IdType) {
 }
 
 export async function getActionById(id: IdType) {
-  return requestClient.get<ActionInfo>(ActionApi.getById(id));
+  return actionForm(
+    await requestClient.get<ActionDetailView>(ActionApi.getById(id)),
+  );
 }
 
 export async function debugAction(id: IdType, data: ActionDebugRequest) {
@@ -48,11 +54,13 @@ export async function debugAction(id: IdType, data: ActionDebugRequest) {
 
 export async function fetchActionsByDevice(
   deviceId: IdType,
-  params?: CommonSortRequest,
+  params?: ActionListRequest,
 ) {
-  return requestClient.get<ActionInfo[]>(ActionApi.byDevice(deviceId), {
-    params,
-  });
+  const actions = await requestClient.get<ActionListView>(
+    ActionApi.byDevice(deviceId),
+    { params },
+  );
+  return actions.map((record) => actionForm(record));
 }
 
 export async function batchDeleteAction(ids: IdType[]) {

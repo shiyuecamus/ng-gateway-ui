@@ -39,6 +39,7 @@ import {
   resourceName,
   sampleTime,
 } from './modules/presentation';
+import ProcessLifecycle from './modules/process-lifecycle.vue';
 import QuotaAlarms from './modules/quota-alarms.vue';
 import QuotaAppDelivery from './modules/quota-app-delivery.vue';
 import QuotaChannelState from './modules/quota-channel-state.vue';
@@ -97,6 +98,7 @@ const diagnosticsContent = ref<HTMLElement>();
 const alarmContent = ref<HTMLElement>();
 const operationAnnouncement = ref<HTMLElement>();
 const alarmPane = ref<InstanceType<typeof QuotaAlarms>>();
+const processPane = ref<InstanceType<typeof ProcessLifecycle>>();
 const appDeliveryPane = ref<InstanceType<typeof QuotaAppDelivery>>();
 const channelPane = ref<InstanceType<typeof QuotaChannelState>>();
 const { width } = useElementSize(surface);
@@ -462,6 +464,8 @@ const runtimeState = computed(() => {
       return { tone: 'gold', text: quotaText('nativeLoadsBusy') };
     if (sample.images.available === '0' || sample.bytes.available === '0')
       return { tone: 'volcano', text: quotaText('nativeNewImagesLimited') };
+    if (sample.runtimes.available === '0')
+      return { tone: 'gold', text: quotaText('nativeRuntimeSlotsFull') };
     return { tone: 'success', text: quotaText('acceptingLabel') };
   }
   if ('preflight' in sample) {
@@ -574,6 +578,7 @@ async function confirmChange() {
 async function refreshPage() {
   await refresh();
   await Promise.all([
+    processPane.value?.refresh(),
     alarmPane.value?.refresh(),
     appDeliveryPane.value?.refresh(),
     channelPane.value?.refresh(),
@@ -958,6 +963,10 @@ async function refreshPage() {
                   tabindex="-1"
                   class="rounded-md focus-visible:outline-primary"
                 >
+                  <ProcessLifecycle
+                    ref="processPane"
+                    :active="activeTab === 'diagnostics'"
+                  />
                   <QuotaDiagnostics
                     :resource="resource"
                     :running="running"

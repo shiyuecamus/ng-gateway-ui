@@ -40,7 +40,7 @@ cohort="$(cargo xtask cohort-dir --profile debug)" &&
 Health Check:
 
 ```bash
-curl -fsS "http://127.0.0.1:5678/health" && echo
+curl -fsS "http://127.0.0.1:5678/health/ready" && echo
 ```
 
 ## 2. Start Web UI

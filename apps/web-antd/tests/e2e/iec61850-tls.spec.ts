@@ -12,6 +12,8 @@ import { expect } from '@playwright/test';
 
 import {
   channelConnectionRequest,
+  channelCreateRequest,
+  channelFormPolicy,
   channelUpdateRequest,
 } from '../../src/api/core/channel-update';
 import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
@@ -240,13 +242,13 @@ test('MMS mutual TLS preserves real MMS, public identity, immutable rotation, re
       api(request, gateway, token, 'GET', `/channel/detail/${id}`);
     const phase = async () => {
       const current = await detail();
-      return current.connectionState?.phase;
+      return current.connection_state?.phase;
     };
     const activeRevision = async () => {
       const current = await detail();
       return [
-        current.configuration?.appliedRevision,
-        current.connectionState?.phase,
+        current.configuration?.applied_revision,
+        current.connection_state?.phase,
       ];
     };
     const configurationState = async () => {
@@ -424,14 +426,14 @@ test('MMS mutual TLS preserves real MMS, public identity, immutable rotation, re
         '/channel',
         channelUpdateRequest(id, {
           name: original.name,
-          driverId: original.driverId,
-          collectionType: original.collectionType,
+          driverId: original.driver_id,
+          collectionType: original.collection_type,
           period: original.period,
-          reportType: original.reportType,
-          connectionPolicy: original.connectionPolicy,
+          reportType: original.report_type,
+          connectionPolicy: channelFormPolicy(original.connection_policy),
           driverConfig: {
-            ...original.driverConfig,
-            transport: { ...original.driverConfig.transport, security: next },
+            ...original.driver_config,
+            transport: { ...original.driver_config.transport, security: next },
           },
         }),
       );
@@ -442,15 +444,15 @@ test('MMS mutual TLS preserves real MMS, public identity, immutable rotation, re
       },
       data: channelUpdateRequest(id, {
         name: original.name,
-        driverId: original.driverId,
-        collectionType: original.collectionType,
+        driverId: original.driver_id,
+        collectionType: original.collection_type,
         period: original.period,
-        reportType: original.reportType,
-        connectionPolicy: original.connectionPolicy,
+        reportType: original.report_type,
+        connectionPolicy: channelFormPolicy(original.connection_policy),
         driverConfig: {
-          ...original.driverConfig,
+          ...original.driver_config,
           transport: {
-            ...original.driverConfig.transport,
+            ...original.driver_config.transport,
             security: {
               ...security,
               privateKey: { ...security.privateKey, sha256: '0'.repeat(64) },
@@ -489,7 +491,7 @@ test('MMS mutual TLS preserves real MMS, public identity, immutable rotation, re
     await expect.poll(phase).toBe('Failed');
     await writeFile(rotated.clientCertificate.path, originalBytes);
     const fenced = await detail();
-    expect(fenced.configuration.appliedRevision).toBe('2');
+    expect(fenced.configuration.applied_revision).toBe('2');
     await update(security);
     await expect.poll(activeRevision).toEqual(['3', 'Connected']);
 
@@ -502,9 +504,9 @@ test('MMS mutual TLS preserves real MMS, public identity, immutable rotation, re
     await update(currentRevocation);
     await expect.poll(configurationState).toBe('failed');
     const revoked = await detail();
-    expect(revoked.configuration.desiredRevision).toBe('4');
-    expect(revoked.configuration.appliedRevision).toBe('3');
-    expect(revoked.configuration.lastError).toMatch(/revok|TLS|certificate/i);
+    expect(revoked.configuration.desired_revision).toBe('4');
+    expect(revoked.configuration.applied_revision).toBe('3');
+    expect(revoked.configuration.last_error).toMatch(/revok|TLS|certificate/i);
     const acceptedBeforeRollback = peer.authenticated.length;
     const rollback = await request.put(`${gateway.origin}/api/channel`, {
       headers: {
@@ -513,14 +515,14 @@ test('MMS mutual TLS preserves real MMS, public identity, immutable rotation, re
       },
       data: channelUpdateRequest(id, {
         name: original.name,
-        driverId: original.driverId,
-        collectionType: original.collectionType,
+        driverId: original.driver_id,
+        collectionType: original.collection_type,
         period: original.period,
-        reportType: original.reportType,
-        connectionPolicy: original.connectionPolicy,
+        reportType: original.report_type,
+        connectionPolicy: channelFormPolicy(original.connection_policy),
         driverConfig: {
-          ...original.driverConfig,
-          transport: { ...original.driverConfig.transport, security },
+          ...original.driver_config,
+          transport: { ...original.driver_config.transport, security },
         },
       }),
     });
@@ -532,18 +534,18 @@ test('MMS mutual TLS preserves real MMS, public identity, immutable rotation, re
       ),
     });
     const rejectedRollback = await detail();
-    expect(rejectedRollback.configuration.desiredRevision).toBe('4');
-    expect(rejectedRollback.configuration.appliedRevision).toBe('3');
-    expect(rejectedRollback.configuration.lastError).toMatch(
+    expect(rejectedRollback.configuration.desired_revision).toBe('4');
+    expect(rejectedRollback.configuration.applied_revision).toBe('3');
+    expect(rejectedRollback.configuration.last_error).toMatch(
       /revok|TLS|certificate/i,
     );
     expect(peer.authenticated).toHaveLength(acceptedBeforeRollback);
     await gateway.restart();
     await expect.poll(configurationState).toBe('failed');
     const refusedAfterRestart = await detail();
-    expect(refusedAfterRestart.configuration.desiredRevision).toBe('4');
-    expect(refusedAfterRestart.configuration.appliedRevision).toBe('3');
-    expect(refusedAfterRestart.configuration.lastError).toMatch(
+    expect(refusedAfterRestart.configuration.desired_revision).toBe('4');
+    expect(refusedAfterRestart.configuration.applied_revision).toBe('3');
+    expect(refusedAfterRestart.configuration.last_error).toMatch(
       /revok|TLS|certificate/i,
     );
     expect(peer.authenticated).toHaveLength(acceptedBeforeRollback);
@@ -563,7 +565,7 @@ test('MMS mutual TLS preserves real MMS, public identity, immutable rotation, re
     );
     expect(resumed.result.names).toContain('PlantDomain');
     const restarted = await detail();
-    expect(restarted.driverConfig.transport.kind).toBe('tls');
+    expect(restarted.driver_config.transport.kind).toBe('tls');
     await writeFile(
       test.info().outputPath('native-tls-credential-lifecycle.json'),
       JSON.stringify(
@@ -769,7 +771,7 @@ test('MMS TLS report GI becomes Current and a newer durable CRL retires the acti
     await page.getByRole('combobox').nth(1).press('ArrowDown');
     await page
       .locator('.ant-select-dropdown:visible')
-      .getByText(devices[0].deviceName, { exact: true })
+      .getByText(devices[0].device_name, { exact: true })
       .click();
     const row = page
       .locator('tr')
@@ -915,15 +917,22 @@ test('MMS TLS report GI becomes Current and a newer durable CRL retires the acti
       association,
       transport: { kind: 'tls', host: '127.0.0.1', port: peer.port, security },
     };
-    await api(request, gateway, token, 'POST', '/channel', {
-      name: 'revocation-witness',
-      driverId: drivers[0].id,
-      collectionType: 1,
-      period: 1000,
-      reportType: 0,
-      connectionPolicy,
-      driverConfig: witnessConfig,
-    });
+    await api(
+      request,
+      gateway,
+      token,
+      'POST',
+      '/channel',
+      channelCreateRequest({
+        name: 'revocation-witness',
+        driverId: drivers[0].id,
+        collectionType: 1,
+        period: 1000,
+        reportType: 0,
+        connectionPolicy,
+        driverConfig: witnessConfig,
+      }),
+    );
     const witnessList = await api(
       request,
       gateway,
@@ -989,7 +998,7 @@ test('MMS TLS report GI becomes Current and a newer durable CRL retires the acti
       'GET',
       `/channel/detail/${id}`,
     );
-    expect(stillCurrent.connectionState?.phase).toBe('Connected');
+    expect(stillCurrent.connection_state?.phase).toBe('Connected');
     await expect(
       row.getByText(locales.monitor.realtime.freshness.current, {
         exact: true,
@@ -1009,7 +1018,7 @@ test('MMS TLS report GI becomes Current and a newer durable CRL retires the acti
           'GET',
           `/channel/detail/${id}`,
         );
-        return current.connectionState?.phase;
+        return current.connection_state?.phase;
       })
       .toBe('Failed');
     await expect(

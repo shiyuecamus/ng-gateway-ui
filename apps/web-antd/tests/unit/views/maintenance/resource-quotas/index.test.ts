@@ -1,11 +1,14 @@
 import type { VueWrapper } from '@vue/test-utils';
 import type { Slots } from 'vue';
 
+import type { LifecycleView } from '#/api/generated/lifecycle-view';
+
 import { flushPromises, mount } from '@vue/test-utils';
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import ResourceQuotas from '#/views/maintenance/resource-quotas/index.vue';
+import ProcessLifecycle from '#/views/maintenance/resource-quotas/modules/process-lifecycle.vue';
 import QuotaPolicyTable from '#/views/maintenance/resource-quotas/modules/quota-policy-table.vue';
 import QuotaResourceDirectory from '#/views/maintenance/resource-quotas/modules/quota-resource-directory.vue';
 
@@ -13,6 +16,7 @@ const api = vi.hoisted(() => ({
   catalog: vi.fn(),
   byId: vi.fn(),
   byRequest: vi.fn(),
+  lifecycle: vi.fn(),
   preview: vi.fn(),
   submit: vi.fn(),
   usage: vi.fn(),
@@ -67,6 +71,9 @@ vi.mock('#/api/core/resource-quota', () => ({
     typeof value === 'string' && api.resources.includes(value),
   previewQuotaChange: api.preview,
   submitQuotaChange: api.submit,
+}));
+vi.mock('#/api/request', () => ({
+  requestClient: { get: api.lifecycle },
 }));
 vi.mock('@vben/locales', () => ({ $t: (key: string) => key }));
 vi.mock('@vben/stores', () => ({
@@ -210,6 +217,46 @@ vi.mock('ant-design-vue', async () => {
 const prefix = 'page.maintenance.resourceQuotas.';
 const sourceHash = 'a'.repeat(64);
 const ownerId = '12345678-1234-4234-8234-123456789012';
+
+it('reports an unconfirmed previous process separately from the ready run', async () => {
+  const lifecycle: LifecycleView = {
+    channels: '1',
+    configuration_ready: true,
+    connected_channels: '0',
+    control_ready: false,
+    live: true,
+    managed_bytes_limit: '536870912',
+    managed_bytes_used: '2048',
+    management_ready: true,
+    persistence_ready: true,
+    phase: 'ready',
+    previous_run: {
+      deliveries: null,
+      forwarding: null,
+      outcome: 'unconfirmed',
+      run_id: 'previous-installation-run',
+      started_at_ms: '1796280000000',
+    },
+    run_id: 'current-installation-run',
+    runtime_bytes_limit: '67108864',
+    runtime_bytes_used: '1024',
+    startup_stage: 'web-start',
+    tasks: [],
+  };
+  api.lifecycle.mockResolvedValueOnce(lifecycle);
+  const wrapper = mount(ProcessLifecycle, { props: { active: true } });
+  await flushPromises();
+  expect(api.lifecycle).toHaveBeenCalledWith('/system/lifecycle', {
+    signal: expect.any(AbortSignal),
+  });
+  expect(wrapper.text()).toContain(`${prefix}process.phases.ready`);
+  expect(wrapper.text()).toContain(`${prefix}process.outcomes.unconfirmed`);
+  expect(wrapper.text()).toContain(lifecycle.run_id);
+  expect(wrapper.text()).toContain(lifecycle.previous_run?.run_id);
+  expect(wrapper.text()).toContain(`${prefix}process.noWatermark`);
+  wrapper.unmount();
+});
+
 const firstField = {
   default: '128',
   desired: '7',
@@ -1269,6 +1316,10 @@ describe('extension-store resource quotas', () => {
       images: { available: '0', limit: '1', peak: '1', used: '1' },
       loads: { available: '1', limit: '1', peak: '1', used: '0' },
       maxImageBytes: '6144',
+      pluginMaxBlockingThreads: 2,
+      pluginWorkerThreads: 1,
+      refusedRuntimes: '0',
+      runtimes: { available: '15', limit: '16', peak: '1', used: '1' },
       ownerId,
       policyRevision: '1',
       refusedCount: '3',
@@ -1303,6 +1354,7 @@ describe('extension-store resource quotas', () => {
     expect(wrapper.text()).toContain('nativeNewImagesLimited');
     expect(wrapper.text()).toContain('nativeArtifactBytes');
     expect(wrapper.text()).toContain('nativeLoaderJobs');
+    expect(wrapper.text()).toContain('nativeRuntimes');
     expect(wrapper.text()).toContain('native_load_slots');
     expect(wrapper.text()).toContain('nativeProcessLifetime');
     await button(wrapper, 'adjust').trigger('click');

@@ -9,9 +9,9 @@ export type AuthPasswordRequest =
       /**
        * Replacement chosen by the account owner.
        */
-      newPassword: string;
+      new_password: string;
       /**
        * Current password.
        */
-      oldPassword: string;
+      old_password: string;
     };
