@@ -108,7 +108,9 @@ export async function batchDeleteDevice(ids: IdType[]) {
  * @param channelId - Channel ID
  */
 export async function clearDeviceByChannel(channelId: IdType) {
-  return requestClient.post(DeviceApi.clearByChannel, { channelId });
+  return requestClient.post(DeviceApi.clearByChannel, {
+    channel_id: channelId,
+  });
 }
 
 /**

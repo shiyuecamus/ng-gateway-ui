@@ -8,7 +8,7 @@ import type {
 import type { AppDeleteRequest } from '#/api/generated/app-delete-request';
 import type { AppDeleteView } from '#/api/generated/app-delete-view';
 import type { AppPageRequest } from '#/api/generated/app-page-request';
-import type { AppPageView } from '#/api/generated/app-page-view';
+import type { AppPageRecord, AppPageView } from '#/api/generated/app-page-view';
 
 import { CommonStatus } from '@vben/types';
 
@@ -67,7 +67,7 @@ export async function fetchAppPage(
  * Retrieve the complete app list.
  */
 export async function fetchAllApps() {
-  return requestClient.get<AppInfo[]>(AppApi.list);
+  return requestClient.get<AppPageRecord[]>(AppApi.list);
 }
 
 /**
@@ -110,7 +110,7 @@ export async function deleteApp(id: IdType, expectedRevision: string) {
  * @param id - App identifier.
  */
 export async function getAppById(id: IdType) {
-  return requestClient.get<AppInfo>(AppApi.detail(id));
+  return requestClient.get<AppPageRecord>(AppApi.detail(id));
 }
 
 /**

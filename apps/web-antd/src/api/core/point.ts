@@ -44,5 +44,5 @@ export async function batchDeletePoint(ids: IdType[]) {
 }
 
 export async function clearPointByDevice(deviceId: IdType) {
-  return requestClient.post(PointApi.clear, { deviceId });
+  return requestClient.post(PointApi.clear, { device_id: deviceId });
 }

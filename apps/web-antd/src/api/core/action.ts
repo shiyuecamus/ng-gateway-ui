@@ -68,5 +68,5 @@ export async function batchDeleteAction(ids: IdType[]) {
 }
 
 export async function clearActionByDevice(deviceId: IdType) {
-  return requestClient.post(ActionApi.clear, { deviceId });
+  return requestClient.post(ActionApi.clear, { device_id: deviceId });
 }

@@ -219,6 +219,7 @@
         "previewFailed": "Certificate preview failed. Upload one PEM or DER public certificate."
       },
       "subscriptionForm": {
+        "duplicateSelection": "This application has multiple saved subscriptions. Resolve the duplicate records before editing its routing.",
         "target": "Subscription Target",
         "allDevices": "Subscribe All Devices",
         "devices": "Select Devices",
@@ -242,6 +243,7 @@
         "step4": "Plugin Configuration"
       },
       "retryPolicy": {
+        "editPrecision": "This retry interval exceeds the exact range of the editor.",
         "maxAttempts": "Max Attempts",
         "maxAttemptsHelp": "0 = no retries; empty = unlimited retries; N = retry at most N times.",
         "initialInterval": "Initial Interval",

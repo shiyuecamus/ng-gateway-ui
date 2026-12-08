@@ -1,6 +1,5 @@
 <script lang="ts" setup>
 import type { AnalysisOverviewItem } from '@vben/common-ui';
-import type { AppInfo } from '@vben/types';
 
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
@@ -30,7 +29,7 @@ defineOptions({
 const route = useRoute();
 const appId = computed(() => Number(route.params.id));
 
-const app = ref<AppInfo | null>(null);
+const appName = ref<string>();
 
 const { isDark } = usePreferences();
 
@@ -315,7 +314,8 @@ const kpiItems = computed<AnalysisOverviewItem[]>(() => {
 
 async function loadApp() {
   if (!Number.isFinite(appId.value)) return;
-  app.value = await getAppById(appId.value);
+  const app = await getAppById(appId.value);
+  appName.value = app.name;
 }
 
 function subscribe() {
@@ -345,7 +345,7 @@ onBeforeUnmount(() => {
       <div class="flex items-center gap-3">
         <div class="text-lg font-medium">
           {{
-            app?.name ??
+            appName ??
             $t('page.northward.app.observability.appFallback', { id: appId })
           }}
         </div>

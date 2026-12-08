@@ -40,7 +40,7 @@ export interface AppPageView {
   total: string;
 }
 /**
- * Complete persisted application and its observed connection in one page row.
+ * Complete persisted application and its observed connection in list, page and detail responses.
  */
 export interface AppPageRecord {
   /**

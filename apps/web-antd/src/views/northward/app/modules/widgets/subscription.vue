@@ -27,6 +27,7 @@ const { handleRequest } = useRequestHandler();
 const loading = ref(false);
 const saving = ref(false);
 const selectionLoaded = ref(false);
+const duplicateSelection = ref(false);
 const appId = ref<IdType>();
 const appName = ref('');
 const subscriptionId = ref<IdType>();
@@ -71,6 +72,7 @@ async function init() {
   appName.value = data?.name ?? '';
   subscriptionId.value = undefined;
   selectionLoaded.value = false;
+  duplicateSelection.value = false;
   loading.value = true;
   await formApi.resetForm();
   try {
@@ -88,6 +90,10 @@ async function loadSubscription(signal: AbortSignal) {
     () => fetchAppSubs(appId.value, signal),
     async (resp) => {
       if (signal.aborted) return;
+      if (resp.records.length > 1) {
+        duplicateSelection.value = true;
+        return;
+      }
       const record = resp?.records[0];
       if (!record) {
         subscriptionId.value = undefined;
@@ -104,7 +110,7 @@ async function loadSubscription(signal: AbortSignal) {
       );
     },
   );
-  return response !== null;
+  return response !== null && !duplicateSelection.value;
 }
 
 async function handleSubmit(values: Record<string, any>) {
@@ -172,7 +178,11 @@ async function handleSubmit(values: Record<string, any>) {
       <Alert
         v-if="!loading && !selectionLoaded"
         type="error"
-        :message="$t('common.error.unknown')"
+        :message="
+          duplicateSelection
+            ? $t('page.northward.app.subscriptionForm.duplicateSelection')
+            : $t('common.error.unknown')
+        "
       >
         <template #action>
           <Button size="small" @click="init">

@@ -219,6 +219,7 @@
         "previewFailed": "证书预览失败，请确认上传的是单个 PEM/DER 公钥证书"
       },
       "subscriptionForm": {
+        "duplicateSelection": "这个应用有多份已保存的订阅。请先处理重复记录，再修改投递范围。",
         "target": "订阅应用",
         "allDevices": "订阅全部设备",
         "devices": "请选择设备",
@@ -242,6 +243,7 @@
         "step4": "插件配置"
       },
       "retryPolicy": {
+        "editPrecision": "该重试间隔超出编辑表单可精确表示的范围。",
         "maxAttempts": "最大重试次数",
         "maxAttemptsHelp": "0 表示不重试；留空表示无限重试；设置为 N 表示最多重试 N 次。",
         "initialInterval": "初始间隔",

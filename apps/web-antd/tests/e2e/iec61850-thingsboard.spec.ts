@@ -868,7 +868,7 @@ controlPeerTest(
             );
             return current.find(
               (item: { id: number }) => item.id === opcuaApp.id,
-            )?.connectionState?.phase;
+            )?.connection_state?.phase;
           },
           { timeout: 15_000 },
         )

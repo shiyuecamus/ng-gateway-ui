@@ -354,7 +354,7 @@ test('operator views northward and southward public certificates from the real g
     'GET',
     `/northward-app/detail/${app.id}`,
   );
-  expect(updatedApp.desiredRevision).toBe('2');
+  expect(updatedApp.desired_revision).toBe('2');
   expect(updatedApp.config.trusted_client_certs).toContain(
     clientDer.toString('base64'),
   );

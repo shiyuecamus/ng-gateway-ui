@@ -1,9 +1,10 @@
 <script lang="ts" setup>
 import type { FormOpenData } from '@vben/constants';
-import type { AppInfo, IdType, PluginInfo, Recordable } from '@vben/types';
+import type { IdType, PluginInfo, Recordable } from '@vben/types';
 
 import type { AppFormResult } from '../configuration';
 
+import type { AppPageRecord } from '#/api/generated/app-page-view';
 import type { CertificatePreviewView } from '#/api/generated/certificate-view';
 import type { PluginConfigSchemas } from '#/shared/dynamic-schema';
 
@@ -64,7 +65,10 @@ const expectedRevision = ref<string | undefined>(undefined);
 const loading = ref(false);
 const submitting = ref(false);
 const needsReload = ref(false);
-const persistedFailure = ref<AppInfo | null>(null);
+const persistedFailure = ref<null | Pick<
+  AppPageRecord,
+  'activation_error' | 'applied_revision' | 'desired_revision'
+>>(null);
 const submissionFeedback = ref<HTMLElement | null>(null);
 const plugins = ref<PluginInfo[]>([]);
 const pluginNodes = ref<PluginConfigSchemas>([]);
@@ -157,8 +161,14 @@ const [PluginConfigForm, pluginConfigFormApi] = useVbenForm({
           break;
         }
         case 'persisted-failed': {
-          expectedRevision.value = outcome.configuration.desiredRevision;
-          persistedFailure.value = outcome.configuration;
+          expectedRevision.value = outcome.configuration.desired_revision;
+          const { activation_error, applied_revision, desired_revision } =
+            outcome.configuration;
+          persistedFailure.value = {
+            activation_error,
+            applied_revision,
+            desired_revision,
+          };
           needsReload.value = false;
 
           break;
@@ -245,19 +255,48 @@ async function init() {
     loading.value = true;
     await handleRequest(
       () => getAppById(recordId.value as IdType),
-      async (data: AppInfo) => {
-        expectedRevision.value = data.desiredRevision;
-        await onPluginIdChange(data.pluginId);
+      async (data) => {
+        expectedRevision.value = data.desired_revision;
+        await onPluginIdChange(data.plugin_id);
         basicFormApi.setValues({
           name: data.name,
-          pluginId: data.pluginId,
+          pluginId: data.plugin_id,
           description: data.description,
           status: data.status,
         });
-        retryPolicyFormApi.setValues({
-          retryPolicy: data.retryPolicy,
-        });
-        pluginConfigFormApi.setValues(data.config);
+        const retry = data.retry_policy;
+        const initialIntervalMs = Number(retry.initial_interval_ms);
+        const maxIntervalMs = Number(retry.max_interval_ms);
+        const maxElapsedTimeMs =
+          retry.max_elapsed_time_ms === null
+            ? null
+            : Number(retry.max_elapsed_time_ms);
+        if (
+          !Number.isSafeInteger(initialIntervalMs) ||
+          !Number.isSafeInteger(maxIntervalMs) ||
+          (maxElapsedTimeMs !== null && !Number.isSafeInteger(maxElapsedTimeMs))
+        ) {
+          needsReload.value = true;
+          message.error($t('page.northward.app.retryPolicy.editPrecision'));
+        } else {
+          retryPolicyFormApi.setValues({
+            retryPolicy: {
+              initialIntervalMs,
+              maxIntervalMs,
+              maxElapsedTimeMs,
+              maxAttempts: retry.max_attempts,
+              multiplier: retry.multiplier,
+              randomizationFactor: retry.randomization_factor,
+            },
+          });
+        }
+        if (
+          data.config &&
+          typeof data.config === 'object' &&
+          !Array.isArray(data.config)
+        ) {
+          pluginConfigFormApi.setValues(data.config);
+        }
         loading.value = false;
       },
       (error) => {
@@ -383,7 +422,7 @@ async function onCertificateSelected(event: Event) {
         type="warning"
         show-icon
         :message="$t('page.northward.app.configuration.savedNotApplied')"
-        :description="`${$t('page.northward.app.configuration.revision', { desired: persistedFailure.desiredRevision, applied: persistedFailure.appliedRevision ?? '—' })}；${persistedFailure.activationError ?? ''}`"
+        :description="`${$t('page.northward.app.configuration.revision', { desired: persistedFailure.desired_revision, applied: persistedFailure.applied_revision ?? '—' })}；${persistedFailure.activation_error ?? ''}`"
         class="m-4"
       />
       <Alert

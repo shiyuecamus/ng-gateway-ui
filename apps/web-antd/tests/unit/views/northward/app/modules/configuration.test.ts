@@ -39,21 +39,48 @@ const draft = {
   queuePolicy: policy,
 };
 const current = () => ({
-  ...draft,
+  id: draft.id,
+  name: draft.name,
+  description: draft.description,
   config: { communication: { ca: null, timeout: 0, retain: false, tls: true } },
-  desiredRevision: '9007199254740993',
-  appliedRevision: '9007199254740991',
-  configurationState: 'failed' as const,
+  desired_revision: '9007199254740993',
+  applied_revision: '9007199254740991',
+  configuration_state: 'failed' as const,
+  retry_policy: {
+    max_attempts: 0,
+    initial_interval_ms: '100',
+    max_interval_ms: '1000',
+    randomization_factor: 0,
+    multiplier: 2,
+    max_elapsed_time_ms: null,
+  },
+  queue_policy: {
+    capacity: 10,
+    drop_policy: 0,
+    block_duration: '0',
+    buffer_enabled: false,
+    buffer_capacity: 10,
+    buffer_expire_ms: '0',
+    latest_capacity: 16,
+    latest_max_bytes: '131072',
+    delivery_max_in_flight: 2,
+    delivery_max_payload_bytes: '16384',
+    delivery_timeout_ms: '5000',
+    delivery_retry_ms: '100',
+    reply_capacity: 16,
+    reply_max_bytes: '131072',
+    reply_max_in_flight: 2,
+  },
 });
 
 describe('persisted application revision recovery', () => {
   it('recognizes omitted unlimited retry budgets as the native null defaults without conflating zero retries', () => {
     const native = {
       ...current(),
-      retryPolicy: {
-        ...draft.retryPolicy,
-        maxAttempts: null,
-        maxElapsedTimeMs: null,
+      retry_policy: {
+        ...current().retry_policy,
+        max_attempts: null,
+        max_elapsed_time_ms: null,
       },
     };
     expect(
@@ -80,7 +107,7 @@ describe('persisted application revision recovery', () => {
     expect(
       matchesFailedAppRevision(draft, {
         ...current(),
-        desiredRevision: '9007199254740994',
+        desired_revision: '9007199254740994',
       }),
     ).toBe(false);
     expect(
@@ -95,20 +122,20 @@ describe('persisted application revision recovery', () => {
     expect(
       matchesFailedAppRevision(draft, {
         ...current(),
-        configurationState: 'active',
+        configuration_state: 'active',
       }),
     ).toBe(false);
     expect(
       matchesFailedAppRevision(draft, {
         ...current(),
-        queuePolicy: { ...policy, latestMaxBytes: 262_144 },
+        queue_policy: { ...current().queue_policy, latest_max_bytes: '262144' },
       }),
     ).toBe(false);
   });
 
   it('preserves explicit values and refuses invalid or already-applied revisions', () => {
     expect(
-      matchesFailedAppRevision(draft, { ...current(), description: undefined }),
+      matchesFailedAppRevision(draft, { ...current(), description: null }),
     ).toBe(false);
     expect(
       matchesFailedAppRevision(
@@ -119,7 +146,7 @@ describe('persisted application revision recovery', () => {
     expect(
       matchesFailedAppRevision(draft, {
         ...current(),
-        appliedRevision: current().desiredRevision,
+        applied_revision: current().desired_revision,
       }),
     ).toBe(false);
   });
