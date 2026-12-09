@@ -295,6 +295,17 @@ watch(
   (hints) => {
     if (!hints || hints.length === 0) return;
 
+    if (
+      hints.some(
+        (hint) => hint.fullReplace || (hint.removedKeys?.length ?? 0) > 0,
+      )
+    ) {
+      rowMetas.value = buildRowMetasFromSnapshots();
+      rebuildRowMetaIdSet();
+      updateGridData();
+      return;
+    }
+
     let added = 0;
     for (const hint of hints) {
       const snap = snapshots.value.get(hint.deviceId);

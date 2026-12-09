@@ -1,3 +1,5 @@
+import process from 'node:process';
+
 import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
@@ -13,6 +15,9 @@ export default defineConfig({
   use: {
     actionTimeout: 10_000,
     ...devices['Desktop Chrome'],
+    ...(process.env.NG_PLAYWRIGHT_CHANNEL
+      ? { channel: process.env.NG_PLAYWRIGHT_CHANNEL }
+      : {}),
     locale: 'zh-CN',
     screenshot: 'only-on-failure',
     // Authentication requests contain ephemeral credentials; do not record them.

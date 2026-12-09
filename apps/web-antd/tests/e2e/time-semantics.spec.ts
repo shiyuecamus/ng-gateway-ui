@@ -76,9 +76,13 @@ for (const protocol of ['modbus', 'iec104'] as const) {
         const messages =
           decoded.type === 'batch' ? decoded.messages : [decoded];
         for (const message of messages) {
-          if (message.type !== 'snapshot') continue;
-          const sample = message.telemetry['steady-value'];
-          if (sample) samples.push(sample);
+          if (message.type === 'snapshot') {
+            const sample = message.telemetry['steady-value'];
+            if (sample) samples.push(sample);
+          } else if (message.type === 'delta') {
+            const sample = message.telemetry_upserts['steady-value'];
+            if (sample) samples.push(sample);
+          }
         }
       });
     });

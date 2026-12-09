@@ -25,6 +25,8 @@ export function buildWsUrl(endpoint: 'metrics' | 'monitor'): string {
 export interface UseGatewayWsOptions<ServerMsg extends { type: string }> {
   endpoint: 'metrics' | 'monitor';
   autoReconnectDelay?: number;
+  /** Atomic batch acceptance hook: must validate and commit all messages before resolving (P06.19). */
+  onBatch?: (messages: ServerMsg[]) => Promise<void> | void;
   /** Completion means the data was applied; only then may the batch be acknowledged. */
   onMessage?: (msg: ServerMsg) => Promise<void> | void;
   onConnected?: () => void;
@@ -101,7 +103,7 @@ export function useGatewayWs<
       ]);
       socket = current;
       current.addEventListener('open', () => {
-        if (attempt !== generation) {
+        if (attempt !== generation || current !== socket) {
           current.close();
           return;
         }
@@ -113,7 +115,11 @@ export function useGatewayWs<
         reconnectAttempts = 0;
         lastError.value = null;
         options.onConnected?.();
-        heartbeat = setInterval(() => {
+        const activeHeartbeat = setInterval(() => {
+          if (attempt !== generation || current !== socket) {
+            clearInterval(activeHeartbeat);
+            return;
+          }
           // Browser suspension or a lost network path invalidates presentation immediately on resume.
           if (Date.now() - lastInbound > 5000) {
             invalidate();
@@ -122,6 +128,7 @@ export function useGatewayWs<
           }
           ping();
         }, 2000);
+        heartbeat = activeHeartbeat;
       });
       current.addEventListener('message', async (event: MessageEvent) => {
         if (attempt !== generation || current !== socket) return;
@@ -143,12 +150,18 @@ export function useGatewayWs<
             const sequence = BigInt(message.sequence);
             if (sequence !== lastSequence + 1n)
               throw new Error('out-of-order batch');
-            receiving = true;
             for (const item of message.messages) {
-              if (attempt !== generation || current !== socket) return;
               if (typeof item?.type !== 'string')
                 throw new Error('invalid message');
-              await options.onMessage?.(item as ServerMsg);
+            }
+            receiving = true;
+            if (options.onBatch) {
+              await options.onBatch(message.messages as ServerMsg[]);
+            } else {
+              for (const item of message.messages) {
+                if (attempt !== generation || current !== socket) return;
+                await options.onMessage?.(item as ServerMsg);
+              }
             }
             if (
               attempt !== generation ||
@@ -187,12 +200,14 @@ export function useGatewayWs<
           // A consumer may finish after disconnect/reconnect; only its own live
           // connection may invalidate presentation or publish an error.
           if (attempt !== generation || current !== socket) return;
+          receiving = false;
           lastError.value = {
             code: 'snapshot_required',
             message: $t('authentication.streamSnapshotRequired'),
           };
           invalidate();
-          current.close(1008, 'snapshot_required');
+          // Browsers only allow 1000 or 3000..4999 in WebSocket.close(); 4008 signals snapshot_required recovery.
+          current.close(4008, 'snapshot_required');
         }
       });
       current.addEventListener('error', () => {

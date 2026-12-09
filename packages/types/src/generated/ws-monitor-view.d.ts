@@ -16,6 +16,46 @@ export type WsMonitorView =
       type: 'subscribed';
     }
   | {
+      /**
+       * Monotonic channel activation generation matching the client's accepted baseline.
+       */
+      activation_generation: string;
+      attributes_upserts: MonitorAttributes1;
+      /**
+       * Last client-acknowledged version from which this delta applies cleanly.
+       */
+      base_version: string;
+      /**
+       * Last gateway update timestamp for this delta.
+       */
+      last_update: null | string;
+      meta: MonitorDeviceView1;
+      removed_attributes: MonitorRemovedAttributes;
+      /**
+       * Telemetry keys removed within the same activation generation.
+       */
+      removed_telemetry: string[];
+      /**
+       * Selection identity owning this delta.
+       */
+      request_id: string;
+      /**
+       * Telemetry points created or updated strictly after `base_version`.
+       */
+      telemetry_upserts: {
+        [k: string]: MonitorSample | undefined;
+      };
+      type: 'delta';
+      /**
+       * Resulting device state version after applying this delta atomically.
+       */
+      version: string;
+    }
+  | {
+      /**
+       * Monotonic channel activation generation owning this topology.
+       */
+      activation_generation: string;
       attributes: MonitorAttributes;
       /**
        * Last gateway update, absent for an empty baseline.
@@ -33,6 +73,10 @@ export type WsMonitorView =
         [k: string]: MonitorSample | undefined;
       };
       type: 'snapshot';
+      /**
+       * Monotonic device state version represented by this snapshot.
+       */
+      version: string;
     };
 export type MonitorSample = {
   data_time: null | {
@@ -159,4 +203,61 @@ export interface MonitorDeviceView {
    * Stable device identity.
    */
   id: number;
+}
+/**
+ * Attribute points created or updated strictly after `base_version`.
+ */
+export interface MonitorAttributes1 {
+  /**
+   * Device-owned client attributes.
+   */
+  client: {
+    [k: string]: MonitorSample | undefined;
+  };
+  /**
+   * Server-owned attributes.
+   */
+  server: {
+    [k: string]: MonitorSample | undefined;
+  };
+  /**
+   * Shared attributes.
+   */
+  shared: {
+    [k: string]: MonitorSample | undefined;
+  };
+}
+/**
+ * Current device metadata.
+ */
+export interface MonitorDeviceView1 {
+  /**
+   * Channel that owns the device.
+   */
+  channel_id: number;
+  /**
+   * Name borrowed from the current snapshot.
+   */
+  device_name: string;
+  /**
+   * Stable device identity.
+   */
+  id: number;
+}
+/**
+ * Attribute keys removed within the same activation generation.
+ */
+export interface MonitorRemovedAttributes {
+  /**
+   * Removed client attribute point keys.
+   */
+  client: string[];
+  /**
+   * Removed server attribute point keys.
+   */
+  server: string[];
+  /**
+   * Removed shared attribute point keys.
+   */
+  shared: string[];
 }

@@ -24,6 +24,10 @@ export interface MonitorUpdateHint {
   scope?: MonitorAttributeScope;
   /** Keys included in this update window */
   keys: string[];
+  /** Keys removed in this delta or replaced snapshot */
+  removedKeys?: string[];
+  /** True when a complete snapshot replaced the device key set */
+  fullReplace?: boolean;
 }
 
 /**
@@ -67,6 +71,8 @@ export interface MonitorDeviceSnapshot {
   deviceId: number;
   deviceName: string;
   channelId: number;
+  activationGeneration: string;
+  version: string;
   telemetry: MonitorSnapshot['telemetry'];
   clientAttributes: MonitorSnapshot['attributes']['client'];
   sharedAttributes: MonitorSnapshot['attributes']['shared'];
