@@ -35,24 +35,188 @@ function isPlainRecord(
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+const qualityStates = new Set(['good', 'invalid', 'questionable', 'unknown']);
+const timeStates = new Set([
+  'invalid',
+  'notBound',
+  'notObserved',
+  'notProvided',
+  'partial',
+  'provided',
+  'uninterpreted',
+]);
+
+function timestamp(value: unknown) {
+  return typeof value === 'string' && Number.isFinite(Date.parse(value));
+}
+
+function decimalEpoch(value: unknown) {
+  return (
+    value === null ||
+    (typeof value === 'string' &&
+      /^(?:0|[1-9]\d{0,19})$/.test(value) &&
+      (value.length < 20 || value <= '18446744073709551615'))
+  );
+}
+
+function rawQuality(raw: MonitorPointEntry['source_quality']['raw']) {
+  return (
+    raw === null ||
+    (raw &&
+      typeof raw.protocol === 'string' &&
+      Number.isInteger(raw.bit_len) &&
+      raw.bit_len >= 0 &&
+      raw.bit_len <= 65_535 &&
+      Array.isArray(raw.bytes) &&
+      raw.bit_len <= raw.bytes.length * 8 &&
+      raw.bytes.every((b) => Number.isInteger(b) && b >= 0 && b <= 255))
+  );
+}
+
+function nullableBoolean(value: unknown) {
+  return value === null || typeof value === 'boolean';
+}
+
+function validClock(clock: MonitorPointEntry['time_quality']) {
+  return (
+    clock === null ||
+    (clock &&
+      qualityStates.has(clock.validity) &&
+      rawQuality(clock.raw) &&
+      nullableBoolean(clock.clock_failure) &&
+      nullableBoolean(clock.clock_not_synchronized) &&
+      nullableBoolean(clock.leap_seconds_known) &&
+      nullableBoolean(clock.substituted) &&
+      nullableBoolean(clock.summer_time) &&
+      (clock.accuracy === null ||
+        (Number.isInteger(clock.accuracy) &&
+          clock.accuracy >= 0 &&
+          clock.accuracy <= 255)))
+  );
+}
+
+function validDataTime(data: MonitorPointEntry['data_time']) {
+  if (data === null) return true;
+  if (
+    !data ||
+    !timestamp(data.time) ||
+    !['gatewayReceived', 'gatewayStateChanged', 'source'].includes(data.origin)
+  )
+    return false;
+  const fallback = data.fallback;
+  return (
+    fallback === null ||
+    (fallback &&
+      (fallback.kind === 'unavailable'
+        ? timeStates.has(fallback.status)
+        : ['clockFailure', 'invalid', 'unsynchronized'].includes(
+            fallback.kind,
+          )))
+  );
+}
+
+function validValue(sample: MonitorPointEntry) {
+  const { value, value_type: kind } = sample;
+  if (kind === null || value === null) return kind === null && value === null;
+  switch (kind) {
+    case 0: {
+      return typeof value === 'boolean';
+    }
+    case 1:
+    case 2:
+    case 3:
+    case 4:
+    case 5:
+    case 6: {
+      const bits = 8 * 2 ** Math.floor((kind - 1) / 2);
+      const signed = kind % 2 === 1;
+      return (
+        typeof value === 'number' &&
+        Number.isInteger(value) &&
+        value >= (signed ? -(2 ** (bits - 1)) : 0) &&
+        value < 2 ** (signed ? bits - 1 : bits)
+      );
+    }
+    case 7:
+    case 8:
+    case 13:
+    case 14: {
+      if (
+        typeof value !== 'string' ||
+        value.length > 40 ||
+        !/^(?:0|-?[1-9]\d*)$/.test(value)
+      )
+        return false;
+      const n = BigInt(value);
+      if (kind === 8) return n >= 0n && n <= MAX_U64;
+      const bound = kind === 14 ? 1n << 127n : 1n << 63n;
+      return n >= -bound && n < bound;
+    }
+    case 9:
+    case 10: {
+      return typeof value === 'number'
+        ? Number.isFinite(value)
+        : typeof value === 'object' &&
+            typeof value.ieee754_bits === 'string' &&
+            (kind === 9 ? /^[0-9a-f]{8}$/ : /^[0-9a-f]{16}$/).test(
+              value.ieee754_bits,
+            );
+    }
+    case 11: {
+      return typeof value === 'string';
+    }
+    case 12: {
+      return typeof value === 'string' && /^(?:[0-9a-f]{2})*$/.test(value);
+    }
+    default: {
+      return false;
+    }
+  }
+}
+
 function validatePointMap(
   map: unknown,
   label: string,
 ): Record<string, MonitorPointEntry | undefined> {
-  if (!isPlainRecord(map)) {
-    throw new Error(`Invalid monitor ${label} map`);
-  }
+  if (!isPlainRecord(map)) throw new Error(`Invalid monitor ${label} map`);
   for (const [key, entry] of Object.entries(map)) {
     if (
       !entry ||
-      typeof entry !== 'object' ||
-      typeof entry.point_id !== 'number' ||
-      typeof entry.point_key !== 'string' ||
+      !Number.isInteger(entry.point_id) ||
+      entry.point_key !== key ||
+      !validValue(entry) ||
+      !['freshness', 'observation'].includes(entry.update_kind) ||
+      !['current', 'recovering', 'stale', 'unknown'].includes(
+        entry.freshness,
+      ) ||
       !entry.source_quality ||
-      typeof entry.source_quality.validity !== 'string'
-    ) {
+      !qualityStates.has(entry.source_quality.validity) ||
+      !nullableBoolean(entry.source_quality.test) ||
+      !rawQuality(entry.source_quality.raw) ||
+      !validClock(entry.time_quality) ||
+      !timeStates.has(entry.source_time_status) ||
+      !(entry.source_time === null || timestamp(entry.source_time)) ||
+      !(entry.received_time === null || timestamp(entry.received_time)) ||
+      !timestamp(entry.state_changed_at) ||
+      !validDataTime(entry.data_time) ||
+      !(
+        entry.protocol_time === null ||
+        (entry.protocol_time &&
+          ['datasetStateChanged', 'reportCreated', 'upstreamServer'].includes(
+            entry.protocol_time.kind,
+          ) &&
+          timestamp(entry.protocol_time.time))
+      ) ||
+      !entry.origin ||
+      !(
+        entry.origin.source_id === null ||
+        typeof entry.origin.source_id === 'string'
+      ) ||
+      !decimalEpoch(entry.origin.source_epoch) ||
+      !decimalEpoch(entry.origin.config_epoch) ||
+      !decimalEpoch(entry.origin.session_epoch)
+    )
       throw new Error(`Malformed monitor sample for ${label}.${key}`);
-    }
   }
   return map;
 }
@@ -67,22 +231,16 @@ function validateRemovedKeys(raw: unknown, label: string): string[] {
   return raw;
 }
 
-function applyPointUpserts(
-  existing: Record<string, MonitorPointEntry | undefined>,
-  upserts: Record<string, MonitorPointEntry | undefined>,
-  removed: string[],
-): Record<string, MonitorPointEntry | undefined> {
-  const removedSet = new Set(removed);
-  const merged: Record<string, MonitorPointEntry | undefined> = {};
-  for (const [key, sample] of Object.entries(existing)) {
-    if (!removedSet.has(key)) {
-      merged[key] = sample;
-    }
-  }
-  for (const [key, sample] of Object.entries(upserts)) {
-    merged[key] = sample;
-  }
-  return merged;
+type PointMap = MonitorDeviceSnapshot['telemetry'];
+
+interface PointPatch {
+  target: PointMap;
+  upserts: PointMap;
+  removed: string[];
+}
+
+function writablePointMap(points: PointMap): PointMap {
+  return Object.assign(Object.create(null), points);
 }
 
 export function useMonitorWs() {
@@ -173,19 +331,35 @@ export function useMonitorWs() {
     const stagedCursors = new Map(deviceCursors);
     const stagedBaseline = new Set(baselineDevices);
     const stagedHints: MonitorUpdateHint[] = [];
+    const patches: PointPatch[] = [];
     let mutated = false;
 
     for (const message of messages) {
+      if (message.type !== 'delta' && message.type !== 'snapshot') {
+        throw new Error('Unexpected message in a monitor batch');
+      }
+      if (typeof message.request_id !== 'string' || !message.request_id) {
+        throw new Error('Missing monitor subscription identity');
+      }
+      if (message.request_id !== subscriptionId) continue;
+      const meta = message.meta;
+      if (
+        !meta ||
+        !Number.isInteger(meta.id) ||
+        !subscribedDeviceIds.value.includes(meta.id) ||
+        !Number.isInteger(meta.channel_id) ||
+        (channelId !== undefined && meta.channel_id !== channelId) ||
+        typeof meta.device_name !== 'string' ||
+        (message.last_update !== null &&
+          typeof message.last_update !== 'string')
+      ) {
+        throw new Error(
+          'Invalid device metadata in current monitor subscription',
+        );
+      }
+      const deviceId = meta.id;
       switch (message.type) {
         case 'delta': {
-          // Stale frames from a superseded subscription are safely ignored without corrupting state.
-          if (
-            message.request_id !== subscriptionId ||
-            !subscribedDeviceIds.value.includes(message.meta?.id)
-          ) {
-            continue;
-          }
-          const deviceId = message.meta.id;
           const actGen = parseDecimalU64(
             message.activation_generation,
             'activation_generation',
@@ -253,32 +427,34 @@ export function useMonitorWs() {
             'removed_attributes.server',
           );
 
+          patches.push(
+            {
+              target: currentSnapshot.telemetry,
+              upserts: telemetryUpserts,
+              removed: removedTelemetry,
+            },
+            {
+              target: currentSnapshot.clientAttributes,
+              upserts: clientUpserts,
+              removed: removedClient,
+            },
+            {
+              target: currentSnapshot.sharedAttributes,
+              upserts: sharedUpserts,
+              removed: removedShared,
+            },
+            {
+              target: currentSnapshot.serverAttributes,
+              upserts: serverUpserts,
+              removed: removedServer,
+            },
+          );
           stagedSnapshots.set(deviceId, {
-            deviceId,
-            deviceName: message.meta.device_name,
-            channelId: message.meta.channel_id,
+            ...currentSnapshot,
+            deviceName: meta.device_name,
+            channelId: meta.channel_id,
             activationGeneration: message.activation_generation,
             version: message.version,
-            telemetry: applyPointUpserts(
-              currentSnapshot.telemetry,
-              telemetryUpserts,
-              removedTelemetry,
-            ),
-            clientAttributes: applyPointUpserts(
-              currentSnapshot.clientAttributes,
-              clientUpserts,
-              removedClient,
-            ),
-            sharedAttributes: applyPointUpserts(
-              currentSnapshot.sharedAttributes,
-              sharedUpserts,
-              removedShared,
-            ),
-            serverAttributes: applyPointUpserts(
-              currentSnapshot.serverAttributes,
-              serverUpserts,
-              removedServer,
-            ),
             lastUpdate: message.last_update ?? currentSnapshot.lastUpdate,
           });
           stagedCursors.set(deviceId, {
@@ -317,21 +493,7 @@ export function useMonitorWs() {
           mutated = true;
           break;
         }
-        case 'error':
-        case 'pong':
-        case 'subscribed': {
-          handleControlMessage(message);
-          break;
-        }
         case 'snapshot': {
-          // Frames for the previous selection cannot repopulate a newly selected device view.
-          if (
-            message.request_id !== subscriptionId ||
-            !subscribedDeviceIds.value.includes(message.meta?.id)
-          ) {
-            continue;
-          }
-          const deviceId = message.meta.id;
           const actGen = parseDecimalU64(
             message.activation_generation,
             'activation_generation',
@@ -359,10 +521,10 @@ export function useMonitorWs() {
             channelId: message.meta.channel_id,
             activationGeneration: message.activation_generation,
             version: message.version,
-            telemetry: { ...telemetry },
-            clientAttributes: { ...client },
-            sharedAttributes: { ...shared },
-            serverAttributes: { ...server },
+            telemetry: writablePointMap(telemetry),
+            clientAttributes: writablePointMap(client),
+            sharedAttributes: writablePointMap(shared),
+            serverAttributes: writablePointMap(server),
             lastUpdate: message.last_update ?? '',
           });
           stagedCursors.set(deviceId, {
@@ -410,6 +572,12 @@ export function useMonitorWs() {
 
     if (!mutated) return;
 
+    // All validation is complete. Targets are plain null-prototype records owned
+    // by this subscription; applying touched keys invokes no reactive setters.
+    for (const { target, upserts, removed } of patches) {
+      for (const key of removed) Reflect.deleteProperty(target, key);
+      for (const [key, value] of Object.entries(upserts)) target[key] = value;
+    }
     // Atomic single commit of all staged state before Vue flush and WS ACK.
     snapshots.value = stagedSnapshots;
     deviceCursors = stagedCursors;

@@ -34,7 +34,8 @@ test('S7 native kernel keeps collection, point writes and Action on the real gov
   listener.close();
   await once(listener, 'close');
   const peer = spawn(peerBinary, [String(port)], {
-    stdio: ['ignore', 'pipe', 'pipe'],
+    // Snap7 treats EOF on the supervisor pipe as a shutdown request.
+    stdio: ['pipe', 'pipe', 'pipe'],
   });
   const peerClosed = new Promise<null | number>((resolve) => {
     peer.once('close', resolve);
@@ -492,8 +493,7 @@ test('S7 native kernel keeps collection, point writes and Action on the real gov
       .toBe('Disconnected');
     completed = true;
   } finally {
-    if (peer.exitCode === null && peer.signalCode === null)
-      peer.kill('SIGTERM');
+    if (peer.exitCode === null && peer.signalCode === null) peer.stdin.end();
     expect(await peerClosed).toBe(0);
     const final = output.split('\n').find((line) => line.startsWith('FINAL '));
     if (completed) expect(final?.slice(6, 10)).toBe('000f');

@@ -846,12 +846,18 @@ test('Chromium publishes explicit native report bindings through GI and exposes 
       .locator('.ant-select-dropdown:visible')
       .getByText(contractLabels.substitutionUnsupported, { exact: true })
       .click();
+    await expect(support).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.locator('.ant-select-dropdown:visible')).toHaveCount(0);
+    const picsSource = page.getByRole('combobox', {
+      name: contractLabels.substitutionSource,
+      exact: true,
+    });
     await contractEditor
-      .getByRole('combobox', {
-        name: contractLabels.substitutionSource,
-        exact: true,
-      })
-      .press('ArrowDown');
+      .locator('.ant-select')
+      .filter({ has: picsSource })
+      .locator('.ant-select-selector')
+      .click();
+    await expect(picsSource).toHaveAttribute('aria-expanded', 'true');
     await page
       .locator('.ant-select-dropdown:visible')
       .getByText('laboratory-statements.txt', { exact: true })

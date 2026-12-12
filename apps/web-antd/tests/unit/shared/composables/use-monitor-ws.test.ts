@@ -220,6 +220,30 @@ describe('useMonitorWs P06.19-20 atomic delta and recovery semantics', () => {
     ]);
   });
 
+  it.each([undefined, { id: 102, channel_id: 1, device_name: 'wrong' }])(
+    'rejects current subscription with invalid device metadata before ACK',
+    async (meta) => {
+      const api = createMonitor();
+      api.connect();
+      await settle();
+      const sock = latestSocket();
+      sock.open();
+      api.subscribe([101], 1);
+      sock.receive({
+        type: 'batch',
+        sequence: '1',
+        messages: [
+          { type: 'snapshot', request_id: lastSubscribeRequestId(sock), meta },
+        ],
+      });
+      await settle();
+      expect(api.snapshots.value.size).toBe(0);
+      expect(api.baselineAccepted.value).toBe(false);
+      expect(sock.sent.filter((m) => m.type === 'ack')).toEqual([]);
+      expect(sock.closeCalls.at(-1)?.code).toBe(4008);
+    },
+  );
+
   it('rejects partial-batch failure atomically without mutating prior view or ACKing, and recovers via snapshot', async () => {
     const api = createMonitor();
     api.connect();

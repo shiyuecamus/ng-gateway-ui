@@ -4,7 +4,11 @@ import type { MonitorPointEntry, MonitorServerMessage } from '@vben/types';
 
 import type { Gateway } from './gateway';
 
+import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { createServer } from 'node:net';
+import process from 'node:process';
 
 import { expect } from '@playwright/test';
 
@@ -746,4 +750,206 @@ test('Playwright UI + ACK + server cursor verify v10->v11(A)->v12(B), stale subs
   expect(connections[3]?.closedByClient).toBe(false);
   expect(connections[3]?.ackedSequences).toEqual(['1']);
   expect(pageErrors).toEqual([]);
+});
+
+test('real IEC104 observations advance the server monitor cursor only after browser ACK', async ({
+  gateway,
+  page,
+  request,
+}) => {
+  const binary = process.env.NG_IEC104_REFERENCE_PEER_BIN;
+  test.skip(!binary, 'Requires the independent lib60870 reference peer');
+  if (!binary) throw new Error('Missing IEC104 reference peer');
+  test.setTimeout(120_000);
+  const socket = createServer();
+  socket.listen(0, '127.0.0.1');
+  await once(socket, 'listening');
+  const address = socket.address();
+  if (!address || typeof address === 'string')
+    throw new Error('Missing peer port');
+  await new Promise<void>((resolve) => socket.close(() => resolve()));
+  const peer = spawn(binary, [String(address.port), '100', 'delta'], {
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  const closed = once(peer, 'close');
+  let log = '';
+  peer.stdout.on('data', (data) => {
+    log += data.toString();
+  });
+  try {
+    await expect.poll(() => log).toContain('ready');
+    const { token, password } = await initializeAdmin(request, gateway);
+    await installNativeArtifact(
+      request,
+      gateway,
+      token,
+      'driver',
+      'ng_driver_iec104',
+    );
+    const drivers = await api(request, gateway, token, 'GET', '/driver/list');
+    const driver = drivers.find(
+      (row: { driverType: string }) => row.driverType === 'iec104',
+    );
+    const channelName = 'monitor-cursor-channel';
+    const deviceName = 'monitor-cursor-meter';
+    await api(
+      request,
+      gateway,
+      token,
+      'POST',
+      '/channel',
+      channelCreateRequest({
+        name: channelName,
+        driverId: driver.id,
+        status: 1,
+        collectionType: 0,
+        period: null,
+        reportType: 1,
+        connectionPolicy: {
+          connectTimeoutMs: 1000,
+          readTimeoutMs: 1000,
+          writeTimeoutMs: 1000,
+        },
+        driverConfig: {
+          host: '127.0.0.1',
+          port: address.port,
+          t0Ms: 10_000,
+          t1Ms: 15_000,
+          t2Ms: 10_000,
+          t3Ms: 20_000,
+          autoStartupGeneralInterrogation: false,
+          autoStartupCounterInterrogation: false,
+          periodicGiIntervalSecs: 0,
+          periodicCiIntervalSecs: 0,
+        },
+      }),
+    );
+    const channels = await api(request, gateway, token, 'GET', '/channel/list');
+    const channel = channels.find(
+      (c: { name: string }) => c.name === channelName,
+    );
+    await api(request, gateway, token, 'POST', '/device', {
+      channel_id: channel.id,
+      device_name: deviceName,
+      device_type: 'iec104',
+      driver_config: { ca: 1 },
+    });
+    const [device] = await api(
+      request,
+      gateway,
+      token,
+      'GET',
+      `/channel/${channel.id}/sub-devices`,
+    );
+    for (let i = 0; i < 8; i++) {
+      const key = String.fromCodePoint(65 + i);
+      await api(request, gateway, token, 'POST', '/point', {
+        device_id: device.id,
+        name: key,
+        key,
+        type: 1,
+        data_type: 0,
+        access_mode: 0,
+        unit: null,
+        min_value: null,
+        max_value: null,
+        transform_data_type: null,
+        transform_scale: null,
+        transform_offset: null,
+        transform_negate: false,
+        driver_config: { ioa: 100 + i, typeId: 1 },
+      });
+    }
+    await api(request, gateway, token, 'PUT', '/channel/change-status', {
+      id: channel.id,
+      status: 0,
+    });
+    const records: Array<{ base?: string; keys: string[]; version: string }> =
+      [];
+    const delayed = new Set<string>();
+    const releases: Array<() => void> = [];
+    await page.routeWebSocket('**/api/ws/monitor', (client) => {
+      const server = client.connectToServer();
+      server.onMessage((raw) => {
+        if (typeof raw === 'string') {
+          const frame = JSON.parse(raw);
+          if (frame.type === 'batch') {
+            for (const msg of frame.messages as MonitorServerMessage[]) {
+              if (
+                msg.type === 'snapshot' &&
+                Object.keys(msg.telemetry).length === 8
+              ) {
+                records.push({
+                  version: msg.version,
+                  keys: Object.keys(msg.telemetry),
+                });
+                delayed.add(frame.sequence);
+              } else if (msg.type === 'delta') {
+                records.push({
+                  version: msg.version,
+                  base: msg.base_version,
+                  keys: Object.keys(msg.telemetry_upserts),
+                });
+                if (records.length === 2) delayed.add(frame.sequence);
+              }
+            }
+          }
+        }
+        client.send(raw);
+      });
+      client.onMessage((raw) => {
+        if (typeof raw === 'string') {
+          const msg = JSON.parse(raw);
+          if (msg.type === 'ack' && delayed.delete(msg.sequence)) {
+            releases.push(() => server.send(raw));
+            return;
+          }
+        }
+        server.send(raw);
+      });
+    });
+    await loginInBrowser(page, gateway.origin, 'system_admin', password);
+    await page.goto(`${gateway.origin}/#/maintenance/monitor`);
+    await page.getByRole('combobox').nth(0).press('ArrowDown');
+    await page
+      .locator('.ant-select-dropdown:visible')
+      .getByText(channelName, { exact: true })
+      .click();
+    await page.getByRole('combobox').nth(1).press('ArrowDown');
+    await page
+      .locator('.ant-select-dropdown:visible')
+      .getByText(deviceName, { exact: true })
+      .click();
+    await expect.poll(() => releases.length).toBe(1);
+    peer.stdin.write('A');
+    await expect.poll(() => log).toContain('published A');
+    peer.stdin.write('B');
+    await expect.poll(() => log).toContain('published B');
+    expect(records).toHaveLength(1);
+    const baselineAck = releases[0];
+    if (!baselineAck) throw new Error('Missing real baseline ACK');
+    baselineAck();
+    await expect.poll(() => releases.length).toBe(2);
+    expect(records[1]?.base).toBe(records[0]?.version);
+    expect(records[1]?.keys.toSorted()).toEqual(['A', 'B']);
+    await expect(
+      page.locator('tr').filter({ has: page.getByText('A', { exact: true }) }),
+    ).toContainText('true');
+    peer.stdin.write('C');
+    await expect.poll(() => log).toContain('published C');
+    expect(records).toHaveLength(2);
+    const deltaAck = releases[1];
+    if (!deltaAck) throw new Error('Missing real delta ACK');
+    deltaAck();
+    await expect.poll(() => records.length).toBe(3);
+    expect(records[2]?.base).toBe(records[1]?.version);
+    expect(records[2]?.keys).toEqual(['C']);
+    await expect(
+      page.locator('tr').filter({ has: page.getByText('C', { exact: true }) }),
+    ).toContainText('true');
+  } finally {
+    peer.stdin.end();
+    peer.kill('SIGTERM');
+    await closed;
+  }
 });
