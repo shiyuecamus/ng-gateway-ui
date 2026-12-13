@@ -151,8 +151,8 @@ test('real gateway monitor stream delivers initial snapshot, ACKs after apply, a
   page.on('pageerror', (err) => pageErrors.push(err.message));
 
   const admin = await initializeAdmin(request, gateway);
-  const channelName = 'p06-live-channel';
-  const deviceName = 'p06-live-meter';
+  const channelName = 'monitor-live-channel';
+  const deviceName = 'monitor-live-meter';
   await setupChannelAndDevice(
     request,
     gateway,
@@ -165,7 +165,7 @@ test('real gateway monitor stream delivers initial snapshot, ACKs after apply, a
   const initialViewerPassword = `Initial viewer ${randomUUID()}`;
   const viewerPassword = `Viewer credential ${randomUUID()}`;
   await api(request, gateway, admin.token, 'POST', '/user', {
-    username: 'p06_monitor_viewer',
+    username: 'restricted_monitor_viewer',
     password: initialViewerPassword,
     nickname: 'Monitor Viewer',
   });
@@ -174,7 +174,7 @@ test('real gateway monitor stream delivers initial snapshot, ACKs after apply, a
     {
       headers: { 'X-Gateway-Contract': 'boot' },
       data: {
-        username: 'p06_monitor_viewer',
+        username: 'restricted_monitor_viewer',
         password: initialViewerPassword,
         request_id: randomUUID(),
       },
@@ -191,18 +191,18 @@ test('real gateway monitor stream delivers initial snapshot, ACKs after apply, a
   });
   const users = await api(request, gateway, admin.token, 'GET', '/user/list');
   const viewer = users.find(
-    (u: { username: string }) => u.username === 'p06_monitor_viewer',
+    (u: { username: string }) => u.username === 'restricted_monitor_viewer',
   );
   expect(viewer).toBeTruthy();
 
   await api(request, gateway, admin.token, 'POST', '/role', {
     name: 'Monitor Reader',
-    code: 'P06_MONITOR_READER',
+    code: 'RESTRICTED_MONITOR_READER',
     type: 1,
   });
   const roles = await api(request, gateway, admin.token, 'GET', '/role/list');
   const role = roles.find(
-    (r: { code: string }) => r.code === 'P06_MONITOR_READER',
+    (r: { code: string }) => r.code === 'RESTRICTED_MONITOR_READER',
   );
   const adminRole = roles.find(
     (r: { code: string }) => r.code === 'SYSTEM_ADMIN',
@@ -210,7 +210,7 @@ test('real gateway monitor stream delivers initial snapshot, ACKs after apply, a
   expect(role).toBeTruthy();
   expect(adminRole).toBeTruthy();
 
-  // Grant navigation-bearing role for initial menu load, then narrow to P06_MONITOR_READER before WS subscribe.
+  // Grant navigation-bearing role for initial menu load, then narrow to RESTRICTED_MONITOR_READER before WS subscribe.
   await api(request, gateway, admin.token, 'PUT', `/user/${viewer.id}/roles`, [
     role.id,
     adminRole.id,
@@ -275,10 +275,10 @@ test('real gateway monitor stream delivers initial snapshot, ACKs after apply, a
   await loginInBrowser(
     page,
     gateway.origin,
-    'p06_monitor_viewer',
+    'restricted_monitor_viewer',
     viewerPassword,
   );
-  // Narrow viewer strictly to P06_MONITOR_READER (non-admin) before opening the live monitor stream.
+  // Narrow viewer strictly to RESTRICTED_MONITOR_READER (non-admin) before opening the live monitor stream.
   await api(request, gateway, admin.token, 'PUT', `/user/${viewer.id}/roles`, [
     role.id,
   ]);
@@ -334,8 +334,8 @@ test('Playwright UI + ACK + server cursor verify v10->v11(A)->v12(B), stale subs
   page.on('pageerror', (err) => pageErrors.push(err.message));
 
   const admin = await initializeAdmin(request, gateway);
-  const channelName = 'p06-delta-channel';
-  const deviceName = 'p06-delta-meter';
+  const channelName = 'monitor-delta-channel';
+  const deviceName = 'monitor-delta-meter';
   const { channelId, deviceId } = await setupChannelAndDevice(
     request,
     gateway,

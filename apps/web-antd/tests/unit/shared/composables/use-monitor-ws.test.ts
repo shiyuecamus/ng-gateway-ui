@@ -138,7 +138,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('useMonitorWs P06.19-20 atomic delta and recovery semantics', () => {
+describe('useMonitorWs atomic delta and recovery semantics', () => {
   it('applies initial snapshot v10, merges multi-version delta v10->v12 (A+B), ignores stale subscriptions, and ACKs only after apply', async () => {
     const api = createMonitor();
     api.connect();

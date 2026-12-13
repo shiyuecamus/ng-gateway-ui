@@ -324,7 +324,7 @@ export function useMonitorWs() {
    *
    * Any malformed payload, missing baseline, activation generation mismatch, or delta version gap
    * throws BEFORE committing, leaving the previously accepted view and cursors untouched so
-   * `useGatewayWs` refuses to ACK and triggers full snapshot recovery (P06.19).
+   * `useGatewayWs` refuses to ACK and triggers full snapshot recovery.
    */
   async function applyBatchAtomically(messages: MonitorServerMessage[]) {
     const stagedSnapshots = new Map(snapshots.value);

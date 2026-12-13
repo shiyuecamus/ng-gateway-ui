@@ -25,7 +25,7 @@ export function buildWsUrl(endpoint: 'metrics' | 'monitor'): string {
 export interface UseGatewayWsOptions<ServerMsg extends { type: string }> {
   endpoint: 'metrics' | 'monitor';
   autoReconnectDelay?: number;
-  /** Atomic batch acceptance hook: must validate and commit all messages before resolving (P06.19). */
+  /** Atomic batch acceptance hook: must validate and commit all messages before resolving. */
   onBatch?: (messages: ServerMsg[]) => Promise<void> | void;
   /** Completion means the data was applied; only then may the batch be acknowledged. */
   onMessage?: (msg: ServerMsg) => Promise<void> | void;
