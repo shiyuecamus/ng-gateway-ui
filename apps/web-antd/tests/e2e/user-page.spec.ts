@@ -8,10 +8,10 @@ test('user grid renders the real numbered management page', async ({
   request,
 }) => {
   const { password, token } = await initializeAdmin(request, gateway);
-  const username = 'phase01_browser_observer';
+  const username = 'user_page_browser_observer';
   await api(request, gateway, token, 'POST', '/user', {
     username,
-    nickname: 'Phase 01 Browser Observer',
+    nickname: 'User Page Browser Observer',
     password: 'Independent browser fixture only 123',
   });
   await page.goto(`${gateway.origin}/#/auth/login`);

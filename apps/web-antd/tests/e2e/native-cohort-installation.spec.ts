@@ -1,6 +1,8 @@
+import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import process from 'node:process';
+import { promisify } from 'node:util';
 
 import { expect } from '@playwright/test';
 
@@ -22,6 +24,30 @@ interface Registration {
   driverType?: string;
   pluginType?: string;
   sdkVersion: string;
+}
+
+async function workspaceSdkVersion() {
+  const cwd = resolve(import.meta.dirname, '../../../../..');
+  const { stdout } = await promisify(execFile)(
+    'cargo',
+    ['metadata', '--locked', '--offline', '--no-deps', '--format-version=1'],
+    { cwd },
+  );
+  const {
+    packages,
+  }: {
+    packages: { manifest_path: string; name: string; version: string }[];
+  } = JSON.parse(stdout);
+  const sdk = packages.filter(
+    (pkg) =>
+      pkg.name === 'ng-gateway-sdk' &&
+      pkg.manifest_path === join(cwd, 'ng-gateway-sdk/Cargo.toml'),
+  );
+  const version = sdk[0]?.version;
+  if (sdk.length !== 1 || !version) {
+    throw new Error('Missing or ambiguous workspace SDK package');
+  }
+  return version;
 }
 
 const catalogue = {
@@ -47,6 +73,7 @@ test('Gateway installs its fourteen native libraries and restores their exact re
   test.setTimeout(180_000);
   const directory = process.env.NG_TEST_NATIVE_ARTIFACT_DIR;
   if (!directory) throw new Error('Missing the source-built Gateway cohort');
+  const sdkVersion = await workspaceSdkVersion();
   const manifest: { artifacts: Artifact[] } = JSON.parse(
     await readFile(join(directory, 'ng-plugin-build-manifest.json'), 'utf8'),
   );
@@ -81,7 +108,7 @@ test('Gateway installs its fourteen native libraries and restores their exact re
         if (!protocol) throw new Error(`Missing protocol in ${kind} record`);
         const file = `libng_${kind}_${protocol.replaceAll('-', '_')}.${suffix}`;
         expect(row.checksum, file).toBe(checksums.get(file));
-        expect(row.sdkVersion, file).toBe('0.4.0');
+        expect(row.sdkVersion, file).toBe(sdkVersion);
       }
     }
   }

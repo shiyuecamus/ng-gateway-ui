@@ -32,7 +32,7 @@ export namespace NetworkApi {
   export const ap = `${base}/ap`;
 }
 
-// ─── Phase 1: Discovery ───
+// ─── Discovery ───
 
 export async function fetchNetworkInterfaces() {
   return requestClient.get<NetworkInterfaceSummary[]>(NetworkApi.interfaces);
@@ -54,7 +54,7 @@ export async function fetchWiredStatus() {
   return requestClient.get<WiredStatus>(NetworkApi.wiredStatus);
 }
 
-// ─── Phase 2: Interface Configuration ───
+// ─── Interface Configuration ───
 
 export async function configureNetworkInterface(
   name: string,
@@ -63,7 +63,7 @@ export async function configureNetworkInterface(
   return requestClient.put<boolean>(NetworkApi.interfaceDetail(name), data);
 }
 
-// ─── Phase 3: Wi-Fi ───
+// ─── Wi-Fi ───
 
 export async function scanWifi(interfaceName?: string) {
   return requestClient.get<WifiScanResult>(NetworkApi.wifiScan, {
@@ -92,7 +92,7 @@ export async function fetchWifiStatus(interfaceName?: string) {
   });
 }
 
-// ─── Phase 3.5: Saved Wi-Fi Networks ───
+// ─── Saved Wi-Fi Networks ───
 
 export async function fetchSavedWifiConnections() {
   return requestClient.get<SavedWifiConnection[]>(NetworkApi.wifiSaved);
@@ -102,7 +102,7 @@ export async function forgetWifi(uuid: string) {
   return requestClient.delete<boolean>(NetworkApi.wifiSavedDetail(uuid));
 }
 
-// ─── Phase 4: AP Hotspot ───
+// ─── AP Hotspot ───
 
 export async function fetchApStatus() {
   return requestClient.get<ApStatus>(NetworkApi.ap);
