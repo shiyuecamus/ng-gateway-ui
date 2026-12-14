@@ -20,6 +20,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { basename, resolve } from 'node:path';
 import process from 'node:process';
+import { finished } from 'node:stream/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 
@@ -135,11 +136,13 @@ async function stop(child: ChildProcess): Promise<void> {
   try {
     const result = await Promise.race([
       exited,
-      delay(15_000, undefined, { signal: timer.signal }).then(() => {
-        child.kill('SIGKILL');
-        throw new Error('Gateway did not confirm shutdown within 15 seconds');
-      }),
+      delay(15_000, undefined, { signal: timer.signal }),
     ]);
+    if (result === undefined) {
+      child.kill('SIGKILL');
+      await exited;
+      throw new Error('Gateway did not confirm shutdown within 15 seconds');
+    }
     expect(result[0], 'Gateway must join its owners before exiting').toBe(0);
   } finally {
     timer.abort();
@@ -152,13 +155,31 @@ export const test = base.extend<{
     | { maxBindingBytes: number; maxPending: number; maxRequestBytes: number };
   engineeringMaxSourceWork: number | undefined;
   gateway: Gateway;
+  gatewayDirectory: string;
   runtimeStorageBytes: number | undefined;
 }>({
   controlLimits: [undefined, { option: true }],
   engineeringMaxSourceWork: [undefined, { option: true }],
   runtimeStorageBytes: [undefined, { option: true }],
+  // This dependency also runs its teardown when Gateway initialization fails.
+  gatewayDirectory: async ({ browserName }, use) => {
+    const directory = await mkdtemp(
+      resolve(tmpdir(), `ng-auth-browser-${browserName}-`),
+    );
+    try {
+      await use(directory);
+    } finally {
+      await rm(directory, { force: true, recursive: true, maxRetries: 3 });
+    }
+  },
   gateway: async (
-    { request, controlLimits, engineeringMaxSourceWork, runtimeStorageBytes },
+    {
+      request,
+      controlLimits,
+      engineeringMaxSourceWork,
+      gatewayDirectory: directory,
+      runtimeStorageBytes,
+    },
     use,
   ) => {
     const binary = resolve(nativeArtifactDirectory(), 'ng-gateway-bin');
@@ -177,7 +198,6 @@ export const test = base.extend<{
     );
     await access(validator);
     await access(resolve(uiStore, 'CURRENT'));
-    const directory = await mkdtemp(resolve(tmpdir(), 'ng-auth-browser-'));
     const listener = createServer();
     listener.listen(0, '127.0.0.1');
     await once(listener, 'listening');
@@ -230,9 +250,6 @@ login_account_burst = 64
 login_burst = 128
 `,
     );
-    const log = createWriteStream(resolve(directory, 'gateway.log'), {
-      mode: 0o600,
-    });
     const baseEnvironment = Object.fromEntries(
       Object.entries(process.env).filter(([key]) => !key.startsWith('NG_')),
     );
@@ -240,6 +257,9 @@ login_burst = 128
       cwd: launchDirectory,
       env: baseEnvironment,
       timeout: 60_000,
+    });
+    const log = createWriteStream(resolve(directory, 'gateway.log'), {
+      mode: 0o600,
     });
     const launch = (trust?: BrokerTrustEnvironment) => {
       const environment = { ...baseEnvironment };
@@ -355,26 +375,16 @@ login_burst = 128
       });
       completed = true;
     } finally {
-      let shutdownConfirmed = false;
       try {
         if (
           completed ||
           (child.exitCode === null && child.signalCode === null)
         ) {
           await stop(child);
-          shutdownConfirmed = true;
         }
       } finally {
         log.end();
-        if (
-          completed &&
-          shutdownConfirmed &&
-          test.info().status === test.info().expectedStatus
-        ) {
-          await rm(directory, { recursive: true });
-        } else {
-          console.warn(`Isolated gateway evidence retained in ${directory}`);
-        }
+        await finished(log);
       }
     }
   },
