@@ -22,6 +22,8 @@ NG Gateway adopts an **All-in-one** architecture:
 
 ### 1.1 Start (docker run)
 
+Set `GATEWAY_TAG` to the exact published Gateway version without the Git `v` prefix. Verify the image digest before installation. For an upgrade, choose the new release and back up the configuration, database and matching installation identity before changing the running container.
+
 ```bash
 docker run -d --name ng-gateway \
   --privileged=true \
@@ -31,7 +33,7 @@ docker run -d --name ng-gateway \
   -v gateway-data:/app/data \
   -v gateway-drivers:/app/drivers/custom \
   -v gateway-plugins:/app/plugins/custom \
-  shiyuecamus/ng-gateway:latest
+  "shiyuecamus/ng-gateway:${GATEWAY_TAG:?Select a published Gateway version}"
 ```
 
 ::: tip Key Reminders (Be sure to check/modify):
@@ -54,7 +56,7 @@ docker logs -f --tail=200 ng-gateway
 ### 1.3 Upgrade (Pull new image and recreate container)
 
 ```bash
-docker pull shiyuecamus/ng-gateway:latest
+docker pull "shiyuecamus/ng-gateway:${GATEWAY_TAG:?Select a published Gateway version}"
 docker rm -f ng-gateway
 docker run -d --name ng-gateway \
   --privileged=true \
@@ -64,7 +66,7 @@ docker run -d --name ng-gateway \
   -v gateway-data:/app/data \
   -v gateway-drivers:/app/drivers/custom \
   -v gateway-plugins:/app/plugins/custom \
-  shiyuecamus/ng-gateway:latest
+  "shiyuecamus/ng-gateway:${GATEWAY_TAG:?Select a published Gateway version}"
 ```
 
 ## 2. Install Prosys OPC UA Simulation Server

@@ -22,6 +22,8 @@ NG Gateway 采用 **All-in-one** 架构：
 
 ### 1.1 启动（docker run）
 
+将 `GATEWAY_TAG` 设为已发布的 Gateway 产品版本，去掉 Git 标签的前导 `v`。安装前核对镜像摘要。升级时先选定新版本，备份配置、数据库及其配对的安装身份，再更换容器。
+
 ```bash
 docker run -d --name ng-gateway \
   --privileged=true \
@@ -31,7 +33,7 @@ docker run -d --name ng-gateway \
   -v gateway-data:/app/data \
   -v gateway-drivers:/app/drivers/custom \
   -v gateway-plugins:/app/plugins/custom \
-  shiyuecamus/ng-gateway:latest
+  "shiyuecamus/ng-gateway:${GATEWAY_TAG:?Select a published Gateway version}"
 ```
 
 ::: tip 关键提醒（务必检查/修改）：
@@ -54,7 +56,7 @@ docker logs -f --tail=200 ng-gateway
 ### 1.3 升级（拉取新镜像并重建容器）
 
 ```bash
-docker pull shiyuecamus/ng-gateway:latest
+docker pull "shiyuecamus/ng-gateway:${GATEWAY_TAG:?Select a published Gateway version}"
 docker rm -f ng-gateway
 docker run -d --name ng-gateway \
   --privileged=true \
@@ -64,7 +66,7 @@ docker run -d --name ng-gateway \
   -v gateway-data:/app/data \
   -v gateway-drivers:/app/drivers/custom \
   -v gateway-plugins:/app/plugins/custom \
-  shiyuecamus/ng-gateway:latest
+  "shiyuecamus/ng-gateway:${GATEWAY_TAG:?Select a published Gateway version}"
 ```
 
 ## 2. 安装 Prosys OPC UA Simulation Server 模拟器

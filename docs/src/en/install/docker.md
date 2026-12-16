@@ -16,8 +16,10 @@ This document is organized in the order of a "Product Installation Manual": **Do
 
 ### 2.1 Pull Image
 
+Set `GATEWAY_TAG` to the exact published Gateway version without the Git `v` prefix. Verify the image digest before installation. For an upgrade, choose the new release and back up the configuration, database and matching installation identity before changing the running container.
+
 ```bash
-docker pull shiyuecamus/ng-gateway:latest
+docker pull "shiyuecamus/ng-gateway:${GATEWAY_TAG:?Select a published Gateway version}"
 ```
 
 ### 2.2 Install and Start
@@ -30,7 +32,7 @@ docker run -d --name ng-gateway \
   -v gateway-data:/app/data \
   -v gateway-drivers:/app/drivers/custom \
   -v gateway-plugins:/app/plugins/custom \
-  shiyuecamus/ng-gateway:latest
+  "shiyuecamus/ng-gateway:${GATEWAY_TAG:?Select a published Gateway version}"
 ```
 
 ::: tip Parameter Explanation
@@ -49,7 +51,7 @@ docker run -d --name ng-gateway \
 ### 3.1 Upgrade
 
 ```bash
-docker pull shiyuecamus/ng-gateway:latest
+docker pull "shiyuecamus/ng-gateway:${GATEWAY_TAG:?Select a published Gateway version}"
 docker rm -f ng-gateway
 
 # Restart using the same ports/volumes/environment variables as before
@@ -60,7 +62,7 @@ docker run -d --name ng-gateway \
   -v gateway-data:/app/data \
   -v gateway-drivers:/app/drivers/custom \
   -v gateway-plugins:/app/plugins/custom \
-  shiyuecamus/ng-gateway:latest
+  "shiyuecamus/ng-gateway:${GATEWAY_TAG:?Select a published Gateway version}"
 ```
 
 ### 3.2 Uninstall
@@ -98,7 +100,7 @@ docker run -d --name ng-gateway \
   -v gateway-drivers:/app/drivers/custom \
   -v gateway-plugins:/app/plugins/custom \
   -p 8978:5678 \
-  shiyuecamus/ng-gateway:latest
+  "shiyuecamus/ng-gateway:${GATEWAY_TAG:?Select a published Gateway version}"
 ```
 
 ### 5.2 Example: Using env File
@@ -126,7 +128,7 @@ docker run -d --name ng-gateway \
   -v gateway-drivers:/app/drivers/custom \
   -v gateway-plugins:/app/plugins/custom \
   -p 8978:5678 \
-  shiyuecamus/ng-gateway:latest
+  "shiyuecamus/ng-gateway:${GATEWAY_TAG:?Select a published Gateway version}"
 ```
 
 ::: warning Note For production environments, be sure to persist `/app/data` (`gateway-data` volume), otherwise container recreation will lose configuration and database. :::
@@ -164,7 +166,7 @@ version: '3.8'
 
 services:
   gateway:
-    image: shiyuecamus/ng-gateway:latest
+    image: shiyuecamus/ng-gateway:${GATEWAY_TAG:?Select a published Gateway version}
     container_name: ng-gateway
     restart: unless-stopped
     ports:

@@ -38,7 +38,7 @@
 ```yaml
 services:
   gateway:
-    image: ${GATEWAY_IMAGE:-shiyuecamus/ng-gateway}:${GATEWAY_TAG:-latest}
+    image: ${GATEWAY_IMAGE:-shiyuecamus/ng-gateway}:${GATEWAY_TAG:?Set the exact Gateway version without v}
     container_name: ng-gateway
     restart: unless-stopped
     ports:
