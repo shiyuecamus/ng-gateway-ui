@@ -1,7 +1,6 @@
 import type { AppSubPageView } from '../../src/api/generated/app-sub-page-view';
 import type { AppSubUpdateRequest } from '../../src/api/generated/app-sub-update-request';
 
-import { readFile } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
@@ -42,15 +41,12 @@ test('disabled app subscriptions persist edits and explicit clearing', async ({
 }) => {
   const { token } = await initializeAdmin(request, gateway);
   expect(basename(gateway.directory)).toMatch(/^ng-auth-browser-/);
-  await expect
-    .poll(async () => {
-      const log = await readFile(
-        resolve(gateway.directory, 'gateway.log'),
-        'utf8',
-      );
-      return log.includes('actix_server::builder: starting 2 workers');
-    })
-    .toBe(true);
+  // Readiness is published only after every configured HTTP worker responds.
+  const readiness = await request.get(`${gateway.origin}/health/ready`, {
+    maxRedirects: 0,
+  });
+  expect(readiness.status()).toBe(200);
+  expect(await readiness.text()).toBe('OK');
   const database = new DatabaseSync(
     resolve(gateway.directory, 'data/ng-gateway.db'),
   );
