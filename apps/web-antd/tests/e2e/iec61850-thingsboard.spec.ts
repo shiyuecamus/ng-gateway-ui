@@ -1,29 +1,32 @@
 import type { ChildProcess } from 'node:child_process';
-import type { Server, Socket } from 'node:net';
-import type { TlsOptions } from 'node:tls';
 
-import { Buffer } from 'node:buffer';
 import { execFileSync, spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { copyFile, mkdir, readFile } from 'node:fs/promises';
+import {
+  copyFile,
+  mkdir,
+  readFile,
+  realpath,
+  writeFile,
+} from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { resolve } from 'node:path';
 import process from 'node:process';
 import { setTimeout as delay } from 'node:timers/promises';
-import { createServer as createTlsServer } from 'node:tls';
 
 import { expect } from '@playwright/test';
 
 import { channelCreateRequest } from '../../src/api/core/channel-update';
 import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
-import { tlsFixture } from './iec61850-tls-peer';
+import { Mosquitto } from './mosquitto';
+import { probeReference } from './reference-peer';
 
 const peerBinary = process.env.NG_IEC61850_CONTROL_PEER_BIN;
 const peerSource = process.env.NG_IEC61850_PEER_SOURCE;
-const opcuaProbeBinary = process.env.NG_OPCUA_WRITE_PROBE_BIN;
+const opcuaPython = process.env.NG_CONTROL_OPCUA_PYTHON;
 const controlPeerTest =
-  peerBinary && peerSource && opcuaProbeBinary
+  peerBinary && peerSource && opcuaPython
     ? test.extend({
         // Keep both native apps active while reserving one workbook export.
         runtimeStorageBytes: 128 * 1024 * 1024,
@@ -50,47 +53,59 @@ async function reservePort(): Promise<number> {
   return address.port;
 }
 
-async function startPeer(port: number): Promise<ChildProcess> {
+async function startPeer(port: number) {
   if (!peerBinary) throw new Error('Missing IEC control peer');
-  const peer = spawn(peerBinary, ['server', 'ed2', String(port)], {
+  const peer = spawn(peerBinary, ['server-effects', 'ed2', String(port)], {
+    env: {},
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let stderr = '';
+  let output = '';
+  const effects = () => output.split('\n').slice(1, -1);
+  const timer = new AbortController();
   peer.stderr?.on('data', (bytes) => (stderr += String(bytes)));
   try {
     await Promise.race([
       new Promise<void>((resolve, reject) => {
-        let output = '';
         peer.stdout?.on('data', (bytes) => {
           output += String(bytes);
+          if (output.length > 8192) {
+            peer.kill('SIGTERM');
+            reject(new Error('Oversized control effects'));
+            return;
+          }
           if (output.includes('READY\n')) resolve();
         });
         peer.once('exit', (code) =>
           reject(new Error(`Peer exited ${code}: ${stderr}`)),
         );
       }),
-      delay(5000).then(() => {
+      delay(5000, undefined, { signal: timer.signal }).then(() => {
         throw new Error(`IEC control peer startup timed out: ${stderr}`);
       }),
     ]);
-    return peer;
+    return { peer, effects };
   } catch (error) {
-    peer.kill('SIGTERM');
+    if (peer.exitCode === null && peer.signalCode === null)
+      await stopPeer(peer);
     throw error;
+  } finally {
+    timer.abort();
   }
 }
 
 async function stopPeer(peer: ChildProcess): Promise<void> {
-  if (peer.exitCode !== null || peer.signalCode !== null) return;
-  const exited = once(peer, 'exit');
-  peer.kill('SIGTERM');
-  await Promise.race([
-    exited,
-    delay(5000).then(() => {
-      peer.kill('SIGKILL');
-      throw new Error('IEC control peer did not confirm shutdown');
-    }),
-  ]);
+  if (peer.exitCode !== null || peer.signalCode !== null)
+    throw new Error('Independent IEC peer exited before shutdown');
+  const closed = once(peer, 'close');
+  const timer = setTimeout(() => peer.kill('SIGKILL'), 5000);
+  try {
+    peer.kill('SIGTERM');
+    const [code, signal] = await closed;
+    expect({ code, signal }).toEqual({ code: 0, signal: null });
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function probeAnonymousOpcUa(
@@ -99,245 +114,42 @@ async function probeAnonymousOpcUa(
   nodePath: string,
   mode: 'absent' | 'present' | 'write',
 ): Promise<void> {
-  if (!opcuaProbeBinary) throw new Error('Missing prebuilt OPC UA client');
-  const probe = spawn(opcuaProbeBinary, ['--ignored', '--nocapture'], {
-    env: {
-      ...process.env,
-      NG_UA_TEST_ENDPOINT: endpoint,
-      NG_UA_TEST_NAMESPACE_URI: namespaceUri,
-      NG_UA_TEST_NODE_PATH: nodePath,
-      NG_UA_TEST_MODE: mode,
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
+  if (!opcuaPython) throw new Error('Missing independent FreeOpcUa client');
+  const result = await probeReference(
+    'opcua-control',
+    opcuaPython,
+    resolve(import.meta.dirname, 'fixtures/opcua_time_probe.py'),
+    [endpoint, namespaceUri, nodePath, mode],
+  );
+  const facts = JSON.parse(result.stdout);
+  expect(facts).toMatchObject({
+    mode,
+    namespace: namespaceUri,
+    node: nodePath,
+    writeResults: mode === 'write' ? [0] : [],
+    valueMask: mode === 'write' ? 1 : null,
   });
-  let output = '';
-  for (const pipe of [probe.stdout, probe.stderr]) {
-    pipe?.on('data', (bytes) => {
-      output += String(bytes);
-      if (output.length > 1_000_000) probe.kill('SIGTERM');
-    });
-  }
-  const exited = once(probe, 'exit');
-  const result = await Promise.race([
-    exited,
-    delay(30_000).then(() => {
-      probe.kill('SIGKILL');
-      throw new Error(
-        `Anonymous OPC UA probe timed out: ${output.slice(-4000)}`,
-      );
-    }),
+  expect(facts.statuses).toHaveLength(4);
+  // The independent probe reports the UInt32 values from OPC Foundation StatusCode.csv.
+  const badNodeIdUnknown = 2_150_891_520;
+  const badUserAccessDenied = 2_149_515_264;
+  const status = mode === 'absent' ? badNodeIdUnknown : badUserAccessDenied;
+  expect(facts.statuses).toEqual(Array.from({ length: 4 }, () => status));
+  expect(facts.browse).toEqual([
+    'NG-Gateway',
+    'tb-iec-loopback',
+    'TB IEC IED',
+    ...(mode === 'absent' ? [] : ['trip']),
   ]);
-  const marker =
-    mode === 'write'
-      ? 'OPC_UA_ANONYMOUS_WRITE=Good'
-      : `OPC_UA_SCOPE_${mode.toUpperCase()}=`;
-  if (result[0] !== 0 || !output.includes(marker)) {
-    throw new Error(
-      `Anonymous OPC UA ${mode} probe failed: ${output.slice(-8000)}`,
-    );
-  }
-}
-
-function encodedLength(value: number): Buffer {
-  const bytes: number[] = [];
-  do {
-    let digit = value % 128;
-    value = Math.floor(value / 128);
-    if (value > 0) digit |= 128;
-    bytes.push(digit);
-  } while (value > 0);
-  return Buffer.from(bytes);
-}
-
-function mqttPacket(header: number, body: Buffer): Buffer {
-  return Buffer.concat([
-    Buffer.from([header]),
-    encodedLength(body.length),
-    body,
-  ]);
-}
-
-interface Publication {
-  topic: string;
-  value: unknown;
-}
-
-class MqttPeer {
-  connections = 0;
-  readonly publications: Publication[] = [];
-  readonly subscriptions = new Set<string>();
-  tlsRejections = 0;
-  private readonly clients = new Set<Socket>();
-  private current?: Socket;
-  private failure?: Error;
-  private packetId = 1;
-  private server?: Server;
-
-  publish(topic: string, value: unknown): void {
-    if (this.failure) throw this.failure;
-    const client = this.current;
-    if (!client || client.destroyed)
-      throw new Error('MQTT gateway is disconnected');
-    const name = Buffer.from(topic);
-    const payload = Buffer.from(JSON.stringify(value));
-    const id = this.packetId++;
-    const body = Buffer.concat([
-      Buffer.from([name.length >> 8, name.length & 255]),
-      name,
-      Buffer.from([id >> 8, id & 255]),
-      payload,
-    ]);
-    client.write(mqttPacket(50, body));
-  }
-
-  response(id: number): any {
-    if (this.failure) throw this.failure;
-    return this.publications.find(
-      (message) =>
-        message.topic === 'v1/gateway/rpc' &&
-        typeof message.value === 'object' &&
-        message.value !== null &&
-        (message.value as { id?: number }).id === id,
-    )?.value;
-  }
-
-  async start(tls?: TlsOptions): Promise<number> {
-    const connected = (client: Socket) => {
-      this.clients.add(client);
-      this.current = client;
-      let buffered = Buffer.alloc(0);
-      client.on('data', (incoming: Buffer) => {
-        buffered = Buffer.concat([buffered, incoming]);
-        try {
-          while (buffered.length > 1) {
-            let length = 0;
-            let factor = 1;
-            let cursor = 1;
-            let complete = false;
-            for (; cursor < buffered.length && cursor <= 4; cursor += 1) {
-              const digit = buffered[cursor];
-              if (digit === undefined) break;
-              length += (digit & 127) * factor;
-              if ((digit & 128) === 0) {
-                complete = true;
-                cursor += 1;
-                break;
-              }
-              factor *= 128;
-            }
-            if (!complete) break;
-            if (length > 65_536)
-              throw new Error('MQTT peer packet budget exceeded');
-            if (buffered.length < cursor + length) break;
-            this.receive(
-              client,
-              buffered[0] ?? 0,
-              buffered.subarray(cursor, cursor + length),
-            );
-            buffered = buffered.subarray(cursor + length);
-          }
-        } catch (error) {
-          this.failure =
-            error instanceof Error ? error : new Error(String(error));
-          client.destroy();
-        }
-      });
-      client.on('close', () => this.clients.delete(client));
-    };
-    if (tls) {
-      const server = createTlsServer(tls, connected);
-      server.on('tlsClientError', () => this.tlsRejections++);
-      this.server = server;
-    } else {
-      this.server = createServer(connected);
-    }
-    this.server.listen(0, '127.0.0.1');
-    await once(this.server, 'listening');
-    const address = this.server.address();
-    if (!address || typeof address === 'string')
-      throw new Error('No broker port');
-    return address.port;
-  }
-
-  async stop(): Promise<void> {
-    for (const client of this.clients) client.destroy();
-    if (this.server) {
-      const closed = once(this.server, 'close');
-      this.server.close();
-      await closed;
-    }
-  }
-
-  private receive(client: Socket, header: number, body: Buffer): void {
-    switch (header >> 4) {
-      case 1: {
-        this.connections++;
-        client.write(Buffer.from([32, 2, 0, 0]));
-        break;
-      }
-      case 3: {
-        if (body.length < 2) throw new Error('Short MQTT publication');
-        const topicLength = body.readUInt16BE(0);
-        const topicEnd = 2 + topicLength;
-        const topic = body.subarray(2, topicEnd).toString();
-        const qos = (header >> 1) & 3;
-        const payloadStart = topicEnd + (qos > 0 ? 2 : 0);
-        if (body.length < payloadStart)
-          throw new Error('Short MQTT publish identity');
-        if (qos === 1) {
-          const id = body.readUInt16BE(topicEnd);
-          client.write(Buffer.from([64, 2, id >> 8, id & 255]));
-        }
-        if (this.publications.length >= 256)
-          throw new Error('MQTT peer history budget exceeded');
-        this.publications.push({
-          topic,
-          value: JSON.parse(body.subarray(payloadStart).toString()),
-        });
-        break;
-      }
-      case 4:
-      case 14: {
-        break;
-      }
-      case 8: {
-        if (body.length < 5) throw new Error('Short MQTT subscription');
-        const id = body.readUInt16BE(0);
-        const granted: number[] = [];
-        let cursor = 2;
-        while (cursor < body.length) {
-          const size = body.readUInt16BE(cursor);
-          cursor += 2;
-          const topic = body.subarray(cursor, cursor + size).toString();
-          cursor += size;
-          const qos = body[cursor];
-          if (qos === undefined) throw new Error('Short MQTT subscription QoS');
-          cursor += 1;
-          this.subscriptions.add(topic);
-          granted.push(Math.min(qos, 1));
-        }
-        client.write(
-          mqttPacket(144, Buffer.from([id >> 8, id & 255, ...granted])),
-        );
-        break;
-      }
-      case 12: {
-        client.write(Buffer.from([208, 0]));
-        break;
-      }
-      default: {
-        throw new Error(`Unexpected MQTT packet type ${header >> 4}`);
-      }
-    }
-  }
 }
 
 test('ThingsBoard loaded plugin isolates App and process trust', async ({
   gateway,
   request,
 }) => {
-  const fixture = await tlsFixture(gateway.directory);
-  const ca = resolve(fixture.root, 'root.pem');
+  const broker = new Mosquitto('device-rpc');
+  const ca = broker.binding.ca;
+  if (!ca) throw new Error('Missing independent broker trust anchor');
   const trustDirectory = resolve(gateway.directory, 'process-trust');
   await mkdir(trustDirectory, { mode: 0o700 });
   await copyFile(ca, resolve(trustDirectory, 'peer-ca.pem'));
@@ -356,11 +168,7 @@ test('ThingsBoard loaded plugin isolates App and process trust', async ({
   );
   expect(plugin).toBeTruthy();
 
-  const broker = new MqttPeer();
-  const port = await broker.start({
-    cert: await readFile(resolve(fixture.root, 'server.pem')),
-    key: await readFile(resolve(fixture.root, 'server-key.pem')),
-  });
+  const port = await broker.start();
   try {
     async function createApp(name: string, caPath?: string) {
       return request.post(`${gateway.origin}/api/northward-app`, {
@@ -395,49 +203,31 @@ test('ThingsBoard loaded plugin isolates App and process trust', async ({
     const refused = await createApp('system-trust');
     expect(refused.status()).toBe(500);
     await expect
-      .poll(() => broker.tlsRejections, { timeout: 15_000 })
+      .poll(() => broker.tlsRejections(), { timeout: 15_000 })
       .toBeGreaterThan(0);
-    expect(broker.connections).toBe(0);
+    expect(await broker.connections()).toBe(0);
     const allowed = await createApp('app-trust', ca);
     expect(allowed.status(), await allowed.text()).toBe(200);
     const body = await allowed.json();
     expect(body.data).toBe(true);
-    await expect.poll(() => broker.connections, { timeout: 15_000 }).toBe(1);
+    await expect.poll(() => broker.connections(), { timeout: 15_000 }).toBe(1);
 
-    await expect
-      .poll(() => broker.subscriptions.has('v1/devices/me/rpc/request/+'))
-      .toBe(true);
-    const reply = (id: number) =>
-      broker.publications.find(
-        (message) => message.topic === `v1/devices/me/rpc/response/${id}`,
-      )?.value;
-    broker.publish('v1/devices/me/rpc/request/61', {
-      method: 'get_status',
-      params: {},
+    await broker.subscription('app-trust', 'v1/devices/me/rpc/request/+');
+    expect(await broker.deviceRpc(61, 'get_status')).toMatchObject({
+      state: 'Running',
+      version: expect.any(String),
+      metrics: { totalChannels: 0 },
     });
-    await expect
-      .poll(() => reply(61))
-      .toMatchObject({
-        state: 'Running',
-        version: expect.any(String),
-        metrics: { totalChannels: 0 },
-      });
 
-    broker.publish('v1/devices/me/rpc/request/62', {
-      method: 'status_not_registered',
-      params: {},
+    expect(await broker.deviceRpc(62, 'status_not_registered')).toEqual({
+      success: false,
+      error: 'Command not found',
     });
-    await expect
-      .poll(() => reply(62))
-      .toEqual({
-        success: false,
-        error: 'Command not found',
-      });
     const installationCa = 'process-trust/peer-ca.pem';
     expect(await gateway.workingDirectory()).toBe(gateway.launchDirectory);
     const relative = await createApp('installation-app-trust', installationCa);
     expect(relative.status(), await relative.text()).toBe(200);
-    await expect.poll(() => broker.connections, { timeout: 15_000 }).toBe(2);
+    await expect.poll(() => broker.connections(), { timeout: 15_000 }).toBe(2);
     const apps = await api(
       request,
       gateway,
@@ -466,10 +256,12 @@ controlPeerTest(
         encoding: 'utf8',
       }).trim(),
     ).toBe('a13961110b8238d2d8ea577c1fb7592ba3017ad8');
-    const broker = new MqttPeer();
+    const broker = new Mosquitto('gateway-rpc');
     const brokerPort = await broker.start();
     const peerPort = await reservePort();
-    const peer = await startPeer(peerPort);
+    const { peer, effects } = await startPeer(peerPort);
+    const applied = 'SPCSO4 applied 1 1';
+    const denied = 'SPCSO4 rejected 0 1';
     try {
       const { token } = await initializeAdmin(request, gateway);
       await installNativeArtifact(
@@ -715,11 +507,7 @@ controlPeerTest(
           priority: 0,
         }),
       ).toBe(true);
-      await expect
-        .poll(() => broker.subscriptions.has('v1/gateway/rpc'), {
-          timeout: 15_000,
-        })
-        .toBe(true);
+      await broker.subscription('tb-iec-e2e', 'v1/gateway/rpc');
 
       async function invoke(
         id: number,
@@ -727,28 +515,11 @@ controlPeerTest(
         value: boolean,
         device = 'TB IEC IED',
       ) {
-        broker.publish('v1/gateway/rpc', {
-          device,
-          data: {
-            id,
-            method: 'ng.point.write',
-            params: {
-              idempotencyKey: businessKey,
-              pointKey: 'trip',
-              value,
-            },
-          },
+        return broker.gatewayRpc(id, device, {
+          idempotencyKey: businessKey,
+          pointKey: 'trip',
+          value,
         });
-        await expect
-          .poll(() => broker.response(id), { timeout: 15_000 })
-          .toBeTruthy();
-        return broker.response(id) as {
-          data: {
-            accepted: boolean;
-            error?: string;
-            operation?: { operationId: string; state: string };
-          };
-        };
       }
 
       const businessKey = randomUUID();
@@ -775,6 +546,7 @@ controlPeerTest(
           { timeout: 10_000 },
         )
         .toBe('protocolSucceeded');
+      await expect.poll(effects).toEqual([applied]);
       const replay = await invoke(12, businessKey, true);
       expect(replay.data.accepted).toBe(true);
       expect(replay.data.operation?.operationId).toBe(operationId);
@@ -796,6 +568,7 @@ controlPeerTest(
           (event: { state: string }) => event.state === 'dispatching',
         ),
       ).toHaveLength(2);
+      expect(effects()).toEqual([applied]);
       const rejected = await invoke(14, randomUUID(), false);
       expect(rejected.data.accepted).toBe(true);
       const rejectedId = rejected.data.operation?.operationId;
@@ -825,6 +598,7 @@ controlPeerTest(
       );
       expect(operations.items).toHaveLength(2);
 
+      await expect.poll(effects).toEqual([applied, denied]);
       const opcuaPort = await reservePort();
       expect(
         await api(request, gateway, token, 'POST', '/northward-app', {
@@ -894,14 +668,24 @@ controlPeerTest(
         );
         expect(response.status()).toBe(200);
         const workbook = await response.body();
-        return execFileSync(
-          'python3',
-          [
-            '-c',
-            String.raw`import io,sys,zipfile; z=zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())); sys.stdout.buffer.write(b"\n".join(z.read(n) for n in z.namelist() if n.endswith(".xml")))`,
-          ],
-          { input: workbook, maxBuffer: 8 * 1024 * 1024 },
-        ).toString();
+        const reader = process.env.NG_GATEWAY_VERIFICATION_PEER;
+        const expected = process.env.NG_GATEWAY_VERIFICATION_PEER_SHA256;
+        if (
+          !reader ||
+          !reader.startsWith('/') ||
+          (await realpath(reader)) !== reader ||
+          !expected ||
+          createHash('sha256')
+            .update(await readFile(reader))
+            .digest('hex') !== expected
+        )
+          throw new Error('Missing or substituted workbook reader');
+        return execFileSync(reader, ['exported-nodes'], {
+          input: workbook,
+          maxBuffer: 8 * 1024 * 1024,
+          timeout: 10_000,
+          env: {},
+        }).toString();
       }
 
       const nodePath = 'tb-iec-loopback/TB IEC IED/trip';
@@ -927,13 +711,14 @@ controlPeerTest(
         'GET',
         '/control/operations?audience=all',
       );
-      expect(
-        afterUaWrite.items.some(
-          (operation: { principal: string; state: string }) =>
-            operation.principal === `app:${opcuaApp.id}` &&
-            operation.state === 'protocolSucceeded',
-        ),
-      ).toBe(true);
+      const confirmed = afterUaWrite.items.filter(
+        (operation: { principal: string; state: string }) =>
+          operation.principal === `app:${opcuaApp.id}` &&
+          operation.state === 'protocolSucceeded',
+      );
+      expect(confirmed).toHaveLength(1);
+      expect(afterUaWrite.items).toHaveLength(3);
+      await expect.poll(effects).toEqual([applied, denied, applied]);
       const subscriptions = await api(
         request,
         gateway,
@@ -992,9 +777,40 @@ controlPeerTest(
         nodePath,
         'present',
       );
+      const finalOperations = await api(
+        request,
+        gateway,
+        token,
+        'GET',
+        '/control/operations?audience=all',
+      );
+      expect(finalOperations.items).toHaveLength(3);
+      expect(effects()).toEqual([applied, denied, applied]);
+      const directory = process.env.NG_GATEWAY_MQTT_OBSERVATIONS;
+      if (!directory) throw new Error('Missing controls receipt directory');
+      await writeFile(
+        resolve(directory, 'control-effects.json'),
+        JSON.stringify({
+          effects: effects(),
+          rpcOperation: operationId,
+          rejectedOperation: rejectedId,
+          opcuaOperation: confirmed[0].operation_id,
+          replayOperation: replay.data.operation?.operationId,
+          operations: finalOperations.items.map(
+            (item: { operation_id: string; state: string }) => ({
+              id: item.operation_id,
+              state: item.state,
+            }),
+          ),
+        }),
+        { flag: 'wx', mode: 0o600 },
+      );
     } finally {
-      await stopPeer(peer);
-      await broker.stop();
+      try {
+        await stopPeer(peer);
+      } finally {
+        await broker.stop();
+      }
     }
   },
 );

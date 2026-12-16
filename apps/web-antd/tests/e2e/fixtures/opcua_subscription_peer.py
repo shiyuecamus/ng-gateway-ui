@@ -17,6 +17,15 @@ async def main():
     if asyncua.__version__ != "1.1.5":
         raise RuntimeError("This peer requires the pinned asyncua 1.1.5 environment")
     port, mode = sys.argv[1:]
+    if not sys.flags.isolated or not sys.dont_write_bytecode or sys.prefix == sys.base_prefix:
+        raise RuntimeError("The independent peer requires an isolated -I -B virtual environment")
+    print("NG_REFERENCE", json.dumps({
+        "entry": sys.executable, "prefix": sys.prefix, "version": sys.version.split()[0],
+        "cacheTag": sys.implementation.cache_tag, "isolated": bool(sys.flags.isolated),
+        "noBytecode": sys.dont_write_bytecode, "library": asyncua.__version__,
+        "modules": [asyncua.__file__, sys.modules["asyncua.client.client"].__file__,
+                    sys.modules["asyncua.server.server"].__file__],
+    }), file=sys.stderr, flush=True)
     if mode == "readWindow":
         original_received = OPCUAProtocol.data_received
 

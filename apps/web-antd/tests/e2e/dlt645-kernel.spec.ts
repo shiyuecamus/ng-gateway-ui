@@ -1,6 +1,5 @@
 import type { Buffer } from 'node:buffer';
 
-import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { writeFile } from 'node:fs/promises';
@@ -12,6 +11,7 @@ import { expect } from '@playwright/test';
 import { actionCreateRequest } from '../../src/api/core/action-configuration';
 import { channelCreateRequest } from '../../src/api/core/channel-update';
 import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
+import { startReference } from './reference-peer';
 
 const peerPath = process.env.NG_DLT645_REFERENCE_PEER;
 test.skip(!peerPath, 'Requires the independently encoded DL/T645 manual peer');
@@ -37,11 +37,11 @@ for (const [version, di, rejectedDi, controlFault] of [
     const port = address.port;
     listener.close();
     await once(listener, 'close');
-    const peer = spawn(
-      'python3',
+    const peer = startReference(
+      'dlt645',
+      process.env.NG_GATEWAY_MANUAL_PYTHON,
+      peerPath,
       [
-        '-u',
-        peerPath,
         '--version',
         String(version),
         '--port',
@@ -49,7 +49,6 @@ for (const [version, di, rejectedDi, controlFault] of [
         '--control-fault',
         controlFault,
       ],
-      { stdio: ['ignore', 'pipe', 'pipe'] },
     );
     let output = '';
     peer.stdout.on('data', (value: Buffer) => {

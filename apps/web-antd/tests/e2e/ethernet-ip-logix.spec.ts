@@ -1,27 +1,17 @@
 import { Buffer } from 'node:buffer';
 import { spawn } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { readFile, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { resolve } from 'node:path';
-import process from 'node:process';
-import { setTimeout as delay } from 'node:timers/promises';
 
 import { expect } from '@playwright/test';
 
 import { actionCreateRequest } from '../../src/api/core/action-configuration';
 import { channelCreateRequest } from '../../src/api/core/channel-update';
+import { logixReference, observeReference } from './ethernet-ip-reference';
 import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
-
-type ReferenceManifest = {
-  qualified: {
-    cohort: string;
-    directory: string;
-    files: Record<string, string>;
-  };
-  toolchain: { dotnet: string; sha256: string };
-};
 
 type Operation = {
   events: Array<{
@@ -45,30 +35,8 @@ for (const direct of [false, true]) {
     page,
     request,
   }, testInfo) => {
-    const supplied = process.env.NG_EIP_LOGIX_REFERENCE_MANIFEST;
-    test.skip(
-      !supplied,
-      'Requires the pinned, fully hashed managed reference cohort',
-    );
-    if (!supplied) throw new Error('Missing Logix reference manifest');
     test.setTimeout(240_000);
-    const manifest = JSON.parse(
-      await readFile(supplied, 'utf8'),
-    ) as ReferenceManifest;
-    const verifyReference = async () => {
-      for (const [name, digest] of Object.entries(manifest.qualified.files)) {
-        const actual = createHash('sha256')
-          .update(await readFile(resolve(manifest.qualified.directory, name)))
-          .digest('hex');
-        expect(actual, `Managed reference artifact ${name}`).toBe(digest);
-      }
-      expect(
-        createHash('sha256')
-          .update(await readFile(manifest.toolchain.dotnet))
-          .digest('hex'),
-      ).toBe(manifest.toolchain.sha256);
-    };
-    await verifyReference();
+    const reference = await logixReference();
     const listener = createServer();
     listener.listen(0, '127.0.0.1');
     await once(listener, 'listening');
@@ -79,18 +47,20 @@ for (const direct of [false, true]) {
     listener.close();
     await once(listener, 'close');
     const peer = spawn(
-      manifest.toolchain.dotnet,
+      reference.dotnet,
       [
-        resolve(manifest.qualified.directory, 'TemplatePeer.dll'),
+        resolve(reference.directory, 'TemplatePeer.dll'),
         String(port),
         '--scale',
         '--fault-stdin',
       ],
       {
         stdio: ['pipe', 'pipe', 'pipe'],
-        env: { ...process.env, DOTNET_CLI_TELEMETRY_OPTOUT: '1' },
+        env: reference.env,
+        cwd: reference.directory,
       },
     );
+    const retire = observeReference(peer, 8000);
     let output = '';
     const errors: string[] = [];
     const operations: Operation[] = [];
@@ -387,7 +357,7 @@ for (const direct of [false, true]) {
         {
           expectedRevision: authority.revision,
           reason: 'Owned software has no physical outputs',
-          evidence: { port, fixtureCohort: manifest.qualified.cohort },
+          evidence: { port, fixtureCohort: reference.cohort },
         },
       );
       const route = await api(
@@ -701,35 +671,16 @@ for (const direct of [false, true]) {
       expect(errors).toEqual([]);
       await writeFile(
         testInfo.outputPath('logix-governed-operations.json'),
-        JSON.stringify(
-          { cohort: manifest.qualified.cohort, operations },
-          null,
-          2,
-        ),
+        JSON.stringify({ cohort: reference.cohort, operations }, null, 2),
       );
     } finally {
-      peer.stdin.end();
-      if (peer.exitCode === null && peer.signalCode === null) {
-        const exited = once(peer, 'exit');
-        peer.kill('SIGINT');
-        const timer = new AbortController();
-        try {
-          const status = await Promise.race([
-            exited,
-            delay(8000, undefined, { signal: timer.signal }).then(() => {
-              peer.kill('SIGKILL');
-              throw new Error(
-                'Managed reference did not join its input/network owners',
-              );
-            }),
-          ]);
-          expect(status[0]).toBe(0);
-        } finally {
-          timer.abort();
-        }
-      }
+      await retire();
+      expect(
+        output.split(/\r?\n/).filter((line) => line === 'STOPPED'),
+      ).toHaveLength(1);
       await writeFile(testInfo.outputPath('logix-owned-reference.log'), output);
-      await verifyReference();
+      const retired = await logixReference();
+      expect(retired.cohort).toBe(reference.cohort);
     }
   });
 }

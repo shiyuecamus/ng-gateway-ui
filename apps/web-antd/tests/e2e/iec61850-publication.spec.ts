@@ -19,6 +19,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { expect } from '@playwright/test';
 
 import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
+import { startReference } from './reference-peer';
 
 const root = '/engineering/iec61850';
 const fixturePath = resolve(
@@ -426,29 +427,25 @@ async function startPeer(
   const binary = process.env.NG_IEC61850_ENGINEERING_PEER_BIN;
   if (!binary) throw new Error('Missing pinned independent engineering peer');
   const python = process.env.NG_IEC61850_NAMED_TYPE_PYTHON;
-  if (nestedArrays && !python)
-    throw new Error('Nested array peer requires the independent BER decoder');
-  const command = python ?? binary;
-  const arguments_ = python
-    ? [
-        '-B',
-        resolve(
-          import.meta.dirname,
-          '../../../../../ng-gateway-protocols/iec61850/tests/fixtures/run_named_type_proxy.py',
-        ),
-        '--peer-bin',
-        binary,
-        '--edition',
-        'ed21',
-        '--port',
-        String(port),
-        '--no-data-reference',
-        ...(nestedArrays ? ['--nested-arrays'] : []),
-      ]
-    : ['ed21', String(port), 'no-data-reference'];
-  const peer = spawn(command, arguments_, {
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  if (!python) throw new Error('Missing independent BER decoder');
+  const peer = startReference(
+    'mms',
+    python,
+    resolve(
+      import.meta.dirname,
+      '../../../../../ng-gateway-protocols/iec61850/tests/fixtures/run_named_type_proxy.py',
+    ),
+    [
+      '--peer-bin',
+      binary,
+      '--edition',
+      'ed21',
+      '--port',
+      String(port),
+      '--no-data-reference',
+      ...(nestedArrays ? ['--nested-arrays'] : []),
+    ],
+  );
   let output = '';
   let errors = '';
   peer.stdout?.on('data', (chunk) => {

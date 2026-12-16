@@ -1,15 +1,100 @@
-"""Read gateway clock evidence through an independent FreeOpcUa client."""
+"""Verify gateway clocks and scoped control through an independent FreeOpcUa client."""
 
 import asyncio
 import json
+import re
 import sys
 import time
 
+import asyncua
 from asyncua import Client, ua
+from asyncua.ua.ua_binary import struct_to_binary
+
+
+async def control(endpoint, namespace, path, mode):
+    """Observe node scope through the independent client. Never retry a write."""
+    if namespace != "urn:ng:iec:points" or path != "tb-iec-loopback/TB IEC IED/trip":
+        raise ValueError("Unexpected IEC control fixture")
+    async with Client(endpoint, timeout=10) as client:
+        index = await client.get_namespace_index(namespace)
+        if index == 0:
+            raise ValueError("Application namespace cannot be the standard namespace")
+        node = client.get_node(ua.NodeId(path, index))
+        attributes = [ua.AttributeIds.NodeId, ua.AttributeIds.AccessLevel,
+                      ua.AttributeIds.UserAccessLevel, ua.AttributeIds.Value]
+        values = await node.read_attributes(attributes)
+        if len(values) != len(attributes):
+            raise RuntimeError("Incomplete OPC UA Read response")
+        statuses = [item.StatusCode.value for item in values]
+        # The control is write-only. Browse proves its name and identity without relying
+        # on access to the Value attribute. The single service result proves write access.
+        cursor = client.nodes.objects
+        trail = []
+        for name in ["NG-Gateway", *path.split("/")]:
+            refs = await cursor.get_children_descriptions()
+            named = [ref for ref in refs if ref.BrowseName.Name == name
+                     and ref.BrowseName.NamespaceIndex == index]
+            if mode == "absent" and name == "trip":
+                if named:
+                    raise RuntimeError("A revoked node is still browseable")
+                break
+            if len(named) != 1:
+                raise RuntimeError(f"Ambiguous control path at {name}: {len(named)}")
+            reference = named[0]
+            if reference.NodeId.NamespaceIndex != index:
+                raise RuntimeError("Browse left the assigned point namespace")
+            cursor = client.get_node(reference.NodeId)
+            trail.append(name)
+        result = dict(namespace=namespace, node=path, index=index, mode=mode, statuses=statuses,
+                      browse=trail, writeResults=[], valueMask=None)
+        if mode == "absent":
+            if statuses != [ua.StatusCodes.BadNodeIdUnknown] * len(attributes):
+                raise RuntimeError(f"Revoked control node is visible: {statuses}")
+        else:
+            if cursor.nodeid.Identifier != path or reference.NodeClass != ua.NodeClass.Variable:
+                raise RuntimeError("Browse did not resolve the selected control variable")
+            if statuses != [ua.StatusCodes.BadUserAccessDenied] * len(attributes):
+                raise RuntimeError(f"Write-only node Read policy changed: {statuses}")
+            if mode == "write":
+                write = ua.WriteValue()
+                write.NodeId = node.nodeid
+                write.AttributeId = ua.AttributeIds.Value
+                # FreeOpcUa normally supplies a Good status. This server permits Value alone.
+                write.Value = ua.DataValue(ua.Variant(True, ua.VariantType.Boolean), StatusCode_=None)
+                result["valueMask"] = struct_to_binary(write.Value)[0]
+                if result["valueMask"] != 1:
+                    raise RuntimeError("Expected a Value-only OPC UA Write")
+                print("OPC UA Read", json.dumps(result), file=sys.stderr, flush=True)
+                parameters = ua.WriteParameters()
+                parameters.NodesToWrite = [write]
+                responses = await client.uaclient.write(parameters)
+                result["writeResults"] = [item.value for item in responses]
+                print("OPC UA Write", json.dumps(result["writeResults"]), file=sys.stderr, flush=True)
+                if result["writeResults"] != [ua.StatusCodes.Good]:
+                    raise RuntimeError(f"Control not acknowledged: {result['writeResults']}")
+        print(json.dumps(result), flush=True)
 
 
 async def probe():
     endpoint, namespace, path, freshness = sys.argv[1:]
+    if not sys.flags.isolated or not sys.dont_write_bytecode or sys.prefix == sys.base_prefix:
+        raise RuntimeError("The independent peer requires an isolated -I -B virtual environment")
+    print("NG_REFERENCE", json.dumps({
+        "entry": sys.executable, "prefix": sys.prefix, "version": sys.version.split()[0],
+        "cacheTag": sys.implementation.cache_tag, "isolated": bool(sys.flags.isolated),
+        "noBytecode": sys.dont_write_bytecode, "library": asyncua.__version__,
+        "modules": [asyncua.__file__, sys.modules["asyncua.client.client"].__file__,
+                    sys.modules["asyncua.server.server"].__file__],
+    }), file=sys.stderr, flush=True)
+    target = re.fullmatch(r"opc\.tcp://127\.0\.0\.1:([1-9][0-9]{0,4})/", endpoint)
+    if not target or int(target.group(1)) > 65535:
+        raise ValueError("Only the owned loopback OPC UA server is permitted")
+    if freshness in {"absent", "present", "write"}:
+        await asyncio.wait_for(control(endpoint, namespace, path, freshness), timeout=25)
+        return
+    if (freshness not in {"current", "stale"} or namespace != "urn:ng:time:points"
+            or path != "time-semantics-native/Clock provenance oracle/steady-value"):
+        raise ValueError("Unexpected time observation")
     deadline = time.monotonic() + 20
     last_error = None
     while time.monotonic() < deadline:

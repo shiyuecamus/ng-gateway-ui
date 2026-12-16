@@ -1,22 +1,22 @@
 import type { MonitorPointEntry, MonitorServerMessage } from '@vben/types';
 
-import type { NorthwardSample } from './mqtt-time-peer';
+import type { NorthwardSample } from './mosquitto';
 
 import { Buffer } from 'node:buffer';
-import { execFile, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { resolve } from 'node:path';
 import process from 'node:process';
-import { promisify } from 'node:util';
 
 import { expect } from '@playwright/test';
 
 import { channelCreateRequest } from '../../src/api/core/channel-update';
 import { BrokerTimePeers } from './broker-time-peer';
 import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
-import { MqttTimePeer } from './mqtt-time-peer';
+import { Mosquitto } from './mosquitto';
+import { probeReference } from './reference-peer';
 
 for (const protocol of ['modbus', 'iec104'] as const) {
   const suppliedTime = protocol === 'iec104';
@@ -37,7 +37,7 @@ for (const protocol of ['modbus', 'iec104'] as const) {
     if (!binary || !probePython)
       throw new Error('Missing independent native protocol tools');
     test.setTimeout(300_000);
-    const brokerPeers = BrokerTimePeers.fromEnvironment();
+    const brokerPeers = BrokerTimePeers.fromEnvironment(protocol);
     let port: number | undefined;
     if (suppliedTime) {
       const listener = createServer();
@@ -62,7 +62,7 @@ for (const protocol of ['modbus', 'iec104'] as const) {
           throw new Error('Peer evidence exceeded its byte limit');
         output += data.toString();
       });
-    const broker = new MqttTimePeer();
+    const broker = new Mosquitto(protocol);
     const samples: MonitorPointEntry[] = [];
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
@@ -333,19 +333,8 @@ for (const protocol of ['modbus', 'iec104'] as const) {
         device_ids: null,
         priority: 0,
       });
-      await expect
-        .poll(
-          () =>
-            broker
-              .observations()
-              .some((entry) => entry.sample.freshness === 'current'),
-          { timeout: 20_000 },
-        )
-        .toBe(true);
-      const publication = broker
-        .observations()
-        .find((entry) => entry.sample.freshness === 'current');
-      if (!publication?.sample.dataTime)
+      const publication = await broker.telemetry('current');
+      if (!publication.sample.dataTime)
         throw new Error('Missing real MQTT data-time evidence');
       expect(publication.ts).toBe(Date.parse(publication.sample.dataTime.time));
       expect(publication.sample.sourceTime).toBe(first.source_time);
@@ -423,16 +412,16 @@ for (const protocol of ['modbus', 'iec104'] as const) {
       async function uaFacts(freshness: 'current' | 'stale') {
         if (!probePython)
           throw new Error('Missing independent OPC UA client environment');
-        const result = await promisify(execFile)(
+        const result = await probeReference(
+          'opcua-time',
           probePython,
+          resolve(import.meta.dirname, 'fixtures/opcua_time_probe.py'),
           [
-            resolve(import.meta.dirname, 'fixtures/opcua_time_probe.py'),
             `opc.tcp://127.0.0.1:${uaPort}/`,
             'urn:ng:time:points',
             'time-semantics-native/Clock provenance oracle/steady-value',
             freshness,
           ],
-          { timeout: 30_000, maxBuffer: 256 * 1024, encoding: 'utf8' },
         );
         return JSON.parse(result.stdout) as {
           metadata: Pick<NorthwardSample, 'receivedTime' | 'sourceTime'>;
@@ -498,20 +487,7 @@ for (const protocol of ['modbus', 'iec104'] as const) {
         Date.parse(stale.received_time),
       );
       expect(stale.state_changed_at).not.toBe(stale.received_time);
-      await expect
-        .poll(
-          () =>
-            broker
-              .observations()
-              .some((entry) => entry.sample.freshness === 'stale'),
-          { timeout: 20_000 },
-        )
-        .toBe(true);
-      const stalePublication = broker
-        .observations()
-        .find((entry) => entry.sample.freshness === 'stale');
-      if (!stalePublication)
-        throw new Error('Missing real MQTT freshness evidence');
+      const stalePublication = await broker.telemetry('stale');
       expect(stalePublication.sample.receivedTime).toBe(stale.received_time);
       expect(stalePublication.sample.sourceTime).toBe(stale.source_time);
       expect(stalePublication.ts).toBe(Date.parse(stale.state_changed_at));
@@ -554,11 +530,14 @@ for (const protocol of ['modbus', 'iec104'] as const) {
         try {
           await brokerPeers?.resume();
         } finally {
-          await broker.stop();
-          if (peer.exitCode === null && peer.signalCode === null) {
-            const exit = once(peer, 'exit');
-            peer.kill('SIGTERM');
-            await exit;
+          try {
+            await broker.stop();
+          } finally {
+            if (peer.exitCode === null && peer.signalCode === null) {
+              const exit = once(peer, 'exit');
+              peer.kill('SIGTERM');
+              await exit;
+            }
           }
         }
       }

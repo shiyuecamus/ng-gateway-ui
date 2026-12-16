@@ -1,14 +1,13 @@
 import type { ControlHistoryPageView } from '../../src/api/generated/control-history-page-view';
 
-import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
-import { once } from 'node:events';
-import { createServer } from 'node:net';
+import process from 'node:process';
 
 import { expect } from '@playwright/test';
 
 import { channelCreateRequest } from '../../src/api/core/channel-update';
 import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
+import { startNativePeer, withholdWriteAcknowledgement } from './modbus-peer';
 
 test('real Modbus control evidence is discoverable and an unresolved operation stays visible', async ({
   gateway,
@@ -16,77 +15,27 @@ test('real Modbus control evidence is discoverable and an unresolved operation s
   request,
 }) => {
   test.setTimeout(120_000);
-  const registers = new Uint16Array(16);
-  const writes: { address: number; value: number }[] = [];
-  const sockets = new Set<import('node:net').Socket>();
-  let disconnectNextWrite = false;
-  const peer = createServer((socket) => {
-    sockets.add(socket);
-    socket.on('close', () => sockets.delete(socket));
-    socket.on('error', () => socket.destroy());
-    let pending = Buffer.alloc(0);
-    socket.on('data', (chunk) => {
-      pending = Buffer.concat([pending, chunk]);
-      while (pending.length >= 7) {
-        const length = pending.readUInt16BE(4);
-        if (pending.readUInt16BE(2) !== 0 || length < 2 || length > 253) {
-          socket.destroy();
-          return;
-        }
-        const frameLength = 6 + length;
-        if (pending.length < frameLength) return;
-        const frame = pending.subarray(0, frameLength);
-        pending = pending.subarray(frameLength);
-        const functionCode = frame[7];
-        if (frame.length < 12 || functionCode === undefined) {
-          socket.destroy();
-          return;
-        }
-        const address = frame.readUInt16BE(8);
-        const quantity = frame.readUInt16BE(10);
-        let response: Buffer;
-        if (
-          functionCode === 3 &&
-          quantity > 0 &&
-          address + quantity <= registers.length
-        ) {
-          response = Buffer.alloc(2 + quantity * 2);
-          response[0] = 3;
-          response[1] = quantity * 2;
-          for (let index = 0; index < quantity; index += 1) {
-            response.writeUInt16BE(
-              registers[address + index] ?? 0,
-              2 + index * 2,
-            );
-          }
-        } else if (functionCode === 6 && address < registers.length) {
-          registers[address] = quantity;
-          writes.push({ address, value: quantity });
-          if (disconnectNextWrite) {
-            disconnectNextWrite = false;
-            socket.destroy();
-            return;
-          }
-          response = frame.subarray(7, 12);
-        } else {
-          response = Buffer.from([functionCode | 0x80, 2]);
-        }
-        const reply = Buffer.alloc(7 + response.length);
-        frame.copy(reply, 0, 0, 4);
-        reply.writeUInt16BE(response.length + 1, 4);
-        reply[6] = frame[6] ?? 1;
-        response.copy(reply, 7);
-        socket.write(reply);
-      }
-      if (pending.length > 1024) socket.destroy();
-    });
-  });
-  peer.listen(0, '127.0.0.1');
-  await once(peer, 'listening');
-  const address = peer.address();
-  if (!address || typeof address === 'string')
-    throw new Error('No Modbus peer port');
+  const binary = process.env.NG_MODBUS_REFERENCE_PEER;
+  if (!binary) throw new Error('Missing independent libmodbus peer');
+  const peer = startNativePeer(binary);
+  let relay:
+    | Awaited<ReturnType<typeof withholdWriteAcknowledgement>>
+    | undefined;
+  const writes = () =>
+    peer
+      .rows()
+      .filter((row) => row.function === 6)
+      .map((row) => ({
+        address: row.address,
+        value: row.quantityOrValue,
+        count: row.writes,
+      }));
   try {
+    relay = await withholdWriteAcknowledgement(await peer.ready(), {
+      address: 0,
+      value: 234,
+    });
+    const address = { port: relay.port };
     const { token, password } = await initializeAdmin(request, gateway);
     await installNativeArtifact(
       request,
@@ -279,7 +228,8 @@ test('real Modbus control evidence is discoverable and an unresolved operation s
         { timeout: 10_000 },
       )
       .toBe('serviceAccepted');
-    expect(writes).toEqual([{ address: 0, value: 123 }]);
+    await expect.poll(writes).toEqual([{ address: 0, value: 123, count: 1 }]);
+    expect(relay.withheld()).toBe(0);
     const lookup = new URL('/api/control/operations/by-key', gateway.origin);
     const auth = {
       Authorization: `Bearer ${token}`,
@@ -295,7 +245,6 @@ test('real Modbus control evidence is discoverable and an unresolved operation s
     const lookupBody = await lookupResponse.json();
     expect(lookupBody.data.operation.operation_id).toBe(accepted.operation_id);
 
-    disconnectNextWrite = true;
     const uncertain = await write(234);
     const unresolvedPath = `/control/operations/${uncertain.operation_id}`;
     await expect
@@ -350,10 +299,12 @@ test('real Modbus control evidence is discoverable and an unresolved operation s
       unresolvedPath,
     );
     expect(afterRetired.events).toEqual(original.events);
-    expect(writes).toEqual([
-      { address: 0, value: 123 },
-      { address: 0, value: 234 },
-    ]);
+    const issued = [
+      { address: 0, value: 123, count: 1 },
+      { address: 0, value: 234, count: 2 },
+    ];
+    expect(relay.withheld()).toBe(1);
+    await expect.poll(writes).toEqual(issued);
     const pending: ControlHistoryPageView = await api(
       request,
       gateway,
@@ -402,7 +353,18 @@ test('real Modbus control evidence is discoverable and an unresolved operation s
     await expect(
       page.getByText('结果未知。请核实现场', { exact: false }),
     ).toBeVisible();
-    expect(registers[0]).toBe(234);
+    await expect.poll(relay.recoveredWord).toBe(234);
+    expect(
+      peer
+        .rows()
+        .some(
+          (row) =>
+            row.function === 3 &&
+            row.address === 0 &&
+            row.quantityOrValue === 1 &&
+            row.writes === 2,
+        ),
+    ).toBe(true);
     await page
       .getByRole('checkbox', { name: /我已核实这里显示的原操作目标/ })
       .check();
@@ -457,10 +419,13 @@ test('real Modbus control evidence is discoverable and an unresolved operation s
     await expect(
       page.locator('code').filter({ hasText: accepted.operation_id }),
     ).toBeVisible();
+    expect(writes()).toEqual(issued);
+    expect(relay.withheld()).toBe(1);
   } finally {
-    const closed = once(peer, 'close');
-    for (const socket of sockets) socket.destroy();
-    peer.close();
-    await closed;
+    try {
+      await relay?.stop();
+    } finally {
+      await peer.stop();
+    }
   }
 });

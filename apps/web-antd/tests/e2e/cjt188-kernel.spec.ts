@@ -1,6 +1,5 @@
 import type { Buffer } from 'node:buffer';
 
-import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { writeFile } from 'node:fs/promises';
@@ -11,6 +10,7 @@ import { expect } from '@playwright/test';
 import { actionCreateRequest } from '../../src/api/core/action-configuration';
 import { channelCreateRequest } from '../../src/api/core/channel-update';
 import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
+import { startReference } from './reference-peer';
 
 const peerPath = process.env.NG_CJT188_REFERENCE_PEER;
 test.skip(
@@ -30,9 +30,12 @@ for (const profile of [
   }, testInfo) => {
     test.setTimeout(120_000);
     if (!peerPath) throw new Error('Missing independent CJ/T188 peer');
-    const peer = spawn('python3', ['-u', peerPath, '--profile', profile], {
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
+    const peer = startReference(
+      'cjt188',
+      process.env.NG_GATEWAY_MANUAL_PYTHON,
+      peerPath,
+      ['--profile', profile],
+    );
     let output = '';
     peer.stdout.on('data', (value: Buffer) => {
       output += value.toString();

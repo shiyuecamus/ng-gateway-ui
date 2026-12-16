@@ -1,13 +1,8 @@
-import type { Socket } from 'node:net';
-
 import type { DeviceUpdateRequest } from '../../src/api/generated/device-update-request';
 import type { PointUpdateRequest } from '../../src/api/generated/point-update-request';
 
-import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
-import { once } from 'node:events';
 import { stat, writeFile } from 'node:fs/promises';
-import { createConnection, createServer } from 'node:net';
 import { resolve } from 'node:path';
 import process from 'node:process';
 
@@ -25,66 +20,13 @@ import {
   loginAdmin,
   test,
 } from './gateway';
-import { startNativePeer } from './modbus-peer';
+import { startNativePeer, withholdWriteAcknowledgement } from './modbus-peer';
 
 const peerPath = process.env.NG_MODBUS_REFERENCE_PEER;
 test.skip(
   !peerPath,
   'Requires the digest-qualified independent native libmodbus peer',
 );
-
-async function withholdWriteAcknowledgement(peerPort: number) {
-  const sockets = new Set<Socket>();
-  let withheld = 0;
-  const server = createServer((client) => {
-    const upstream = createConnection(peerPort, '127.0.0.1');
-    sockets.add(client);
-    sockets.add(upstream);
-    for (const [socket, other] of [
-      [client, upstream],
-      [upstream, client],
-    ] as const) {
-      socket.once('close', () => {
-        sockets.delete(socket);
-        other.destroy();
-      });
-      socket.once('error', () => socket.destroy());
-    }
-    client.pipe(upstream);
-    let pending = Buffer.alloc(0);
-    upstream.on('data', (data: Buffer) => {
-      pending = Buffer.concat([pending, data]);
-      while (pending.length >= 6) {
-        const payload = pending.readUInt16BE(4);
-        if (payload < 2 || payload > 254) {
-          upstream.destroy(new Error('Invalid reply from the native peer'));
-          return;
-        }
-        const length = 6 + payload;
-        if (pending.length < length) return;
-        const frame = pending.subarray(0, length);
-        pending = pending.subarray(length);
-        // The actual native library has completed its register mutation here.
-        if (frame[7] === 6) withheld++;
-        else client.write(frame);
-      }
-    });
-  });
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const bound = server.address();
-  if (!bound || typeof bound === 'string') throw new Error('No relay port');
-  return {
-    port: bound.port,
-    withheld: () => withheld,
-    async stop() {
-      const closed = once(server, 'close');
-      server.close();
-      for (const socket of sockets) socket.destroy();
-      await closed;
-    },
-  };
-}
 
 for (const order of [0, 1]) {
   test(`Modbus order ${order} closes native collection, governed point/action writes and readbacks`, async ({
@@ -618,7 +560,7 @@ for (const interruption of ['crash', 'timeout'] as const) {
       | Awaited<ReturnType<typeof withholdWriteAcknowledgement>>
       | undefined;
     try {
-      relay = await withholdWriteAcknowledgement(await peer.ready());
+      relay = await withholdWriteAcknowledgement(await peer.ready(), 'hold');
       const { password, token } = await initializeAdmin(request, gateway);
       await installNativeArtifact(
         request,
@@ -841,8 +783,11 @@ for (const interruption of ['crash', 'timeout'] as const) {
         pending.items.map((row: { operation_id: string }) => row.operation_id),
       ).toEqual([issued.operation_id]);
     } finally {
-      await relay?.stop();
-      await peer.stop();
+      try {
+        await relay?.stop();
+      } finally {
+        await peer.stop();
+      }
     }
   });
 }

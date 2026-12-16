@@ -3,25 +3,31 @@ import type { APIRequestContext, TestInfo } from '@playwright/test';
 import type { MonitorPointEntry } from '@vben/types';
 
 import type { Gateway } from './gateway';
-import type { NorthwardSample } from './mqtt-time-peer';
+import type { NorthwardSample } from './mosquitto';
 
 import { execFile } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import process from 'node:process';
 import { promisify } from 'node:util';
 
-import { expect } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 
 import { api, installNativeArtifact } from './gateway';
+import { probeReference } from './reference-peer';
 
 type Broker = 'kafka' | 'pulsar';
 type Format = 'envelope_json' | 'kv' | 'mapped_json' | 'timeseries_rows';
 type Sample = NorthwardSample & { ts_ms?: number };
 
 interface RecordEvidence {
+  acknowledgedMessageId?: string;
   body: unknown;
+  headers?: [string, string][];
+  messageId?: string;
+  offset?: number;
+  partition?: number;
   brokerTimeMs: number;
   key: string;
   observedAtMs: number;
@@ -39,8 +45,81 @@ interface ProbeEvidence {
   records: RecordEvidence[];
 }
 
+function clientVersion(broker: Broker) {
+  const name = broker === 'kafka' ? 'kafka-python' : 'pulsar-client';
+  const pins = readFileSync(
+    resolve(import.meta.dirname, 'fixtures/broker-time-requirements.txt'),
+    'utf8',
+  )
+    .split(/\r?\n/)
+    .filter((pin) => pin.startsWith(`${name}==`));
+  if (pins.length !== 1 || !pins[0])
+    throw new Error(`Ambiguous client pin for ${broker}`);
+  return pins[0].slice(name.length + 2);
+}
+
+function validateTransport(
+  evidence: ProbeEvidence,
+  broker: Broker,
+  expected: string[],
+) {
+  expect(evidence.broker).toBe(broker);
+  expect(evidence.clientVersion).toBe(clientVersion(broker));
+  expect(expected).toHaveLength(4);
+  expect(evidence.expectedTopics).toEqual(expected.toSorted());
+  expect(evidence.matchedTopics).toEqual(expected.toSorted());
+  expect(evidence.records.length).toBeGreaterThan(0);
+  expect(evidence.records.length).toBeLessThanOrEqual(512);
+  const seen = new Set<string>();
+  for (const record of evidence.records) {
+    expect(expected).toContain(record.topic);
+    expect(record.key).toBe(record.properties.device_id);
+    expect(record.properties.ts_origin).toBe('batch');
+    expect(record.brokerTimeMs).toBe(Number(record.properties.ts_ms));
+    expect(record.brokerTimeMs).toBeGreaterThan(0);
+    if (broker === 'kafka') {
+      if (
+        !record.headers ||
+        !Number.isSafeInteger(record.partition) ||
+        !Number.isSafeInteger(record.offset)
+      )
+        throw new Error('Missing Kafka transport identity');
+      expect(record.partition).toBeGreaterThanOrEqual(0);
+      expect(record.offset).toBeGreaterThanOrEqual(0);
+      expect(record.timestampType).toBe(0);
+      expect(record.headers).toHaveLength(
+        Object.keys(record.properties).length,
+      );
+      expect(Object.fromEntries(record.headers)).toEqual(record.properties);
+    } else {
+      expect(record.messageId).toBeTruthy();
+      expect(record.acknowledgedMessageId).toBe(record.messageId);
+      expect(record.publishTimeMs).toBeGreaterThan(0);
+    }
+    const identity = JSON.stringify([
+      record.topic,
+      record.partition,
+      record.offset,
+      record.messageId,
+    ]);
+    if (seen.has(identity))
+      throw new Error('Duplicate broker transport identity');
+    seen.add(identity);
+  }
+}
+
 /** Real transport peers remain opt-in and reject incomplete fixture configuration. */
 export class BrokerTimePeers {
+  private readonly phases = new Map<
+    string,
+    {
+      exit?: number;
+      image: string;
+      restart?: string;
+      start: string;
+      stop?: string;
+    }
+  >();
   private readonly stopped = new Set<string>();
 
   private readonly topics: Record<Broker, Map<string, Format>> = {
@@ -50,27 +129,50 @@ export class BrokerTimePeers {
 
   private constructor(
     private readonly python: string,
+    private readonly run: string,
+    private readonly owner: string,
     private readonly connections: Record<
       Broker,
       { container: string; url: string }
     >,
   ) {}
 
-  static fromEnvironment(): BrokerTimePeers | undefined {
+  static fromEnvironment(
+    protocol: 'iec104' | 'modbus',
+  ): BrokerTimePeers | undefined {
     const settings = [
       process.env.NG_TIME_BROKER_PYTHON,
       process.env.NG_TIME_KAFKA_BOOTSTRAP,
       process.env.NG_TIME_KAFKA_CONTAINER,
       process.env.NG_TIME_PULSAR_URL,
       process.env.NG_TIME_PULSAR_CONTAINER,
+      protocol === 'modbus'
+        ? process.env.NG_TIME_MODBUS_TOPIC_ID
+        : process.env.NG_TIME_IEC104_TOPIC_ID,
+      process.env.NG_TIME_BROKER_OWNER,
     ];
     if (settings.every((value) => !value)) return;
-    const [python, kafka, kafkaContainer, pulsar, pulsarContainer] = settings;
-    if (!python || !kafka || !kafkaContainer || !pulsar || !pulsarContainer)
-      throw new Error(
-        'Real broker verification requires all five fixture settings',
-      );
-    return new BrokerTimePeers(python, {
+    const [python, kafka, kafkaContainer, pulsar, pulsarContainer, run, owner] =
+      settings;
+    if (
+      !python ||
+      !kafka ||
+      !kafkaContainer ||
+      !pulsar ||
+      !pulsarContainer ||
+      !run ||
+      !owner ||
+      !/^[0-9a-f]{32}$/.test(run) ||
+      !/^[0-9a-f]{32}$/.test(owner) ||
+      !/^127\.0\.0\.1:\d{1,5}$/.test(kafka) ||
+      !/^pulsar:\/\/127\.0\.0\.1:\d{1,5}$/.test(pulsar) ||
+      ![kafkaContainer, pulsarContainer].every((id) =>
+        /^[a-f0-9]{64}$/.test(id),
+      ) ||
+      kafkaContainer === pulsarContainer
+    )
+      throw new Error('Missing or invalid isolated broker bindings');
+    return new BrokerTimePeers(python, run, owner, {
       kafka: { url: kafka, container: kafkaContainer },
       pulsar: { url: pulsar, container: pulsarContainer },
     });
@@ -83,7 +185,7 @@ export class BrokerTimePeers {
     token: string,
     deviceId: number,
   ) {
-    const run = randomUUID().replaceAll('-', '');
+    const { run } = this;
     for (const broker of ['kafka', 'pulsar'] as const) {
       await installNativeArtifact(
         request,
@@ -185,21 +287,28 @@ export class BrokerTimePeers {
   /** Only explicitly labelled, owned timestamp fixtures may be stopped. */
   async interrupt() {
     for (const { container } of Object.values(this.connections)) {
-      const result = await promisify(execFile)('docker', [
-        'inspect',
-        container,
-      ]);
-      const [inspected] = JSON.parse(result.stdout);
-      expect(inspected.Config.Labels['io.ng-gateway.time-fixture']).toBe(
-        'timestamp-semantics',
-      );
+      const inspected = await this.inspect(container);
       expect(inspected.State.Running).toBe(true);
+      this.phases.set(container, {
+        image: inspected.Image,
+        start: inspected.State.StartedAt,
+      });
     }
     for (const { container } of Object.values(this.connections)) {
       this.stopped.add(container);
       await promisify(execFile)('docker', ['stop', '--time', '20', container], {
         timeout: 30_000,
       });
+      const stopped = await this.inspect(container);
+      const phase = this.phases.get(container);
+      if (!phase) throw new Error('No original broker');
+      expect(stopped.Image).toBe(phase.image);
+      expect(stopped.State.StartedAt).toBe(phase.start);
+      expect(stopped.State.Running).toBe(false);
+      expect(stopped.State.OOMKilled).toBe(false);
+      expect([0, 143]).toContain(stopped.State.ExitCode);
+      phase.stop = stopped.State.FinishedAt;
+      phase.exit = stopped.State.ExitCode;
     }
   }
 
@@ -210,17 +319,34 @@ export class BrokerTimePeers {
     testInfo: TestInfo,
     resumedAt?: number,
   ) {
+    if (freshness === 'stale') {
+      const directory = process.env.NG_GATEWAY_TIME_RECOVERY;
+      if (!directory || !resumedAt)
+        throw new Error('Missing broker recovery destination');
+      await writeFile(
+        resolve(directory, `${this.run}.json`),
+        JSON.stringify({
+          journey: test.info().testId,
+          run: this.run,
+          owner: this.owner,
+          resumedAt,
+          stateChangedAt: oracle.state_changed_at,
+          phases: Object.fromEntries(this.phases),
+        }),
+        { flag: 'wx', mode: 0o600 },
+      );
+    }
     for (const broker of ['kafka', 'pulsar'] as const) {
-      const result = await promisify(execFile)(
+      const result = await probeReference(
+        broker,
         this.python,
+        resolve(import.meta.dirname, 'fixtures/broker_time_probe.py'),
         [
-          resolve(import.meta.dirname, 'fixtures/broker_time_probe.py'),
           broker,
           this.connections[broker].url,
           freshness,
           ...this.topics[broker].keys(),
         ],
-        { timeout: 60_000, maxBuffer: 4 * 1024 * 1024, encoding: 'utf8' },
       ).catch(async (error: Error & { stderr?: string; stdout?: string }) => {
         await writeFile(
           testInfo.outputPath(`northward-${broker}-${freshness}-failure.json`),
@@ -249,7 +375,7 @@ export class BrokerTimePeers {
         testInfo.outputPath(`northward-${broker}-${freshness}.json`),
         JSON.stringify(evidence, null, 2),
       );
-      expect(evidence.matchedTopics).toEqual(evidence.expectedTopics);
+      validateTransport(evidence, broker, [...this.topics[broker].keys()]);
       for (const [topic, format] of this.topics[broker]) {
         const record = evidence.records.find(
           (entry) =>
@@ -260,11 +386,6 @@ export class BrokerTimePeers {
         );
         if (!record)
           throw new Error(`No ${freshness} transport record for ${topic}`);
-        expect(record.properties.ts_origin).toBe('batch');
-        expect(record.brokerTimeMs).toBe(Number(record.properties.ts_ms));
-        expect(record.key).toBe(record.properties.device_id);
-        if (broker === 'kafka') expect(record.timestampType).toBe(0);
-        else expect(record.publishTimeMs).toBeGreaterThan(0);
         const samples = canonicalSamples(record.body);
         expect(samples).toHaveLength(1);
         const sample = samples[0];
@@ -344,6 +465,7 @@ export class BrokerTimePeers {
   /** Preserve broker storage across restart and confirm protocol readiness. */
   async resume() {
     if (this.stopped.size === 0) return;
+    for (const id of this.stopped) await this.inspect(id);
     await promisify(execFile)('docker', ['start', ...this.stopped], {
       timeout: 15_000,
     });
@@ -362,8 +484,28 @@ export class BrokerTimePeers {
           { timeout: 90_000, intervals: [1000, 2000] },
         )
         .toBe('healthy');
+      const resumed = await this.inspect(container);
+      const phase = this.phases.get(container);
+      if (!phase) throw new Error('Missing broker startup phase');
+      expect(resumed.Image).toBe(phase.image);
+      expect(resumed.State.Running).toBe(true);
+      expect(resumed.State.StartedAt).not.toBe(phase.start);
+      phase.restart = resumed.State.StartedAt;
       this.stopped.delete(container);
     }
+  }
+
+  private async inspect(container: string) {
+    const result = await promisify(execFile)('docker', ['inspect', container], {
+      timeout: 15_000,
+    });
+    const [inspected] = JSON.parse(result.stdout);
+    expect(inspected.Id).toBe(container);
+    expect(inspected.Config.Labels['io.ng-gateway.time-fixture']).toBe(
+      'timestamp-semantics',
+    );
+    expect(inspected.Config.Labels['io.ng-gateway.owner']).toBe(this.owner);
+    return inspected;
   }
 }
 

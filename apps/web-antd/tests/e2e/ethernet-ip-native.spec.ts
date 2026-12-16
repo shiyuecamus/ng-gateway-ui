@@ -4,14 +4,13 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { writeFile } from 'node:fs/promises';
 import { createConnection, createServer } from 'node:net';
-import process from 'node:process';
-import { setTimeout as delay } from 'node:timers/promises';
 
 import { expect } from '@playwright/test';
 
 import { actionCreateRequest } from '../../src/api/core/action-configuration';
 import { channelCreateRequest } from '../../src/api/core/channel-update';
 import { CipTimeoutBridge } from './ethernet-ip-bridge';
+import { observeReference, scalarReference } from './ethernet-ip-reference';
 import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
 
 type CompletionEvent = {
@@ -25,20 +24,13 @@ type CompletionEvent = {
 };
 
 for (const direct of [false, true]) {
-  const binary = direct
-    ? process.env.NG_EIP_DIRECT_REFERENCE_PEER
-    : process.env.NG_EIP_REFERENCE_PEER;
   test(`EtherNet/IP native ${direct ? 'direct' : 'UCMM slot zero'} collection and governed controls through Core/UI`, async ({
     gateway,
     page,
     request,
   }, testInfo) => {
-    test.skip(
-      !binary,
-      'Requires the pinned explicitly qualified native libplctag fixture',
-    );
     test.setTimeout(180_000);
-    if (!binary) throw new Error('Missing native CIP fixture');
+    const binary = await scalarReference(direct);
     const listener = createServer();
     listener.listen(0, '127.0.0.1');
     await once(listener, 'listening');
@@ -61,6 +53,7 @@ for (const direct of [false, true]) {
       ],
       { stdio: ['ignore', 'pipe', 'pipe'] },
     );
+    const retire = observeReference(peer, 5000);
     let output = '';
     const errors: string[] = [];
     const records: unknown[] = [];
@@ -812,22 +805,8 @@ for (const direct of [false, true]) {
       } catch (error) {
         bridgeFailure = error;
       }
-      if (peer.exitCode === null && peer.signalCode === null) {
-        const exited = once(peer, 'exit');
-        peer.kill('SIGINT');
-        const timer = new AbortController();
-        try {
-          await Promise.race([
-            exited,
-            delay(5000, undefined, { signal: timer.signal }).then(() => {
-              peer.kill('SIGKILL');
-              throw new Error('Native peer normal shutdown timed out');
-            }),
-          ]);
-        } finally {
-          timer.abort();
-        }
-      }
+      await retire();
+      expect(await scalarReference(direct)).toBe(binary);
       await writeFile(
         testInfo.outputPath('ethernet-ip-native-peer.log'),
         output,

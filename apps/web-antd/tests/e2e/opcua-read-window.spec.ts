@@ -1,7 +1,6 @@
 import type { MonitorPointEntry, MonitorServerMessage } from '@vben/types';
 
 import { Buffer } from 'node:buffer';
-import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
@@ -13,6 +12,7 @@ import { expect } from '@playwright/test';
 
 import { channelCreateRequest } from '../../src/api/core/channel-update';
 import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
+import { startReference } from './reference-peer';
 
 for (const mode of ['readWindow', 'tooManyOperations'] as const) {
   test(`OPC UA ${mode} retains a bounded original Read journey`, async ({
@@ -32,14 +32,11 @@ for (const mode of ['readWindow', 'tooManyOperations'] as const) {
       throw new Error('Missing owned peer port');
     listener.close();
     await once(listener, 'close');
-    const peer = spawn(
+    const peer = startReference(
+      'opcua-server',
       python,
-      [
-        resolve(import.meta.dirname, 'fixtures/opcua_subscription_peer.py'),
-        String(address.port),
-        mode,
-      ],
-      { stdio: ['ignore', 'pipe', 'pipe'] },
+      resolve(import.meta.dirname, 'fixtures/opcua_subscription_peer.py'),
+      [String(address.port), mode],
     );
     let output = '';
     let admin: string | undefined;

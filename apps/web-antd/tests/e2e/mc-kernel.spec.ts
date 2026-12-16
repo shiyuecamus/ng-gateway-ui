@@ -1,6 +1,5 @@
 import type { Buffer } from 'node:buffer';
 
-import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -13,12 +12,10 @@ import { expect } from '@playwright/test';
 import { actionCreateRequest } from '../../src/api/core/action-configuration';
 import { channelCreateRequest } from '../../src/api/core/channel-update';
 import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
+import { startReference } from './reference-peer';
 
 const peerBinary = process.env.NG_MC_REFERENCE_PEER;
-test.skip(
-  !peerBinary,
-  'Requires the independently source-pinned Mitsubishi manual peer',
-);
+test.skip(!peerBinary, 'Requires the pinned MC server and manual 1E fixture');
 
 for (const [series, frame] of [
   ['a', '1e'],
@@ -42,16 +39,26 @@ for (const [series, frame] of [
     const port = address.port;
     listener.close();
     await once(listener, 'close');
-    const peer = spawn('python3', ['-u', peerBinary, '--port', String(port)], {
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
+    const peer = startReference(
+      'mc',
+      process.env.NG_MC_REFERENCE_PYTHON,
+      peerBinary,
+      ['--frame', frame, '--port', String(port)],
+    );
+    const closed = once(peer, 'close');
     let output = '';
     peer.stdout.on('data', (value: Buffer) => {
       output += value.toString();
     });
-    peer.stderr.on('data', (value: Buffer) => {
-      output += value.toString();
-    });
+    // Only complete stdout records are events. The supervisor captures stderr independently.
+    const messages = () =>
+      output
+        .split('\n')
+        .slice(0, -1)
+        .filter((line) => line.startsWith('EVENT '))
+        .map((line) => JSON.parse(line.slice(6)));
+    const recordedWrites = () =>
+      messages().filter((row) => [0x14_01, 0x14_02].includes(row.command));
     let completed = false;
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
@@ -114,7 +121,7 @@ for (const [series, frame] of [
       expect(channel).toBeTruthy();
       await api(request, gateway, token, 'POST', '/device', {
         channel_id: channel.id,
-        device_name: 'Independent Mitsubishi manual PLC',
+        device_name: 'Independent MC test station',
         device_type: 'independent-peer',
         driver_config: {},
       });
@@ -326,7 +333,7 @@ for (const [series, frame] of [
         '/control/authorities',
         {
           authorityId,
-          label: 'Owned independent Mitsubishi manual memory fixture',
+          label: 'Isolated MC device memory',
         },
       );
       await api(
@@ -338,7 +345,13 @@ for (const [series, frame] of [
         {
           expectedRevision: authority.revision,
           reason: 'Independent fixture has no physical outputs',
-          evidence: { source: 'SHA-pinned Mitsubishi manual reference', port },
+          evidence: {
+            source:
+              frame === '1e'
+                ? 'SH-080008-AB and VirtualMelsecR memory'
+                : 'VirtualMelsecR SLMP server',
+            port,
+          },
         },
       );
       const route = await api(
@@ -363,7 +376,7 @@ for (const [series, frame] of [
         `/control/routes/${device.id}/verify`,
         {
           expectedRevision: route.revision,
-          reason: 'Owned local Mitsubishi manual fixture route',
+          reason: 'Isolated MC test route',
           evidence: { port },
         },
       );
@@ -465,15 +478,7 @@ for (const [series, frame] of [
       );
       expect(duplicate.operation_id).toBe(written.operation_id);
       await expect(wordRow).toContainText('30');
-      const writeCount = () =>
-        output
-          .split('\n')
-          .filter(
-            (line) =>
-              line.startsWith('EVENT ') &&
-              [0x14_01, 0x14_02].includes(JSON.parse(line.slice(6)).command),
-          ).length;
-      const writesBefore = writeCount();
+      await expect.poll(() => recordedWrites().length).toBe(3);
       const fractional = await request.post(
         `${gateway.origin}/api/point/write`,
         {
@@ -490,7 +495,7 @@ for (const [series, frame] of [
         },
       );
       expect(fractional.status(), await fractional.text()).toBe(422);
-      expect(writeCount()).toBe(writesBefore);
+      expect(recordedWrites()).toHaveLength(3);
       await writeFile(
         testInfo.outputPath('mc-governed-operations.json'),
         JSON.stringify(records, null, 2),
@@ -524,10 +529,9 @@ for (const [series, frame] of [
         .toBe('Disconnected');
       completed = true;
     } finally {
-      const exited =
-        peer.exitCode === null ? once(peer, 'exit') : Promise.resolve();
-      if (peer.exitCode === null) peer.kill('SIGTERM');
-      await exited;
+      if (peer.exitCode === null && peer.signalCode === null)
+        peer.kill('SIGTERM');
+      await closed;
       expect(peer.exitCode).toBe(0);
       const final = output
         .split('\n')
@@ -536,6 +540,21 @@ for (const [series, frame] of [
         const memory = JSON.parse(final?.slice(6) ?? '{}');
         expect(memory.d100).toBe(15);
         expect(memory.activeConnections).toBe(0);
+        expect(output.endsWith('\n')).toBe(true);
+        const requests = messages();
+        expect(requests.length).toBeGreaterThan(0);
+        expect(requests.every((row) => row.family === frame)).toBe(true);
+        const writes = recordedWrites();
+        expect(writes).toHaveLength(3);
+        expect(writes.map((row) => row.status === 0)).toEqual([
+          true,
+          true,
+          false,
+        ]);
+        if (frame !== '1e')
+          expect(
+            writes.every((row) => row.implementation === 'virtualmelsecr'),
+          ).toBe(true);
       }
       await writeFile(testInfo.outputPath('mc-independent-peer.log'), output);
     }

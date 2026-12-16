@@ -1,5 +1,4 @@
 import { Buffer } from 'node:buffer';
-import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { writeFile } from 'node:fs/promises';
@@ -13,6 +12,7 @@ import { expect } from '@playwright/test';
 import { actionCreateRequest } from '../../src/api/core/action-configuration';
 import { channelCreateRequest } from '../../src/api/core/channel-update';
 import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
+import { startReference } from './reference-peer';
 
 for (const mode of [
   'capacity',
@@ -41,14 +41,11 @@ for (const mode of [
     const port = address.port;
     listener.close();
     await once(listener, 'close');
-    const peer = spawn(
+    const peer = startReference(
+      'opcua-server',
       python,
-      [
-        resolve(import.meta.dirname, 'fixtures/opcua_subscription_peer.py'),
-        String(port),
-        mode,
-      ],
-      { stdio: ['ignore', 'pipe', 'pipe'] },
+      resolve(import.meta.dirname, 'fixtures/opcua_subscription_peer.py'),
+      [String(port), mode],
     );
     let output = '';
     const records = () =>
