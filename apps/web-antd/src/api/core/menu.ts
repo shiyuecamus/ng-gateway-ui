@@ -1,6 +1,7 @@
 import type { RouteRecordStringComponent } from '@vben/types';
 
 import { requestClient } from '#/api/request';
+import { prepareMenuIcons } from '#/shared/icons/catalog';
 
 export namespace MenuApi {
   export const base = '/menu';
@@ -12,14 +13,16 @@ export namespace MenuApi {
  * 获取用户所有菜单
  */
 export async function getAllMenusApi() {
-  return requestClient.get<RouteRecordStringComponent[]>(MenuApi.all);
+  return prepareMenuIcons(
+    await requestClient.get<RouteRecordStringComponent[]>(MenuApi.all),
+  );
 }
 
 /**
  * 获取用户所有可访问菜单
  */
 export async function getAccessableMenus() {
-  return requestClient.get<Array<RouteRecordStringComponent>>(
-    MenuApi.accessable,
+  return prepareMenuIcons(
+    await requestClient.get<RouteRecordStringComponent[]>(MenuApi.accessable),
   );
 }

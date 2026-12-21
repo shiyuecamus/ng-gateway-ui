@@ -3,6 +3,8 @@ import type {
   VbenAdminProAppConfigRaw,
 } from '@vben/types/global';
 
+import { gatewayApiRoot } from '@vben/utils';
+
 /**
  * 由 vite-inject-app-config 注入的全局配置
  */
@@ -22,10 +24,16 @@ export function useAppConfig(
   } = config;
 
   const applicationConfig: ApplicationConfig = {
-    apiURL: VITE_GLOB_API_URL,
+    apiURL: import.meta.env.NG_GATEWAY
+      ? gatewayApiRoot(VITE_GLOB_API_URL)
+      : VITE_GLOB_API_URL,
     auth: {},
   };
-  if (VITE_GLOB_AUTH_DINGDING_CORP_ID && VITE_GLOB_AUTH_DINGDING_CLIENT_ID) {
+  if (
+    !import.meta.env.NG_GATEWAY &&
+    VITE_GLOB_AUTH_DINGDING_CORP_ID &&
+    VITE_GLOB_AUTH_DINGDING_CLIENT_ID
+  ) {
     applicationConfig.auth.dingding = {
       clientId: VITE_GLOB_AUTH_DINGDING_CLIENT_ID,
       corpId: VITE_GLOB_AUTH_DINGDING_CORP_ID,

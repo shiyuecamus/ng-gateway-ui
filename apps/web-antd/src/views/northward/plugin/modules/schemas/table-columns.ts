@@ -80,7 +80,7 @@ export function useColumns(
         options: [
           {
             code: 'uninstall',
-            icon: 'entypo:uninstall',
+            icon: 'lucide:package-minus',
             tooltip: $t('common.uninstall'),
             danger: true,
             disabled: (row: PluginGridRow) => row.source !== 1,

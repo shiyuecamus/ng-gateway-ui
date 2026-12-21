@@ -61,6 +61,7 @@
     "search": "Search icon..."
   },
   "jsonViewer": {
+    "failed": "Copy failed. Select the text to copy it manually.",
     "copy": "Copy",
     "copied": "Copied"
   },

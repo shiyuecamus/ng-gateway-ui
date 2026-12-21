@@ -3,7 +3,11 @@ import type { Component } from 'vue';
 
 import { computed } from 'vue';
 
-import { IconDefault, IconifyIcon } from '@vben-core/icons';
+import {
+  IconDefault,
+  IconifyIcon,
+  supportsRemoteIcons,
+} from '@vben-core/icons';
 import {
   isFunction,
   isHttpUrl,
@@ -18,7 +22,7 @@ const props = defineProps<{
 }>();
 
 const isRemoteIcon = computed(() => {
-  return isString(props.icon) && isHttpUrl(props.icon);
+  return supportsRemoteIcons && isString(props.icon) && isHttpUrl(props.icon);
 });
 
 const isComponent = computed(() => {

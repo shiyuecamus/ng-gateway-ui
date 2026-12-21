@@ -1,4 +1,9 @@
-export * from './create-icon';
+import { Icon } from '@iconify/vue';
+
+import { iconFactory } from './create-icon';
+
+export const createIconifyIcon = iconFactory(Icon);
+export const supportsRemoteIcons = true;
 
 export * from './lucide';
 

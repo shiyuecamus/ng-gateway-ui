@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { MenuRecordRaw } from '@vben/types';
 
-import { nextTick, onMounted, ref, shallowRef, watch } from 'vue';
+import { computed, nextTick, onMounted, ref, shallowRef, watch } from 'vue';
 import { useRouter } from 'vue-router';
 
 import { SearchX, X } from '@vben/icons';
@@ -27,13 +27,26 @@ const props = withDefaults(
 const emit = defineEmits<{ close: [] }>();
 
 const router = useRouter();
-const searchHistory = useLocalStorage<MenuRecordRaw[]>(
+const savedHistory = useLocalStorage<MenuRecordRaw[]>(
   `__search-history-${location.hostname}__`,
   [],
 );
 const activeIndex = ref(-1);
 const searchItems = shallowRef<MenuRecordRaw[]>([]);
 const searchResults = ref<MenuRecordRaw[]>([]);
+
+// Stored menu objects can outlive both the user session and the UI version.
+const searchHistory = computed(() => {
+  if (!import.meta.env.NG_GATEWAY) return savedHistory.value;
+  if (!Array.isArray(savedHistory.value)) return [];
+  const current = new Map(
+    traverseTreeValues(searchItems.value, (item) => [item.path, item] as const),
+  );
+  return savedHistory.value.flatMap((saved) => {
+    const item = current.get(saved?.path);
+    return item && !isHttpUrl(item.path) ? [item] : [];
+  });
+});
 
 const handleSearch = useThrottleFn(search, 200);
 
@@ -98,7 +111,7 @@ async function handleEnter() {
   }
   const to = result[index];
   if (to) {
-    searchHistory.value = uniqueByField([...searchHistory.value, to], 'path');
+    savedHistory.value = uniqueByField([...searchHistory.value, to], 'path');
     handleClose();
     await nextTick();
     if (isHttpUrl(to.path)) {
@@ -149,7 +162,7 @@ function removeItem(index: number) {
   if (props.keyword) {
     searchResults.value.splice(index, 1);
   } else {
-    searchHistory.value.splice(index, 1);
+    savedHistory.value = searchHistory.value.filter((_, i) => i !== index);
   }
   activeIndex.value = Math.max(activeIndex.value - 1, 0);
   scrollIntoView();
@@ -208,9 +221,13 @@ onMounted(() => {
       name: $t(item?.name),
     };
   });
-  if (searchHistory.value.length > 0) {
-    searchResults.value = searchHistory.value;
-  }
+  watch(
+    searchHistory,
+    (items) => {
+      if (!props.keyword) searchResults.value = [...items];
+    },
+    { immediate: true },
+  );
   // enter search
   onKeyStroke('Enter', handleEnter);
   // Monitor keyboard arrow keys

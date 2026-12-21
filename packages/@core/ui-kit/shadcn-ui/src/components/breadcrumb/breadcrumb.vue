@@ -63,10 +63,11 @@ function handleClick(path?: string) {
             </div>
             <BreadcrumbLink
               v-else-if="index !== breadcrumbs.length - 1"
-              href="javascript:void 0"
+              as="button"
+              type="button"
               @click.stop="handleClick(item.path)"
             >
-              <div class="flex-center">
+              <span class="flex-center">
                 <VbenIcon
                   v-if="showIcon"
                   :class="{ 'size-5': item.isHome }"
@@ -74,10 +75,10 @@ function handleClick(path?: string) {
                   class="mr-1 size-4"
                 />
                 {{ item.title }}
-              </div>
+              </span>
             </BreadcrumbLink>
             <BreadcrumbPage v-else>
-              <div class="flex-center">
+              <span class="flex-center">
                 <VbenIcon
                   v-if="showIcon"
                   :class="{ 'size-5': item.isHome }"
@@ -85,7 +86,7 @@ function handleClick(path?: string) {
                   class="mr-1 size-4"
                 />
                 {{ item.title }}
-              </div>
+              </span>
             </BreadcrumbPage>
             <BreadcrumbSeparator
               v-if="index < breadcrumbs.length - 1 && !item.isHome"

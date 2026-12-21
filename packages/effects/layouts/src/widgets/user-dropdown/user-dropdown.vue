@@ -192,7 +192,13 @@ if (enableShortcutKey.value) {
     <DropdownMenuTrigger ref="refTrigger" :disabled="props.trigger === 'hover'">
       <div class="hover:bg-accent ml-1 mr-2 cursor-pointer rounded-full p-1.5">
         <div class="hover:text-accent-foreground flex-center">
-          <VbenAvatar :alt="text" :src="avatar" class="size-8" dot />
+          <VbenAvatar
+            :alt="text"
+            :src="avatar"
+            :fallback-src="preferences.app.defaultAvatar"
+            class="size-8"
+            dot
+          />
         </div>
       </div>
     </DropdownMenuTrigger>
@@ -202,6 +208,7 @@ if (enableShortcutKey.value) {
           <VbenAvatar
             :alt="text"
             :src="avatar"
+            :fallback-src="preferences.app.defaultAvatar"
             class="size-12"
             dot
             dot-class="bottom-0 right-1 border-2 size-4 bg-green-500"

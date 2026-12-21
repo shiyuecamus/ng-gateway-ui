@@ -150,8 +150,14 @@ async function loadApplicationPlugins(
     },
 
     {
-      condition: injectAppLoading,
-      plugins: async () => [await viteInjectAppLoadingPlugin(!!isBuild, env)],
+      condition: !!injectAppLoading,
+      plugins: async () => [
+        await viteInjectAppLoadingPlugin(
+          !!isBuild,
+          env,
+          injectAppLoading === 'module',
+        ),
+      ],
     },
     {
       condition: license,

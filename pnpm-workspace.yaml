@@ -35,6 +35,7 @@ catalog:
   '@faker-js/faker': ^9.9.0
   '@iconify/json': ^2.2.432
   '@iconify/tailwind': ^1.2.0
+  '@iconify/utils': 3.1.0
   '@iconify/vue': ^5.0.0
   '@intlify/core-base': ^11.2.8
   '@intlify/unplugin-vue-i18n': ^6.0.8
@@ -88,6 +89,7 @@ catalog:
   country-state-city: ^3.0.0
   cross-env: ^10.1.0
   cspell: ^9.6.2
+  css-tree: 3.1.0
   cssnano: ^7.1.2
   cz-git: ^1.12.0
   czg: ^1.12.0
@@ -139,6 +141,7 @@ catalog:
   nitropack: ^2.13.1
   nprogress: ^0.2.0
   ora: ^8.2.0
+  parse5: 7.3.0
   pinia: ^3.0.4
   pinia-plugin-persistedstate: ^4.7.1
   pkg-types: ^2.3.0

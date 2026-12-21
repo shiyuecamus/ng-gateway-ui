@@ -4,7 +4,7 @@ import type { VNode } from 'vue';
 import { computed, ref, useAttrs, watch, watchEffect } from 'vue';
 
 import { usePagination } from '@vben/hooks';
-import { EmptyIcon, Grip, listIcons } from '@vben/icons';
+import { EmptyIcon, Grip, listIcons, supportsRemoteIcons } from '@vben/icons';
 import { $t } from '@vben/locales';
 
 import {
@@ -78,7 +78,12 @@ const innerIcons = ref<string[]>([]);
 watchDebounced(
   () => props.prefix,
   async (prefix) => {
-    if (prefix && prefix !== 'svg' && props.autoFetchApi) {
+    if (
+      supportsRemoteIcons &&
+      prefix &&
+      prefix !== 'svg' &&
+      props.autoFetchApi
+    ) {
       innerIcons.value = await fetchIconsData(prefix);
     }
   },
@@ -89,6 +94,7 @@ const currentList = computed(() => {
   try {
     if (props.prefix) {
       if (
+        supportsRemoteIcons &&
         props.prefix !== 'svg' &&
         props.autoFetchApi &&
         props.icons.length === 0

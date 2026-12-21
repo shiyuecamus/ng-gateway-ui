@@ -61,6 +61,7 @@
     "search": "搜索图标..."
   },
   "jsonViewer": {
+    "failed": "复制失败，请选中文本手动复制。",
     "copy": "复制",
     "copied": "已复制"
   },

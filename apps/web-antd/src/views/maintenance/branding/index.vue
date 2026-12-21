@@ -12,17 +12,15 @@ import {
   uploadBrandingFavicon,
   uploadBrandingLogo,
 } from '#/api';
+import {
+  fallbackLogo,
+  fetchBrandingPublic,
+  setRuntimeFavicon,
+} from '#/shared/branding';
 
 import { buildBrandingFormSchema } from './modules/schemas';
 
 defineOptions({ name: 'MaintenanceBranding' });
-
-type BrandingPublicConfig = {
-  faviconUrl: string;
-  logoUrl: string;
-  title: string;
-  updatedAt?: null | string;
-};
 
 const MAX_LOGO_BYTES = 10 * 1024 * 1024;
 const MAX_FAVICON_BYTES = 256 * 1024;
@@ -109,8 +107,11 @@ const [Form, formApi] = useVbenForm({
       message.success($t('common.action.saveSuccess'));
       try {
         await refreshPreview();
-      } catch {
-        // If refresh fails, keep the saved state and allow user to continue.
+      } catch (error) {
+        console.warn(
+          'Branding persisted but the preview could not be refreshed',
+          error,
+        );
       }
     } finally {
       loading.value = false;
@@ -122,42 +123,6 @@ const cacheBust = computed(() => {
   const v = lastUpdatedAtMs.value;
   return Number.isFinite(v) && v > 0 ? v : Date.now();
 });
-
-function setRuntimeFavicon(href: string) {
-  try {
-    const head = document.head || document.querySelectorAll('head')[0];
-    const existing =
-      (document.querySelector('link[rel="icon"]') as HTMLLinkElement | null) ??
-      (document.querySelector(
-        'link[rel="shortcut icon"]',
-      ) as HTMLLinkElement | null);
-    const link = existing ?? document.createElement('link');
-    link.rel = 'icon';
-    link.href = href;
-    if (!existing) head.append(link);
-  } catch {
-    // ignore
-  }
-}
-
-async function fetchBrandingPublic() {
-  // NOTE:
-  // In some environments (reverse proxy / service worker / cache layer), this request may hang.
-  // We must ensure the page can recover and release the loading state.
-  const timeoutMs = 5000;
-  const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const resp = await fetch('/branding.json', {
-      cache: 'no-store',
-      signal: controller.signal,
-    });
-    if (!resp.ok) throw new Error(`branding.json http ${resp.status}`);
-    return (await resp.json()) as BrandingPublicConfig;
-  } finally {
-    window.clearTimeout(timer);
-  }
-}
 
 async function refreshPreview() {
   const branding = await fetchBrandingPublic();
@@ -211,7 +176,8 @@ async function refreshPreview() {
       name: branding.title,
     },
     logo: {
-      source: logoUrlWithBust ?? '/static/logo.png',
+      source: logoUrlWithBust ?? fallbackLogo,
+      sourceDark: '',
     },
   });
 }

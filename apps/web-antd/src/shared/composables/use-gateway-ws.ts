@@ -90,6 +90,7 @@ export function useGatewayWs<
     wsStatus.value = 'CONNECTING';
     try {
       const endpoint = options.endpoint;
+      const url = buildWsUrl(endpoint);
       const input: AuthTicketRequest = { endpoint };
       const ticket = await requestClient.post<AuthTicketView>(
         '/auth/ws-ticket',
@@ -97,7 +98,7 @@ export function useGatewayWs<
       );
       if (attempt !== generation || !requested || !accessStore.accessToken)
         return;
-      const current = new WebSocket(buildWsUrl(options.endpoint), [
+      const current = new WebSocket(url, [
         ticket.protocol,
         ticket.ticket_protocol,
       ]);

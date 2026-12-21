@@ -25,10 +25,7 @@ function handleClick(index: number, path?: string) {
         :key="`${item.path}-${item.title}-${index}`"
       >
         <li>
-          <a
-            href="javascript:void 0"
-            @click.stop="handleClick(index, item.path)"
-          >
+          <button type="button" @click.stop="handleClick(index, item.path)">
             <span class="flex-center z-10 h-full">
               <VbenIcon
                 v-if="showIcon"
@@ -43,7 +40,7 @@ function handleClick(index: number, path?: string) {
                 >{{ item.title }}
               </span>
             </span>
-          </a>
+          </button>
         </li>
       </template>
     </TransitionGroup>
@@ -54,56 +51,56 @@ li {
   @apply h-7;
 }
 
-li a {
+li button {
   @apply relative mr-9 flex h-7 items-center bg-accent py-0 pl-[5px] pr-2 text-[13px] text-muted-foreground;
 }
 
-li a > span {
+li button > span {
   @apply -ml-3;
 }
 
-li:first-child a > span {
+li:first-child button > span {
   @apply -ml-1;
 }
 
-li:first-child a {
+li:first-child button {
   @apply rounded-[4px_0_0_4px] pl-[15px];
 }
 
-li:first-child a::before {
+li:first-child button::before {
   @apply border-none;
 }
 
-li:last-child a {
+li:last-child button {
   @apply rounded-[0_4px_4px_0] pr-[15px];
 }
 
-li:last-child a::after {
+li:last-child button::after {
   @apply border-none;
 }
 
-li a::before,
-li a::after {
+li button::before,
+li button::after {
   @apply absolute top-0 h-0 w-0 border-[.875rem] border-solid border-accent content-[''];
 }
 
-li a::before {
+li button::before {
   @apply -left-7 z-10 border-l-transparent;
 }
 
-li a::after {
+li button::after {
   @apply left-full border-transparent border-l-accent;
 }
 
-li:not(:last-child) a:hover {
+li:not(:last-child) button:hover {
   @apply bg-accent-hover;
 }
 
-li:not(:last-child) a:hover::before {
+li:not(:last-child) button:hover::before {
   @apply border-accent-hover border-l-transparent;
 }
 
-li:not(:last-child) a:hover::after {
+li:not(:last-child) button:hover::after {
   @apply border-l-accent-hover;
 }
 </style>

@@ -30,9 +30,15 @@ const workspaceRoot = resolve(import.meta.dirname, '../../../../..');
 const uiStore = resolve(
   process.env.NG_UI_ARTIFACT_STORE ?? resolve(workspaceRoot, 'target/e2e-ui'),
 );
+const uiMode = process.env.NG_TEST_UI_MODE ?? 'filesystem';
+if (uiMode !== 'filesystem' && uiMode !== 'embedded') {
+  throw new Error('NG_TEST_UI_MODE must be filesystem or embedded');
+}
 
 /** A fresh real binary, SQLite database and production UI for each journey. */
 export interface Gateway {
+  uiMode: 'embedded' | 'filesystem';
+  uiTree: string;
   origin: string;
   directory: string;
   launchDirectory: string;
@@ -197,7 +203,8 @@ export const test = base.extend<{
         ),
     );
     await access(validator);
-    await access(resolve(uiStore, 'CURRENT'));
+    const selection = await readFile(resolve(uiStore, 'CURRENT'), 'utf8');
+    const uiTree = selection.trim();
     const listener = createServer();
     listener.listen(0, '127.0.0.1');
     await once(listener, 'listening');
@@ -242,7 +249,7 @@ port = ${port}
 workers = 2
 [web.ui]
 enabled = true
-mode = "filesystem"
+mode = "${uiMode}"
 filesystem_root = ${JSON.stringify(uiStore)}
 [web.authentication]
 request_timeout_ms = 15000
@@ -342,6 +349,8 @@ login_burst = 128
         ),
       );
       await use({
+        uiMode,
+        uiTree,
         origin,
         directory,
         launchDirectory,

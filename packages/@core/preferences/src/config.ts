@@ -15,8 +15,9 @@ const defaultPreferences: Preferences = {
     contentPaddingLeft: 0,
     contentPaddingRight: 0,
     contentPaddingTop: 0,
-    defaultAvatar:
-      'https://unpkg.com/@vbenjs/static-source@0.1.7/source/avatar-v1.webp',
+    defaultAvatar: import.meta.env.NG_GATEWAY
+      ? ''
+      : 'https://unpkg.com/@vbenjs/static-source@0.1.7/source/avatar-v1.webp',
     defaultHomePath: '/home',
     dynamicTitle: true,
     enableCheckUpdates: true,
@@ -42,7 +43,9 @@ const defaultPreferences: Preferences = {
   },
   copyright: {
     companyName: 'Shiyuecamus',
-    companySiteLink: 'https://github.com/shiyuecamus/ng-gateway',
+    companySiteLink: import.meta.env.NG_GATEWAY
+      ? ''
+      : 'https://github.com/shiyuecamus/ng-gateway',
     date: '2025',
     enable: true,
     icp: '',
@@ -65,7 +68,9 @@ const defaultPreferences: Preferences = {
   logo: {
     enable: true,
     fit: 'contain',
-    source: 'https://unpkg.com/@vbenjs/static-source@0.1.7/source/logo-v1.webp',
+    source: import.meta.env.NG_GATEWAY
+      ? ''
+      : 'https://unpkg.com/@vbenjs/static-source@0.1.7/source/logo-v1.webp',
   },
   navigation: {
     accordion: true,

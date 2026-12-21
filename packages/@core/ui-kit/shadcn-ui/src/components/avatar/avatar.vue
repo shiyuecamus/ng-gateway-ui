@@ -9,7 +9,9 @@ import type { CSSProperties } from 'vue';
 
 import type { ClassType } from '@vben-core/typings';
 
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
+
+import { UserRound } from '@vben-core/icons';
 
 import { Avatar, AvatarFallback, AvatarImage } from '../../ui';
 
@@ -18,6 +20,7 @@ interface Props extends AvatarFallbackProps, AvatarImageProps, AvatarRootProps {
   class?: ClassType;
   dot?: boolean;
   dotClass?: ClassType;
+  fallbackSrc?: string;
   fit?: 'contain' | 'cover' | 'fill' | 'none' | 'scale-down';
   size?: number;
 }
@@ -42,6 +45,30 @@ const imageStyle = computed<CSSProperties>(() => {
   return {};
 });
 
+// A failed personal image gets one fallback. Brand logos do not opt in.
+const failed = ref(false);
+watch(
+  () => props.src,
+  () => {
+    failed.value = false;
+  },
+);
+const source = computed(() =>
+  (failed.value || !props.src) && props.fallbackSrc
+    ? props.fallbackSrc
+    : props.src,
+);
+
+function onImageStatus(status: string) {
+  if (
+    status === 'error' &&
+    props.fallbackSrc &&
+    source.value !== props.fallbackSrc
+  ) {
+    failed.value = true;
+  }
+}
+
 const text = computed(() => {
   return props.alt.slice(-2).toUpperCase();
 });
@@ -63,8 +90,17 @@ const rootStyle = computed(() => {
     class="relative flex flex-shrink-0 items-center"
   >
     <Avatar :class="props.class" class="size-full">
-      <AvatarImage :alt="alt" :src="src" :style="imageStyle" />
-      <AvatarFallback>{{ text }}</AvatarFallback>
+      <AvatarImage
+        :key="source"
+        :alt="alt"
+        :src="source"
+        :style="imageStyle"
+        @loading-status-change="onImageStatus"
+      />
+      <AvatarFallback>
+        <UserRound v-if="fallbackSrc" role="img" :aria-label="alt" />
+        <template v-else>{{ text }}</template>
+      </AvatarFallback>
     </Avatar>
     <span
       v-if="dot"

@@ -20,6 +20,7 @@
   "module": "./dist/index.mjs",
   "exports": {
     ".": {
+      "ng-gateway": "./src/offline.ts",
       "types": "./src/index.ts",
       "development": "./src/index.ts",
       "default": "./dist/index.mjs"

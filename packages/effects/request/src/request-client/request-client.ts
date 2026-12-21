@@ -2,7 +2,12 @@ import type { AxiosInstance, AxiosResponse } from 'axios';
 
 import type { RequestClientConfig, RequestClientOptions } from './types';
 
-import { bindMethods, isString, merge } from '@vben/utils';
+import {
+  bindMethods,
+  isString,
+  merge,
+  requireGatewayEndpoint,
+} from '@vben/utils';
 
 import axios from 'axios';
 import qs from 'qs';
@@ -146,6 +151,17 @@ class RequestClient {
     url: string,
     config: RequestClientConfig,
   ): Promise<T> {
+    if (import.meta.env.NG_GATEWAY) {
+      const root = this.instance.defaults.baseURL;
+      if (!root) throw new TypeError('Missing gateway API root');
+      requireGatewayEndpoint(
+        root,
+        this.instance.getUri({
+          baseURL: config.baseURL ?? root,
+          url: config.url ?? url,
+        }),
+      );
+    }
     // Keep the original rejection, including HTTP status, headers and response data.
     const response: AxiosResponse<T> = await this.instance({
       url,

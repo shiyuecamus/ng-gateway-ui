@@ -236,7 +236,7 @@ interface ApplicationPluginOptions extends CommonPluginOptions {
    * 是否注入应用加载动画
    * @default true
    */
-  injectAppLoading?: boolean;
+  injectAppLoading?: 'module' | boolean;
   /**
    * 是否注入全局 SCSS
    * @default true

@@ -3,6 +3,8 @@ import type { AxiosRequestHeaders, InternalAxiosRequestConfig } from 'axios';
 import type { RequestClient } from '../request-client';
 import type { SseRequestOptions } from '../types';
 
+import { requireGatewayEndpoint } from '@vben/utils';
+
 /**
  * SSE模块
  */
@@ -36,6 +38,9 @@ class SSE {
     requestOptions?: SseRequestOptions,
   ) {
     const baseUrl = this.client.getBaseUrl() || '';
+
+    const endpoint = safeJoinUrl(baseUrl, url);
+    if (import.meta.env.NG_GATEWAY) requireGatewayEndpoint(baseUrl, endpoint);
 
     let axiosConfig: InternalAxiosRequestConfig<any> = {
       url,
@@ -87,7 +92,11 @@ class SSE {
       body: bodyInit,
     };
 
-    const response = await fetch(safeJoinUrl(baseUrl, url), requestInit);
+    if (import.meta.env.NG_GATEWAY) {
+      requestInit.mode = 'same-origin';
+      requestInit.redirect = 'error';
+    }
+    const response = await fetch(endpoint, requestInit);
     if (!response.ok) {
       throw new Error(`HTTP error! status: ${response.status}`);
     }

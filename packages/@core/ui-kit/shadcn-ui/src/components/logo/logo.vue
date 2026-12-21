@@ -44,7 +44,6 @@ defineOptions({
 
 const props = withDefaults(defineProps<Props>(), {
   collapsed: false,
-  href: 'javascript:void 0',
   logoSize: 32,
   src: '',
   srcDark: '',
@@ -67,7 +66,8 @@ const logoSrc = computed(() => {
 
 <template>
   <div :class="theme" class="flex h-full items-center text-lg">
-    <a
+    <component
+      :is="href ? 'a' : 'span'"
       :class="$attrs.class"
       :href="href"
       class="flex h-full items-center gap-2 overflow-hidden px-3 text-lg leading-normal transition-all duration-500"
@@ -87,6 +87,6 @@ const logoSrc = computed(() => {
           </span>
         </slot>
       </template>
-    </a>
+    </component>
   </div>
 </template>

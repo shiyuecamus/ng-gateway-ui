@@ -232,8 +232,19 @@ setupVbenVxeTable({
           .filter((opt) => opt.show !== false);
 
         function renderBtn(opt: Recordable<any>, listen = true) {
+          const caption =
+            opt['aria-label'] ||
+            opt.text ||
+            (isString(opt.tooltip) ? opt.tooltip : opt.tooltip?.title) ||
+            ($te(`common.${opt.code}`) ? $t(`common.${opt.code}`) : opt.code);
           const iconVNode = opt.icon
-            ? h(IconifyIcon, { class: 'size-5', icon: opt.icon })
+            ? h(
+                IconifyIcon,
+                { class: 'size-5', icon: opt.icon },
+                {
+                  default: () => (opt.text ? null : h('span', caption)),
+                },
+              )
             : null;
 
           // Render button content: icon and optional text
@@ -246,6 +257,7 @@ setupVbenVxeTable({
             {
               ...props,
               ...objectOmit(opt, ['tooltip', 'dropdown', 'text']),
+              'aria-label': caption,
               icon: undefined,
               onClick: listen
                 ? () =>

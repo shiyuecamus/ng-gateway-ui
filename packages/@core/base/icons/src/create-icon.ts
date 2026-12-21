@@ -1,14 +1,15 @@
+import type { Component } from 'vue';
+
 import { defineComponent, h } from 'vue';
 
-import { Icon } from '@iconify/vue';
-
-function createIconifyIcon(icon: string) {
-  return defineComponent({
-    name: `Icon-${icon}`,
-    setup(props, { attrs }) {
-      return () => h(Icon, { icon, ...props, ...attrs });
-    },
-  });
+/** Bind the named components and the renderer to the same icon source. */
+export function iconFactory(renderer: Component) {
+  return (icon: string) =>
+    defineComponent({
+      name: `Icon-${icon}`,
+      inheritAttrs: false,
+      setup(_, { attrs }) {
+        return () => h(renderer, { ...attrs, icon });
+      },
+    });
 }
-
-export { createIconifyIcon };

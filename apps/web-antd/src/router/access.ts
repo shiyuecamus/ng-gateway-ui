@@ -1,3 +1,5 @@
+import type { Router, RouteRecordRaw } from 'vue-router';
+
 import type {
   ComponentRecordType,
   GenerateMenuAndRoutesOptions,
@@ -5,6 +7,8 @@ import type {
 
 import { generateAccessible } from '@vben/access';
 import { preferences } from '@vben/preferences';
+import { useTabbarStore } from '@vben/stores';
+import { traverseTreeValues } from '@vben/utils';
 
 import { message } from 'ant-design-vue';
 
@@ -14,15 +18,49 @@ import { $t } from '#/locales';
 
 const forbiddenComponent = () => import('#/views/_core/fallback/forbidden.vue');
 
+/** Resolve saved locations against this session, never the old tab metadata. */
+export function restoreAuthorizedTabs(
+  router: Router,
+  routes: RouteRecordRaw[],
+) {
+  const names = new Set(traverseTreeValues(routes, (item) => item.name));
+  const tabs = useTabbarStore();
+  const previous = Array.isArray(tabs.tabs) ? tabs.tabs : [];
+  tabs.tabs = [];
+  for (const tab of previous) {
+    const path = tab?.fullPath;
+    if (
+      typeof path !== 'string' ||
+      !path.startsWith('/') ||
+      path.startsWith('//') ||
+      path.includes('\\')
+    )
+      continue;
+    const resolved = router.resolve(path);
+    if (
+      resolved.name &&
+      names.has(resolved.name) &&
+      !resolved.meta.iframeSrc &&
+      !resolved.meta.link
+    ) {
+      tabs.addTab({ ...resolved, name: resolved.name });
+    }
+  }
+}
+
 async function generateAccess(options: GenerateMenuAndRoutesOptions) {
-  const pageMap: ComponentRecordType = import.meta.glob('../views/**/*.vue');
+  const pageMap: ComponentRecordType = import.meta.glob([
+    '../views/**/*.vue',
+    '!../views/_core/about/**',
+    '!../views/demos/**',
+  ]);
 
   const layoutMap: ComponentRecordType = {
     BasicLayout,
     IFrameView,
   };
 
-  return await generateAccessible(preferences.app.accessMode, {
+  const access = await generateAccessible(preferences.app.accessMode, {
     ...options,
     fetchMenuListAsync: async () => {
       message.loading({
@@ -37,6 +75,8 @@ async function generateAccess(options: GenerateMenuAndRoutesOptions) {
     layoutMap,
     pageMap,
   });
+  restoreAuthorizedTabs(options.router, access.accessibleRoutes);
+  return access;
 }
 
 export { generateAccess };

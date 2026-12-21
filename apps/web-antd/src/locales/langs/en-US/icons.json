@@ -1,0 +1,20 @@
+{
+  "choose": "Choose a menu icon",
+  "clear": "Clear icon",
+  "search": "Search names or keywords",
+  "category": "Icon category",
+  "empty": "No matching icons",
+  "error": "Could not load the local icon library",
+  "loading": "Loading icons",
+  "retry": "Retry",
+  "unavailable": "This icon is no longer selectable. Its original value is preserved until you select another icon or clear it.",
+  "all": "All icons",
+  "devices": "Industrial devices",
+  "network": "Networking",
+  "monitoring": "Monitoring and alarms",
+  "access": "Users and access",
+  "actions": "Actions and settings",
+  "data": "Data and files",
+  "navigation": "Navigation and layout",
+  "other": "Other icons"
+}

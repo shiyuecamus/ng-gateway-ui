@@ -4,6 +4,7 @@ import { useAppConfig } from '@vben/hooks';
 import { preferences } from '@vben/preferences';
 import { defaultResponseInterceptor, RequestClient } from '@vben/request';
 import { useAccessStore } from '@vben/stores';
+import { requireGatewayEndpoint } from '@vben/utils';
 
 /**
  * Use the installed Gateway Boot API for preference widgets.
@@ -78,7 +79,12 @@ export function useBootApi() {
     const timeoutMs = 5 * 60_000;
     const timer = window.setTimeout(() => controller.abort(), timeoutMs);
     try {
-      return await fetch(`${apiURL}${path}`, {
+      const target = `${apiURL}${path}`;
+      if (import.meta.env.NG_GATEWAY) requireGatewayEndpoint(apiURL, target);
+      return await fetch(target, {
+        ...(import.meta.env.NG_GATEWAY
+          ? ({ mode: 'same-origin', redirect: 'error' } as const)
+          : {}),
         method,
         signal: controller.signal,
         headers: {

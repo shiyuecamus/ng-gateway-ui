@@ -270,6 +270,7 @@ async function handleReset() {
               v-if="diffPreference"
               class="bg-primary absolute right-0.5 top-0.5 h-2 w-2 rounded"
             ></span>
+            <span class="sr-only">{{ $t('preferences.resetTitle') }}</span>
             <RotateCw class="size-4" />
           </VbenIconButton>
           <VbenIconButton

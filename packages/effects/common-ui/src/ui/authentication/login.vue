@@ -47,6 +47,8 @@ const emit = defineEmits<{
   submit: [Recordable<any>];
 }>();
 
+const allowThirdParty = !import.meta.env.NG_GATEWAY;
+
 const [Form, formApi] = useVbenForm(
   reactive({
     commonConfig: {
@@ -185,7 +187,7 @@ defineExpose({
 
     <!-- 第三方登录 -->
     <slot name="third-party-login">
-      <ThirdPartyLogin v-if="showThirdPartyLogin" />
+      <ThirdPartyLogin v-if="allowThirdParty && showThirdPartyLogin" />
     </slot>
 
     <slot name="to-register">

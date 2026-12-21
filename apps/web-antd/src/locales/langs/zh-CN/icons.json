@@ -1,0 +1,20 @@
+{
+  "choose": "选择菜单图标",
+  "clear": "清除图标",
+  "search": "搜索图标名称或关键词",
+  "category": "图标分类",
+  "empty": "没有匹配的图标",
+  "error": "无法加载本地图标库",
+  "loading": "正在加载图标",
+  "retry": "重试",
+  "unavailable": "当前图标不在可选目录中。原值已保留，可重新选择或清除。",
+  "all": "全部图标",
+  "devices": "工业与设备",
+  "network": "网络与通信",
+  "monitoring": "监控与告警",
+  "access": "用户与权限",
+  "actions": "操作与设置",
+  "data": "数据与文件",
+  "navigation": "导航与界面",
+  "other": "其他图标"
+}

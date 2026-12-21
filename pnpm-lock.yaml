@@ -36,6 +36,9 @@ catalogs:
     '@iconify/tailwind':
       specifier: ^1.2.0
       version: 1.2.0
+    '@iconify/utils':
+      specifier: 3.1.0
+      version: 3.1.0
     '@iconify/vue':
       specifier: ^5.0.0
       version: 5.0.0
@@ -192,6 +195,9 @@ catalogs:
     cspell:
       specifier: ^9.6.2
       version: 9.6.2
+    css-tree:
+      specifier: 3.1.0
+      version: 3.1.0
     cssnano:
       specifier: ^7.1.2
       version: 7.1.2
@@ -339,6 +345,9 @@ catalogs:
     ora:
       specifier: ^8.2.0
       version: 8.2.0
+    parse5:
+      specifier: 7.3.0
+      version: 7.3.0
     pinia-plugin-persistedstate:
       specifier: ^4.7.1
       version: 4.7.1
@@ -753,6 +762,19 @@ importers:
       vue-tel-input:
         specifier: 'catalog:'
         version: 9.6.0(libphonenumber-js@1.12.36)(vue@3.5.27(typescript@5.9.3))
+    devDependencies:
+      '@iconify/json':
+        specifier: 'catalog:'
+        version: 2.2.432
+      '@iconify/utils':
+        specifier: 'catalog:'
+        version: 3.1.0
+      css-tree:
+        specifier: 'catalog:'
+        version: 3.1.0
+      parse5:
+        specifier: 'catalog:'
+        version: 7.3.0
 
   apps/web-ele:
     dependencies:

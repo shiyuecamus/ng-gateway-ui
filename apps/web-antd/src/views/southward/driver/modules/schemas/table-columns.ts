@@ -114,7 +114,7 @@ export function useColumns(
           },
           {
             code: 'uninstall',
-            icon: 'entypo:uninstall',
+            icon: 'lucide:package-minus',
             tooltip: $t('common.uninstall'),
             danger: true,
             disabled: (row: DriverGridRow) => row.source !== 1,

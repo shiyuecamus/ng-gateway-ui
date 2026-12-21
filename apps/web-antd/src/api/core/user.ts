@@ -5,6 +5,7 @@ import type { UserPageRequest } from '#/api/generated/user-page-request';
 import type { UserPageView } from '#/api/generated/user-page-view';
 
 import { requestClient } from '#/api/request';
+import { userAvatar } from '#/shared/branding';
 
 export namespace UserApi {
   export const base = '/user';
@@ -23,7 +24,7 @@ export async function getUserInfoApi() {
   const profile = await requestClient.get<AuthProfileView>(UserApi.info);
   return {
     ...profile,
-    avatar: profile.avatar ?? '',
+    avatar: userAvatar(profile.avatar),
     email: profile.email ?? undefined,
     phone: profile.phone ?? undefined,
   } satisfies Pick<AuthProfileView, 'must_change_password'> & UserInfo;

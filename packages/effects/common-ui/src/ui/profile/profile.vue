@@ -30,7 +30,8 @@ const tabsValue = defineModel<string>('modelValue');
       <Card class="w-1/6 flex-none">
         <div class="mt-4 flex h-40 flex-col items-center justify-center gap-4">
           <VbenAvatar
-            :src="userInfo?.avatar ?? preferences.app.defaultAvatar"
+            :src="userInfo?.avatar || preferences.app.defaultAvatar"
+            :fallback-src="preferences.app.defaultAvatar"
             class="size-20"
           />
           <span class="text-lg font-semibold">

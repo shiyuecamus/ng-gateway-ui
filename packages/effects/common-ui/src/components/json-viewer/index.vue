@@ -10,7 +10,7 @@ import type {
   JsonViewerValue,
 } from './types';
 
-import { computed, useAttrs } from 'vue';
+import { computed, ref, useAttrs } from 'vue';
 // @ts-ignore
 import VueJsonViewer from 'vue-json-viewer';
 
@@ -18,8 +18,11 @@ import { $t } from '@vben/locales';
 
 import { isBoolean } from '@vben-core/shared/utils';
 
+import { useClipboard } from '@vueuse/core';
 // @ts-ignore
 import JsonBigint from 'json-bigint';
+
+import TextValue from './text-value.vue';
 
 defineOptions({ name: 'JsonViewer' });
 
@@ -44,6 +47,30 @@ const emit = defineEmits<{
 }>();
 
 const attrs: SetupContext['attrs'] = useAttrs();
+
+const textOnly = import.meta.env.NG_GATEWAY;
+const { copy, copied } = useClipboard({ legacy: true });
+const copyFailed = ref(false);
+async function copyValue(event: MouseEvent) {
+  const trigger = event.currentTarget;
+  if (!(trigger instanceof HTMLElement)) return;
+  try {
+    copyFailed.value = false;
+    const text =
+      typeof props.value === 'string'
+        ? props.value
+        : JsonBigint().stringify(props.value, null, 2);
+    await copy(text);
+    emit('copied', {
+      action: 'copy',
+      text,
+      trigger,
+    });
+  } catch (error) {
+    copyFailed.value = true;
+    console.warn('JSON copy failed', error);
+  }
+}
 
 function handleClick(event: MouseEvent) {
   if (
@@ -101,7 +128,27 @@ const bindProps = computed<Recordable<any>>(() => {
 });
 </script>
 <template>
-  <VueJsonViewer v-bind="bindProps">
+  <div
+    v-if="textOnly"
+    class="jv-container overflow-auto"
+    :class="[theme, { boxed }]"
+  >
+    <div class="jv-code">
+      <button
+        v-if="copyable"
+        type="button"
+        class="jv-button float-right ml-2"
+        @click="copyValue"
+      >
+        {{ copied ? $t('ui.jsonViewer.copied') : $t('ui.jsonViewer.copy') }}
+      </button>
+      <span v-if="copyFailed" role="alert">{{
+        $t('ui.jsonViewer.failed')
+      }}</span>
+      <TextValue :value="jsonData" :depth="expandDepth" :sort="sort" />
+    </div>
+  </div>
+  <VueJsonViewer v-else v-bind="bindProps">
     <template #copy="slotProps">
       <slot name="copy" v-bind="slotProps"></slot>
     </template>

@@ -14,17 +14,20 @@ import { readPackageJSON } from '@vben/node-utils';
 async function viteInjectAppLoadingPlugin(
   isBuild: boolean,
   env: Record<string, any> = {},
+  bundleThemeScript = false,
   loadingTemplate = 'loading.html',
 ): Promise<PluginOption | undefined> {
   const loadingHtml = await getLoadingRawByHtmlTemplate(loadingTemplate);
   const { version } = await readPackageJSON(process.cwd());
   const envRaw = isBuild ? 'prod' : 'dev';
-  const cacheName = `'${env.VITE_APP_NAMESPACE}-${version}-${envRaw}-preferences-theme'`;
+  const cacheName = JSON.stringify(
+    `${env.VITE_APP_NAMESPACE}-${version}-${envRaw}-preferences-theme`,
+  );
 
   // 获取缓存的主题
   // 保证黑暗主题下，刷新页面时，loading也是黑暗主题
   const injectScript = `
-  <script data-app-loading="inject-js">
+  <script${bundleThemeScript ? ' type="module"' : ''} data-app-loading="inject-js">
   var theme = localStorage.getItem(${cacheName});
   document.documentElement.classList.toggle('dark', /dark/.test(theme));
 </script>

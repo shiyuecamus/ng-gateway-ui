@@ -27,15 +27,10 @@ import {
   watch,
 } from 'vue';
 
-import {
-  ApiComponent,
-  globalShareState,
-  IconPicker,
-  VCropper,
-} from '@vben/common-ui';
+import { ApiComponent, globalShareState, VCropper } from '@vben/common-ui';
 import { IconifyIcon } from '@vben/icons';
 import { $t } from '@vben/locales';
-import { isEmpty } from '@vben/utils';
+import { gatewayUrl, isEmpty } from '@vben/utils';
 
 import { message, Modal, notification } from 'ant-design-vue';
 
@@ -94,6 +89,9 @@ const Cascader = defineAsyncComponent(
 const Upload = defineAsyncComponent(() => import('ant-design-vue/es/upload'));
 const UploadDragger = defineAsyncComponent(() =>
   import('ant-design-vue/es/upload').then((res) => res.UploadDragger),
+);
+const IconPicker = defineAsyncComponent(
+  () => import('#/shared/icons/icon-picker.vue'),
 );
 const JsonEditorVue = defineAsyncComponent(() =>
   import('json-editor-vue').then((res) => res.default),
@@ -201,10 +199,9 @@ const withPreviewUpload = () => {
   ) => {
     // 如果当前文件不是图片，直接打开
     if (!isImageFile(file)) {
-      if (file.url) {
-        window.open(file.url, '_blank');
-      } else if (file.preview) {
-        window.open(file.preview, '_blank');
+      const target = gatewayUrl(file.url || file.preview);
+      if (target) {
+        window.open(target.href, '_blank', 'noopener,noreferrer');
       } else {
         message.error($t('ui.formRules.previewWarning'));
       }
@@ -391,8 +388,21 @@ const withPreviewUpload = () => {
 
       const listType = attrs?.listType || attrs?.['list-type'] || 'text';
 
+      const trustedFiles = (items: undefined | UploadFile[]) =>
+        items?.filter(
+          ({ url, preview, thumbUrl }) =>
+            (!url || !!gatewayUrl(url)) &&
+            [preview, thumbUrl].every(
+              (src) =>
+                !src ||
+                !!gatewayUrl(src) ||
+                /^data:image\/(?:png|jpeg|webp|gif|avif|x-icon|vnd\.microsoft\.icon);base64,/i.test(
+                  src,
+                ),
+            ),
+        );
       const fileList = ref<UploadProps['fileList']>(
-        attrs?.fileList || attrs?.['file-list'] || [],
+        trustedFiles(attrs?.fileList || attrs?.['file-list']) ?? [],
       );
 
       const maxSize = computed(() => attrs?.maxSize ?? attrs?.['max-size']);
@@ -472,7 +482,7 @@ const withPreviewUpload = () => {
       watch(
         () => attrs.modelValue,
         (res) => {
-          fileList.value = res;
+          fileList.value = trustedFiles(res);
         },
       );
 
@@ -563,11 +573,7 @@ async function initComponentAdapter() {
       return h(Button, { ...props, attrs, type: 'default' }, slots);
     },
     Divider,
-    IconPicker: withDefaultPlaceholder(IconPicker, 'select', {
-      iconSlot: 'addonAfter',
-      inputComponent: Input,
-      modelValueProp: 'value',
-    }),
+    IconPicker,
     Input: withDefaultPlaceholder(Input, 'input'),
     InputNumber: withDefaultPlaceholder(InputNumber, 'input'),
     InputPassword: withDefaultPlaceholder(InputPassword, 'input'),

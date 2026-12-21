@@ -15,6 +15,7 @@ defineOptions({
 const widgetGlobalSearch = defineModel<boolean>('widgetGlobalSearch');
 const widgetFullscreen = defineModel<boolean>('widgetFullscreen');
 const widgetLanguageToggle = defineModel<boolean>('widgetLanguageToggle');
+const showNotifications = !import.meta.env.NG_GATEWAY;
 const widgetNotification = defineModel<boolean>('widgetNotification');
 const widgetThemeToggle = defineModel<boolean>('widgetThemeToggle');
 const widgetSidebarToggle = defineModel<boolean>('widgetSidebarToggle');
@@ -53,7 +54,7 @@ const positionItems = computed((): SelectOption[] => [
   <SwitchItem v-model="widgetFullscreen">
     {{ $t('preferences.widget.fullscreen') }}
   </SwitchItem>
-  <SwitchItem v-model="widgetNotification">
+  <SwitchItem v-if="showNotifications" v-model="widgetNotification">
     {{ $t('preferences.widget.notification') }}
   </SwitchItem>
   <SwitchItem v-model="widgetLockScreen">

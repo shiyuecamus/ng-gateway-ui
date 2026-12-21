@@ -16,13 +16,13 @@
   },
   "type": "module",
   "scripts": {
-    "build": "pnpm vite build --mode production",
+    "build": "pnpm vite build --mode production && node build/verify-offline.mjs",
     "build:analyze": "pnpm vite build --mode analyze",
     "dev": "pnpm vite --mode development",
     "preview": "vite preview",
     "test:e2e": "pnpm typecheck:e2e && pnpm -w run build:antd && (receipt_dir=$(mktemp -d) && trap 'rm -rf \"$receipt_dir\"' EXIT && cargo run --locked --manifest-path ../../../Cargo.toml -p ng-gateway-xtask -- build --profile release --no-deploy --ui-dist-dir ng-gateway-ui/apps/web-antd/dist --ui-out-dir target/e2e-ui --cohort-path-file \"$receipt_dir/cohort\" -- --locked && IFS= read -r cohort < \"$receipt_dir/cohort\" && NG_TEST_NATIVE_ARTIFACT_DIR=\"${NG_TEST_NATIVE_ARTIFACT_DIR-$cohort}\" NG_PLAYWRIGHT_CHANNEL= TMPDIR=\"$receipt_dir\" TEMP=\"$receipt_dir\" TMP=\"$receipt_dir\" playwright test --output \"$receipt_dir/results\")",
     "typecheck:e2e": "tsc --project tsconfig.e2e.json --noEmit",
-    "typecheck": "vue-tsc --noEmit --skipLibCheck"
+    "typecheck": "vue-tsc --noEmit --skipLibCheck && tsc --project tsconfig.node.json --noEmit"
   },
   "imports": {
     "#/*": "./src/*"
@@ -56,5 +56,11 @@
     "vue": "catalog:",
     "vue-router": "catalog:",
     "vue-tel-input": "catalog:"
+  },
+  "devDependencies": {
+    "@iconify/json": "catalog:",
+    "@iconify/utils": "catalog:",
+    "css-tree": "catalog:",
+    "parse5": "catalog:"
   }
 }
