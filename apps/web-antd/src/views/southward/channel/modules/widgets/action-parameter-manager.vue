@@ -1,8 +1,7 @@
 <script lang="ts" setup>
-import type { ActionInfo } from '@vben/types';
-
 import type { VbenFormSchema } from '#/adapter/form';
 import type { OnActionClickParams } from '#/adapter/vxe-table';
+import type { ActionInfo } from '#/api/core/action-configuration';
 
 import { watch } from 'vue';
 

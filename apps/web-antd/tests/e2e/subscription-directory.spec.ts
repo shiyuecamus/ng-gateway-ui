@@ -10,6 +10,7 @@ import {
   initializeAdmin,
   installNativeArtifact,
   loginAdmin,
+  publishFixture,
   test,
 } from './gateway';
 
@@ -35,7 +36,7 @@ test('the real selector pages a sparse directory, retains unloaded choices and p
     (row: { pluginType: string }) => row.pluginType === 'thingsboard',
   );
   const rootName = 'Directory source';
-  await api(request, gateway, token, 'POST', '/channel', {
+  await publishFixture(request, gateway, token, 'POST', '/channel', {
     name: rootName,
     driver_id: driver.id,
     collection_type: 1,

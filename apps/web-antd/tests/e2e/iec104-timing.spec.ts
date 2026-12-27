@@ -12,7 +12,14 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { expect } from '@playwright/test';
 
 import { channelCreateRequest } from '../../src/api/core/channel-update';
-import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
+import {
+  api,
+  initializeAdmin,
+  installNativeArtifact,
+  newChannelProposal,
+  publishFixture,
+  test,
+} from './gateway';
 
 test('IEC104 operator sees precise timing metadata from the current native driver', async ({
   gateway,
@@ -59,7 +66,7 @@ test('IEC104 operator sees precise timing metadata from the current native drive
     testInfo.outputPath('iec104-native-timing-metadata.json'),
     JSON.stringify(metadata, null, 2),
   );
-  await api(
+  await publishFixture(
     request,
     gateway,
     token,
@@ -101,6 +108,34 @@ test('IEC104 operator sees precise timing metadata from the current native drive
   await expect(dialog).toBeVisible();
   for (let step = 0; step < 2; step += 1)
     await dialog.getByRole('button', { name: '下一步' }).click();
+  const currentHead = async () => {
+    const [channel] = await api(
+      request,
+      gateway,
+      token,
+      'GET',
+      '/channel/list',
+    );
+    return api(request, gateway, token, 'GET', `/channel/detail/${channel.id}`);
+  };
+  const initial = await currentHead();
+  expect(initial.driver_config).not.toHaveProperty('sourceTime');
+  const implicitReview = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === '/api/channel' &&
+      response.request().method() === 'PUT',
+  );
+  await dialog.getByRole('button', { name: /^提\s*交$/ }).click();
+  const implicitReply = await implicitReview;
+  expect(implicitReply.status(), await implicitReply.text()).toBe(409);
+  expect(await implicitReply.json()).toMatchObject({
+    error: 'ConfigurationUnchanged',
+  });
+  expect(implicitReply.request().postDataJSON().driver_config).toEqual({});
+  await expect(page.getByTestId('edit-problem')).toContainText('无需提交');
+  await page.getByTestId('edit-close').click();
+  await expect(page.getByTestId('edit-review')).not.toBeVisible();
+  await expect(dialog).toBeVisible();
   const timeMode = dialog.getByRole('combobox', {
     name: '源时间解释',
     exact: true,
@@ -245,7 +280,7 @@ test('IEC104 operator sees precise timing metadata from the current native drive
   await expect(tooltip).not.toBeVisible();
   const saved = page.waitForResponse(
     (response) =>
-      response.url().endsWith('/api/channel') &&
+      new URL(response.url()).pathname === '/api/channel' &&
       response.request().method() === 'PUT',
   );
   await dialog.getByRole('button', { name: /^提\s*交$/ }).click();
@@ -256,7 +291,26 @@ test('IEC104 operator sees precise timing metadata from the current native drive
     driver_config: { sourceTime: { kind: 'unknown' } },
   });
   expect(submitted).not.toHaveProperty('driverConfig');
+  expect(submitted.driver_config).toEqual({ sourceTime: { kind: 'unknown' } });
+  expect(submitted.retained_driver_fields).toEqual(
+    Object.keys(initial.driver_config).toSorted(),
+  );
+  await expect(page.getByTestId('edit-review')).toBeVisible();
+  await page.getByTestId('edit-reconnect').check();
+  await page.getByTestId('edit-publish').click();
+  await expect(page.getByTestId('edit-change-id')).toBeVisible();
+  await page
+    .getByRole('button', { name: /^完\s*成$/ })
+    .last()
+    .click();
+  await expect(page.getByTestId('edit-review')).not.toBeVisible();
   await expect(dialog).not.toBeVisible();
+  const revised = await currentHead();
+  expect(revised.driver_config).toEqual({
+    ...initial.driver_config,
+    sourceTime: { kind: 'unknown' },
+  });
+  expect(revised.configuration.desired_revision).toBe('2');
   expect(errors).toEqual([]);
 });
 
@@ -306,7 +360,7 @@ test('IEC104 monitor retains Unknown when an independent source omits quality', 
       (value: { driverType: string }) => value.driverType === 'iec104',
     );
     expect(driver).toBeTruthy();
-    await api(
+    await publishFixture(
       request,
       gateway,
       token,
@@ -344,7 +398,7 @@ test('IEC104 monitor retains Unknown when an independent source omits quality', 
       (value: { name: string }) => value.name === 'iec104-no-quality',
     );
     expect(channel).toBeTruthy();
-    await api(request, gateway, token, 'POST', '/device', {
+    await publishFixture(request, gateway, token, 'POST', '/device', {
       channel_id: channel.id,
       device_name: 'Independent no-quality RTU',
       device_type: 'independent-peer',
@@ -358,7 +412,7 @@ test('IEC104 monitor retains Unknown when an independent source omits quality', 
       `/channel/${channel.id}/sub-devices`,
     );
     expect(devices).toHaveLength(1);
-    await api(request, gateway, token, 'POST', '/point', {
+    await publishFixture(request, gateway, token, 'POST', '/point', {
       device_id: devices[0].id,
       name: 'Normalized without quality',
       key: 'normalized',
@@ -374,10 +428,17 @@ test('IEC104 monitor retains Unknown when an independent source omits quality', 
       transform_negate: false,
       driver_config: { ioa: 65_543, typeId: 21 },
     });
-    await api(request, gateway, token, 'PUT', '/channel/change-status', {
-      id: channel.id,
-      status: 0,
-    });
+    await publishFixture(
+      request,
+      gateway,
+      token,
+      'PUT',
+      '/channel/change-status',
+      {
+        id: channel.id,
+        status: 0,
+      },
+    );
     await expect
       .poll(
         async () => {
@@ -583,6 +644,7 @@ for (const scenario of ['operator', 'confirmation', 'late'] as const) {
       const channelInput = {
         name: 'iec104-command-units',
         driverId: driver.id,
+        status: 1,
         collectionType: 0,
         period: null,
         reportType: 0,
@@ -594,7 +656,7 @@ for (const scenario of ['operator', 'confirmation', 'late'] as const) {
         driverConfig,
       };
       for (const counterGroup of [69, 133, 197]) {
-        const denied = await request.post(`${gateway.origin}/api/channel`, {
+        const denied = await request.post(newChannelProposal(gateway), {
           headers: {
             'X-Gateway-Contract': 'boot',
             Authorization: `Bearer ${token}`,
@@ -614,7 +676,7 @@ for (const scenario of ['operator', 'confirmation', 'late'] as const) {
         '/channel/list',
       );
       expect(beforeChannels).toHaveLength(0);
-      await api(
+      await publishFixture(
         request,
         gateway,
         token,
@@ -633,7 +695,7 @@ for (const scenario of ['operator', 'confirmation', 'late'] as const) {
         (item: { name: string }) => item.name === channelInput.name,
       );
       expect(channel).toBeTruthy();
-      await api(request, gateway, token, 'POST', '/device', {
+      await publishFixture(request, gateway, token, 'POST', '/device', {
         channel_id: channel.id,
         device_name: 'Independent operator RTU',
         device_type: 'independent-peer',
@@ -647,6 +709,7 @@ for (const scenario of ['operator', 'confirmation', 'late'] as const) {
         `/channel/${channel.id}/sub-devices`,
       );
       expect(devices).toHaveLength(1);
+      expect(channel.status).toBe(1);
       const device = devices[0];
       for (const point of [
         {
@@ -657,6 +720,7 @@ for (const scenario of ['operator', 'confirmation', 'late'] as const) {
           transformDataType: null,
           ioa: 65_543,
           typeId: 9,
+          commandType: 48,
         },
         {
           key: 'bitstring-control',
@@ -666,6 +730,7 @@ for (const scenario of ['operator', 'confirmation', 'late'] as const) {
           transformDataType: null,
           ioa: 65_544,
           typeId: 7,
+          commandType: 51,
         },
         {
           key: 'double-control',
@@ -675,9 +740,10 @@ for (const scenario of ['operator', 'confirmation', 'late'] as const) {
           transformDataType: 10,
           ioa: 65_545,
           typeId: 3,
+          commandType: 46,
         },
       ]) {
-        await api(request, gateway, token, 'POST', '/point', {
+        await publishFixture(request, gateway, token, 'POST', '/point', {
           device_id: device.id,
           name: point.key,
           key: point.key,
@@ -691,13 +757,28 @@ for (const scenario of ['operator', 'confirmation', 'late'] as const) {
           transform_scale: point.transformScale,
           transform_offset: point.transformOffset,
           transform_negate: false,
-          driver_config: { ioa: point.ioa, typeId: point.typeId },
+          driver_config: {
+            ioa: point.ioa,
+            typeId: point.typeId,
+            write: {
+              ioa: point.ioa,
+              typeId: point.commandType,
+              controlMode: 'direct',
+            },
+          },
         });
       }
-      await api(request, gateway, token, 'PUT', '/channel/change-status', {
-        id: channel.id,
-        status: 0,
-      });
+      await publishFixture(
+        request,
+        gateway,
+        token,
+        'PUT',
+        '/channel/change-status',
+        {
+          id: channel.id,
+          status: 0,
+        },
+      );
       await expect
         .poll(
           async () => {
@@ -801,17 +882,19 @@ for (const scenario of ['operator', 'confirmation', 'late'] as const) {
         const point = points.find((item: { key: string }) => item.key === key);
         expect(point).toBeTruthy();
         const intent = {
-          expectedChannelId: channel.id,
-          expectedDeviceId: device.id,
-          expectedConfigurationRevision: active.configuration.applied_revision,
-          pointId: point.id,
-          value,
-          idempotencyKey: randomUUID(),
-          timeoutMs:
+          operation: 'point_write',
+          expected_channel_id: channel.id,
+          expected_device_id: device.id,
+          expected_configuration_revision:
+            active.configuration.applied_revision,
+          target_id: point.id,
+          input: value,
+          idempotency_key: randomUUID(),
+          timeout_ms:
             scenario !== 'operator' && key === 'double-control' ? 500 : 5000,
         };
         const response = await request.post(
-          `${gateway.origin}/api/point/write`,
+          `${gateway.origin}/api/control/operations`,
           {
             headers: {
               'X-Gateway-Contract': 'boot',
@@ -906,7 +989,7 @@ for (const scenario of ['operator', 'confirmation', 'late'] as const) {
           gateway,
           token,
           'POST',
-          '/point/write',
+          '/control/operations',
           intent,
         );
         expect(duplicate.operation_id).toBe(receipt.operation_id);
@@ -914,21 +997,26 @@ for (const scenario of ['operator', 'confirmation', 'late'] as const) {
       const normalized = points.find(
         (item: { key: string }) => item.key === 'normalized-control',
       );
-      const denied = await request.post(`${gateway.origin}/api/point/write`, {
-        headers: {
-          'X-Gateway-Contract': 'boot',
-          Authorization: `Bearer ${token}`,
+      const denied = await request.post(
+        `${gateway.origin}/api/control/operations`,
+        {
+          headers: {
+            'X-Gateway-Contract': 'boot',
+            Authorization: `Bearer ${token}`,
+          },
+          data: {
+            operation: 'point_write',
+            expected_channel_id: channel.id,
+            expected_device_id: device.id,
+            expected_configuration_revision:
+              active.configuration.applied_revision,
+            target_id: normalized.id,
+            input: 12,
+            idempotency_key: randomUUID(),
+            timeout_ms: 5000,
+          },
         },
-        data: {
-          expectedChannelId: channel.id,
-          expectedDeviceId: device.id,
-          expectedConfigurationRevision: active.configuration.applied_revision,
-          pointId: normalized.id,
-          value: 12,
-          idempotencyKey: randomUUID(),
-          timeoutMs: 5000,
-        },
-      });
+      );
       expect(denied.status(), await denied.text()).toBe(422);
       expect(output.split('REQUEST:48:65543:OK')).toHaveLength(2);
       const doublePoint = points.find(
@@ -936,21 +1024,22 @@ for (const scenario of ['operator', 'confirmation', 'late'] as const) {
       );
       for (const value of [12.6, true]) {
         const rejected = await request.post(
-          `${gateway.origin}/api/point/write`,
+          `${gateway.origin}/api/control/operations`,
           {
             headers: {
               'X-Gateway-Contract': 'boot',
               Authorization: `Bearer ${token}`,
             },
             data: {
-              expectedChannelId: channel.id,
-              expectedDeviceId: device.id,
-              expectedConfigurationRevision:
+              operation: 'point_write',
+              expected_channel_id: channel.id,
+              expected_device_id: device.id,
+              expected_configuration_revision:
                 active.configuration.applied_revision,
-              pointId: doublePoint.id,
-              value,
-              idempotencyKey: randomUUID(),
-              timeoutMs: 5000,
+              target_id: doublePoint.id,
+              input: value,
+              idempotency_key: randomUUID(),
+              timeout_ms: 5000,
             },
           },
         );
@@ -967,7 +1056,7 @@ for (const scenario of ['operator', 'confirmation', 'late'] as const) {
       await page.getByPlaceholder('密码', { exact: true }).fill(password);
       await page.getByRole('button', { name: 'login', exact: true }).click();
       await expect(page).toHaveURL(/\/home/);
-      await page.goto(`${gateway.origin}/#/maintenance/action-debug`);
+      await page.goto(`${gateway.origin}/#/maintenance/device-operations`);
       const last = records.at(-1) as { operation: { operation_id: string } };
       await page.getByPlaceholder('操作 ID').fill(last.operation.operation_id);
       await page.getByRole('button', { name: '查询操作', exact: true }).click();

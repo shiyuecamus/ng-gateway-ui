@@ -1,6 +1,9 @@
 // Generated from the Rust management control-detail contract.
 
-export type UnsignedDecimal = string;
+/**
+ * A lossless unsigned 64-bit integer on the management wire.
+ */
+export type DecimalU64 = string;
 export type JsonValue =
   | boolean
   | JsonValue[]
@@ -82,6 +85,10 @@ export interface ControlDetailView {
    * Original operation events, in retained order.
    */
   events: ControlEventView[];
+  /**
+   * Ordered feedback from the execution window, never reconstructed from a current read.
+   */
+  feedback: FeedbackView[];
   operation: ControlOperationView;
 }
 export interface ObservationView {
@@ -109,9 +116,9 @@ export interface ObservationDataTime {
   time: string;
 }
 export interface OriginView {
-  config_epoch: null | UnsignedDecimal;
-  session_epoch: null | UnsignedDecimal;
-  source_epoch: null | UnsignedDecimal;
+  config_epoch: DecimalU64 | null;
+  session_epoch: DecimalU64 | null;
+  source_epoch: DecimalU64 | null;
   source_id: null | string;
 }
 export interface ProtocolObservationTime {
@@ -121,7 +128,7 @@ export interface ProtocolObservationTime {
 export interface SourceQualityView {
   raw: null | RawQualityView;
   test: boolean | null;
-  validity: string;
+  validity: 'good' | 'invalid' | 'questionable' | 'unknown';
 }
 export interface RawQualityView {
   bit_len: number;
@@ -227,6 +234,43 @@ export interface ControlCancellationView {
    * Accepted intent time.
    */
   requested_at: string;
+}
+/**
+ * Feedback observed during an operation. It does not replace its protocol result.
+ */
+export interface FeedbackView {
+  /**
+   * Immediately preceding state, if the effective phase was granted.
+   */
+  baseline: JsonValue | null;
+  /**
+   * Frozen expected value and acceptance condition.
+   */
+  condition:
+    | boolean
+    | JsonValue[]
+    | null
+    | number
+    | string
+    | {
+        [k: string]: JsonValue | undefined;
+      };
+  /**
+   * Passive observation deadline.
+   */
+  deadline_ms: null | string;
+  /**
+   * The actual stored observation and its provenance.
+   */
+  observation: JsonValue | null;
+  /**
+   * The point bound at execution.
+   */
+  point_id: number;
+  /**
+   * Independent disposition of the observed state.
+   */
+  verdict: string;
 }
 /**
  * Original intent and current durable operation state.

@@ -13,7 +13,13 @@ import process from 'node:process';
 import { expect } from '@playwright/test';
 
 import { channelCreateRequest } from '../../src/api/core/channel-update';
-import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
+import {
+  api,
+  initializeAdmin,
+  installNativeArtifact,
+  publishFixture,
+  test,
+} from './gateway';
 
 function makeSample(
   pointId: number,
@@ -91,7 +97,7 @@ async function setupChannelAndDevice(
   );
   expect(driver).toBeTruthy();
 
-  await api(
+  await publishFixture(
     request,
     gateway,
     token,
@@ -122,7 +128,7 @@ async function setupChannelAndDevice(
   );
   expect(channel).toBeTruthy();
 
-  await api(request, gateway, token, 'POST', '/device', {
+  await publishFixture(request, gateway, token, 'POST', '/device', {
     channel_id: channel.id,
     device_name: deviceName,
     device_type: 'modbus',
@@ -792,7 +798,7 @@ test('real IEC104 observations advance the server monitor cursor only after brow
     );
     const channelName = 'monitor-cursor-channel';
     const deviceName = 'monitor-cursor-meter';
-    await api(
+    await publishFixture(
       request,
       gateway,
       token,
@@ -828,7 +834,7 @@ test('real IEC104 observations advance the server monitor cursor only after brow
     const channel = channels.find(
       (c: { name: string }) => c.name === channelName,
     );
-    await api(request, gateway, token, 'POST', '/device', {
+    await publishFixture(request, gateway, token, 'POST', '/device', {
       channel_id: channel.id,
       device_name: deviceName,
       device_type: 'iec104',
@@ -843,7 +849,7 @@ test('real IEC104 observations advance the server monitor cursor only after brow
     );
     for (let i = 0; i < 8; i++) {
       const key = String.fromCodePoint(65 + i);
-      await api(request, gateway, token, 'POST', '/point', {
+      await publishFixture(request, gateway, token, 'POST', '/point', {
         device_id: device.id,
         name: key,
         key,
@@ -860,10 +866,17 @@ test('real IEC104 observations advance the server monitor cursor only after brow
         driver_config: { ioa: 100 + i, typeId: 1 },
       });
     }
-    await api(request, gateway, token, 'PUT', '/channel/change-status', {
-      id: channel.id,
-      status: 0,
-    });
+    await publishFixture(
+      request,
+      gateway,
+      token,
+      'PUT',
+      '/channel/change-status',
+      {
+        id: channel.id,
+        status: 0,
+      },
+    );
     const records: Array<{ base?: string; keys: string[]; version: string }> =
       [];
     const delayed = new Set<string>();

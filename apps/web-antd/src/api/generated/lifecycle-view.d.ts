@@ -30,12 +30,15 @@ export type TaskOwnerView =
 
 /**
  * Capabilities and supervised instances from the running installation.
+ * Staged, active and retiring model charges share the managed aggregate with runtime storage.
  */
 export interface LifecycleView {
   channels: DecimalU64;
   configuration_ready: boolean;
   connected_channels: DecimalU64;
   control_ready: boolean;
+  driver_model_bytes_limit: DecimalU64;
+  driver_model_bytes_used: DecimalU64;
   live: boolean;
   managed_bytes_limit: DecimalU64;
   managed_bytes_used: DecimalU64;

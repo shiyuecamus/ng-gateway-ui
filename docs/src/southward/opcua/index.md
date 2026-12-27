@@ -29,41 +29,17 @@ Channel 是 OPC UA 会话边界：一个 Channel 对应一个 OPC UA Server（�
 
 :::
 
-#### 2.1.3 `auth.kind`（认证方式）
+#### 2.1.3 用户认证
 
-- **anonymous**：匿名（最常用）
-- **userPassword**：用户名密码
-- **issuedToken**：颁发令牌（token 字符串）
-- **certificate**：证书方式（`privateKey` + `certificate`）
+匿名访问不需要凭据。用户名密码、已签发令牌和用户证书通过 `auth.kind` 与本机引用 `auth.credentialRef` 选择。文件内容、部署权限和证书用途见[本机凭据与信任校验](./security)。
 
-::: warning 注意
+#### 2.1.4 端点安全
 
-证书内容通常以 PEM 字符串存储。
+核对准确的 URL、服务器应用 URI 和固定的服务器证书。用户凭据要求 SignAndEncrypt。
 
-:::
+#### 2.1.5 采集方式
 
-#### 2.1.4 安全策略与安全模式
-
-- **`securityPolicy`**：如 None / Basic256Sha256 / Aes256Sha256RsaPss ...
-- **`securityMode`**：None / Sign / SignAndEncrypt
-
-::: tip 最佳实践
-
-- 生产环境建议至少 `Sign`，优先 `SignAndEncrypt`。
-- 如果 Server 只开放某些 policy/mode 组合，请按 Server 的 endpoint 配置对齐。
-
-:::
-
-#### 2.1.5 采集模式：`readMode`
-
-- **Subscribe（订阅）**：驱动创建 Subscription + MonitoredItems，Server 推送变化（推荐）
-- **Read（周期采集）**：按采集周期主动 Read（适合少量点或 Server 不支持订阅/限制订阅）
-
-::: warning 注意
-
-Subscribe 模式更“事件驱动”，对高频变化点位更高效，但要关注 subscription 的批量与保活参数。
-
-:::
+上报模式使用订阅和监视项，轮询模式按通道周期读取。监视项采样间隔、订阅发布间隔和队列深度是申请值。请核对服务端调整后的值和负载下的溢出记录。
 
 #### 2.1.6 会话与保活参数
 

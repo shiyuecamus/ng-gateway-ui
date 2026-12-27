@@ -7,7 +7,13 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { expect } from '@playwright/test';
 
-import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
+import {
+  api,
+  initializeAdmin,
+  installNativeArtifact,
+  publishFixture,
+  test,
+} from './gateway';
 import { startNativePeer } from './modbus-peer';
 
 const modbus = process.env.NG_MODBUS_REFERENCE_PEER;
@@ -79,7 +85,7 @@ for (const broker of ['kafka', 'pulsar'] as const) {
       );
       expect(driver.driverType).toBe('modbus');
       expect(plugin.pluginType).toBe(broker);
-      await call('POST', '/channel', {
+      await publishFixture(request, gateway, token, 'POST', '/channel', {
         name: key,
         driver_id: driver.id,
         status: 1,
@@ -98,14 +104,14 @@ for (const broker of ['kafka', 'pulsar'] as const) {
         },
       });
       const [channel] = await call('GET', '/channel/list');
-      await call('POST', '/device', {
+      await publishFixture(request, gateway, token, 'POST', '/device', {
         channel_id: channel.id,
         device_name: key,
         device_type: 'modbus',
         driver_config: { slaveId: 1 },
       });
       const [device] = await call('GET', `/channel/${channel.id}/sub-devices`);
-      await call('POST', '/point', {
+      await publishFixture(request, gateway, token, 'POST', '/point', {
         device_id: device.id,
         name: 'Register',
         key: 'r11',
@@ -122,10 +128,17 @@ for (const broker of ['kafka', 'pulsar'] as const) {
         driver_config: { address: 11, functionCode: 3, quantity: 1 },
       });
       const [point] = await call('GET', '/point/list');
-      await call('PUT', '/channel/change-status', {
-        id: channel.id,
-        status: 0,
-      });
+      await publishFixture(
+        request,
+        gateway,
+        token,
+        'PUT',
+        '/channel/change-status',
+        {
+          id: channel.id,
+          status: 0,
+        },
+      );
       const authorityId = randomUUID();
       const physical = { host: '127.0.0.1', port, unitId: 1, register: 11 };
       const authority = await call('POST', '/control/authorities', {
@@ -200,6 +213,25 @@ for (const broker of ['kafka', 'pulsar'] as const) {
         all_devices: false,
         device_ids: [device.id],
         priority: 0,
+      });
+      const subject = {
+        channel_id: channel.id,
+        device_id: device.id,
+        operation: 'point_write',
+        target_id: point.id,
+      };
+      const exposure = await call(
+        'GET',
+        `/commissioning/control-access?channel_id=${channel.id}&device_id=${device.id}&operation=point_write&target_id=${point.id}`,
+      );
+      expect(exposure.applications).toMatchObject([
+        { id: app.id, granted: false },
+      ]);
+      await call('PUT', '/commissioning/control-access', {
+        ...subject,
+        expected_digest: exposure.digest,
+        applications: [app.id],
+        reason: 'Grant only the isolated reference register',
       });
       const group = `ng-gateway-plugin-${app.id}`;
       const status = () =>

@@ -11,7 +11,15 @@ import { expect } from '@playwright/test';
 
 import { actionCreateRequest } from '../../src/api/core/action-configuration';
 import { channelCreateRequest } from '../../src/api/core/channel-update';
-import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
+import {
+  api,
+  initializeAdmin,
+  installNativeArtifact,
+  newChannelProposal,
+  publishFixture,
+  stopDuringUncertainControl,
+  test,
+} from './gateway';
 
 const peerPath = process.env.NG_DNP3_REFERENCE_PEER;
 test.skip(!peerPath, 'Requires the pinned independent native OpenDNP3 peer');
@@ -119,13 +127,13 @@ for (const slow of [false, true]) {
           driverConfig: { ...configuration.driverConfig, maxReadFragments: 0 },
         },
       ]) {
-        const response = await request.post(`${gateway.origin}/api/channel`, {
+        const response = await request.post(newChannelProposal(gateway), {
           headers,
           data: channelCreateRequest(invalid),
         });
         expect(response.status(), await response.text()).toBe(422);
       }
-      await api(
+      await publishFixture(
         request,
         gateway,
         token,
@@ -143,7 +151,7 @@ for (const slow of [false, true]) {
       const channel = channels.find(
         (entry: { name: string }) => entry.name === configuration.name,
       );
-      await api(request, gateway, token, 'POST', '/device', {
+      await publishFixture(request, gateway, token, 'POST', '/device', {
         channel_id: channel.id,
         device_name: 'Owned independent OpenDNP3 memory',
         device_type: 'OpenDNP3-3.1.2',
@@ -202,7 +210,7 @@ for (const slow of [false, true]) {
           driver_config: { group: 10, index: 0 },
         },
       ])
-        await api(request, gateway, token, 'POST', '/point', {
+        await publishFixture(request, gateway, token, 'POST', '/point', {
           ...base,
           ...point,
         });
@@ -280,22 +288,30 @@ for (const slow of [false, true]) {
         })),
       ];
       for (const action of actions)
-        await api(
+        await publishFixture(
           request,
           gateway,
           token,
           'POST',
           '/action',
           actionCreateRequest({
+            target: { kind: 'parameters' },
             deviceId: device.id,
             name: action.command,
             ...action,
           }),
         );
-      await api(request, gateway, token, 'PUT', '/channel/change-status', {
-        id: channel.id,
-        status: 0,
-      });
+      await publishFixture(
+        request,
+        gateway,
+        token,
+        'PUT',
+        '/channel/change-status',
+        {
+          id: channel.id,
+          status: 0,
+        },
+      );
       await expect
         .poll(async () => {
           const detail = await api(
@@ -412,10 +428,10 @@ for (const slow of [false, true]) {
         },
       );
       const expectation = {
-        expectedChannelId: channel.id,
-        expectedDeviceId: device.id,
-        expectedConfigurationRevision: active.configuration.applied_revision,
-        timeoutMs: slow ? 250 : 3000,
+        expected_channel_id: channel.id,
+        expected_device_id: device.id,
+        expected_configuration_revision: active.configuration.applied_revision,
+        timeout_ms: slow ? 250 : 3000,
       };
       const records: unknown[] = [];
       const terminal = async (
@@ -449,12 +465,13 @@ for (const slow of [false, true]) {
         gateway,
         token,
         'POST',
-        '/point/write',
+        '/control/operations',
         {
+          operation: 'point_write',
           ...expectation,
-          pointId: point.id,
-          value: 20,
-          idempotencyKey: randomUUID(),
+          target_id: point.id,
+          input: 20,
+          idempotency_key: randomUUID(),
         },
       );
       const writtenRecord = await terminal(
@@ -487,15 +504,19 @@ for (const slow of [false, true]) {
             return detail.connection_state?.phase;
           })
           .toBe('Connected');
-        const denied = await request.post(`${gateway.origin}/api/point/write`, {
-          headers,
-          data: {
-            ...expectation,
-            pointId: point.id,
-            value: 30,
-            idempotencyKey: randomUUID(),
+        const denied = await request.post(
+          `${gateway.origin}/api/control/operations`,
+          {
+            headers,
+            data: {
+              operation: 'point_write',
+              ...expectation,
+              target_id: point.id,
+              input: 30,
+              idempotency_key: randomUUID(),
+            },
           },
-        });
+        );
         expect(denied.status(), await denied.text()).toBe(409);
       } else {
         await expect(row('dnp3-ao')).toContainText('20');
@@ -512,8 +533,14 @@ for (const slow of [false, true]) {
             gateway,
             token,
             'POST',
-            `/action/${actionId(command)}/debug`,
-            { ...expectation, params, idempotencyKey: randomUUID() },
+            '/control/operations',
+            {
+              operation: 'action',
+              target_id: actionId(command),
+              ...expectation,
+              input: params,
+              idempotency_key: randomUUID(),
+            },
           );
           await terminal(receipt, state);
           lastOperation = receipt.operation_id;
@@ -522,13 +549,15 @@ for (const slow of [false, true]) {
         }
         for (const group of [200, 201]) {
           const denied = await request.post(
-            `${gateway.origin}/api/action/${actionId(`restart-${group}`)}/debug`,
+            `${gateway.origin}/api/control/operations`,
             {
               headers,
               data: {
+                operation: 'action',
+                target_id: actionId(`restart-${group}`),
                 ...expectation,
-                params: { value: false },
-                idempotencyKey: randomUUID(),
+                input: { value: false },
+                idempotency_key: randomUUID(),
               },
             },
           );
@@ -538,7 +567,7 @@ for (const slow of [false, true]) {
           rows().findLast((record) => record.restarts === 2)?.restarts,
         ).toBe(2);
       }
-      await page.goto(`${gateway.origin}/#/maintenance/action-debug`);
+      await page.goto(`${gateway.origin}/#/maintenance/device-operations`);
       await page.getByPlaceholder('操作 ID').fill(lastOperation);
       await page.getByRole('button', { name: '查询操作', exact: true }).click();
       await expect(
@@ -549,9 +578,11 @@ for (const slow of [false, true]) {
         fullPage: true,
       });
       if (slow) {
-        const denied = await request.put(
-          `${gateway.origin}/api/channel/change-status`,
-          { headers, data: { id: channel.id, status: 1 } },
+        const denied = await stopDuringUncertainControl(
+          request,
+          gateway,
+          token,
+          channel.id,
         );
         expect(denied.status(), await denied.text()).toBe(409);
         await expect(
@@ -573,10 +604,17 @@ for (const slow of [false, true]) {
         await page.getByRole('button', { name: '记录核实并解除占用' }).click();
         await terminal(written, 'resolvedByOperator');
       }
-      await api(request, gateway, token, 'PUT', '/channel/change-status', {
-        id: channel.id,
-        status: 1,
-      });
+      await publishFixture(
+        request,
+        gateway,
+        token,
+        'PUT',
+        '/channel/change-status',
+        {
+          id: channel.id,
+          status: 1,
+        },
+      );
       await expect
         .poll(async () => {
           const detail = await api(

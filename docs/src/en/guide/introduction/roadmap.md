@@ -16,7 +16,7 @@ We will continuously polish NG Gateway into a **Stable, Reliable, Operable, Exte
   - Performance: Establish official stress test baseline (Point Scale × Period × Latency), and continuously optimize throughput/latency
 - **Observability and Troubleshooting (Better Usability)**
   - Metrics and Dashboard perfection (Southward Channel / Northward App / Backpressure Queue / Resource)
-  - Troubleshooting Toolbox: Connection Test, Write Point/Action Debug, Temporary Log Level (Auto Rollback) etc.
+  - Troubleshooting Toolbox: Connection Test, Device operations, Temporary Log Level (Auto Rollback) etc.
 - **Configuration and Change Governance**
   - Configuration Change Audit (Who changed what, when, impact scope)
   - Configuration Snapshot and Rollback (Reduce field change risk)

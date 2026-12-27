@@ -121,7 +121,11 @@ export function channelCreateRequest(
 
 export function channelUpdateRequest(
   id: IdType,
-  edit: ChannelEdit,
+  edit: ChannelEdit & { retainedDriverFields: string[] },
 ): ChannelUpdateRequest {
-  return { ...configurationFields(edit), id: Number(id) };
+  return {
+    ...configurationFields(edit),
+    id: Number(id),
+    retained_driver_fields: edit.retainedDriverFields,
+  };
 }

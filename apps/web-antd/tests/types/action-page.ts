@@ -26,6 +26,7 @@ const row: ActionPageView['records'][number] = {
   device_id: 42,
   name: 'Set threshold',
   command: 'set',
+  target: { kind: 'parameters' },
   inputs: [parameter],
 };
 const page: ActionPageView = {

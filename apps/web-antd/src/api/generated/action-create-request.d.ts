@@ -4,7 +4,91 @@
  * Create the action configuration and ordered parameters.
  */
 export type ActionCreateRequest =
-  | [number, string, string, ActionParameter[]]
+  | [
+      number,
+      string,
+      string,
+      ActionParameter[],
+      (
+        | {
+            effect:
+              | {
+                  kind: 'authority';
+                }
+              | {
+                  kind: 'nodes';
+                  /**
+                   * @minItems 1
+                   */
+                  nodes: [string, ...string[]];
+                };
+            kind: 'opcua_method';
+            output_limit: number;
+            signature: {
+              declaration: string;
+              defaults: {
+                name: string;
+                value: JsonValue;
+              }[];
+              inputs: {
+                data_type: DataTypeCode | null;
+                dimensions: number[];
+                name: string;
+                optional: boolean;
+                type_id: string;
+                value_rank: number;
+              }[];
+              method_id: string;
+              object_id: string;
+              outputs: {
+                data_type: DataTypeCode | null;
+                dimensions: number[];
+                name: string;
+                optional: boolean;
+                type_id: string;
+                value_rank: number;
+              }[];
+              server_uri: string;
+              types: {
+                base_type_id: string;
+                definition:
+                  | {
+                      data_type: DataTypeCode;
+                      kind: 'scalar';
+                    }
+                  | {
+                      encoding_id: string;
+                      fields: {
+                        field: {
+                          data_type: DataTypeCode | null;
+                          dimensions: number[];
+                          name: string;
+                          optional: boolean;
+                          type_id: string;
+                          value_rank: number;
+                        };
+                        max_string_length: number;
+                      }[];
+                      kind: 'structure';
+                      optional_fields: boolean;
+                    }
+                  | {
+                      kind: 'enumeration';
+                      literals: {
+                        name: string;
+                        value: number;
+                      }[];
+                    };
+                name: string;
+                type_id: string;
+              }[];
+            };
+          }
+        | {
+            kind: 'parameters';
+          }
+      ),
+    ]
   | {
       /**
        * Driver command.
@@ -22,6 +106,87 @@ export type ActionCreateRequest =
        * Display name.
        */
       name: string;
+      /**
+       * Exact target carried separately from parameter-bound write addresses.
+       */
+      target:
+        | {
+            effect:
+              | {
+                  kind: 'authority';
+                }
+              | {
+                  kind: 'nodes';
+                  /**
+                   * @minItems 1
+                   */
+                  nodes: [string, ...string[]];
+                };
+            kind: 'opcua_method';
+            output_limit: number;
+            signature: {
+              declaration: string;
+              defaults: {
+                name: string;
+                value: JsonValue;
+              }[];
+              inputs: {
+                data_type: DataTypeCode | null;
+                dimensions: number[];
+                name: string;
+                optional: boolean;
+                type_id: string;
+                value_rank: number;
+              }[];
+              method_id: string;
+              object_id: string;
+              outputs: {
+                data_type: DataTypeCode | null;
+                dimensions: number[];
+                name: string;
+                optional: boolean;
+                type_id: string;
+                value_rank: number;
+              }[];
+              server_uri: string;
+              types: {
+                base_type_id: string;
+                definition:
+                  | {
+                      data_type: DataTypeCode;
+                      kind: 'scalar';
+                    }
+                  | {
+                      encoding_id: string;
+                      fields: {
+                        field: {
+                          data_type: DataTypeCode | null;
+                          dimensions: number[];
+                          name: string;
+                          optional: boolean;
+                          type_id: string;
+                          value_rank: number;
+                        };
+                        max_string_length: number;
+                      }[];
+                      kind: 'structure';
+                      optional_fields: boolean;
+                    }
+                  | {
+                      kind: 'enumeration';
+                      literals: {
+                        name: string;
+                        value: number;
+                      }[];
+                    };
+                name: string;
+                type_id: string;
+              }[];
+            };
+          }
+        | {
+            kind: 'parameters';
+          };
     };
 /**
  * A configured action input on the management wire.

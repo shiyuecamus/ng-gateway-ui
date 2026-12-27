@@ -11,7 +11,15 @@ import process from 'node:process';
 import { expect } from '@playwright/test';
 
 import { channelDriverFields } from '../../src/api/core/channel-update';
+import { openIecDraft } from './commissioning-workspace';
 import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
+import {
+  acquireMms,
+  installMmsRoute,
+  publishWorksheet,
+  reviewIec,
+  submitIec,
+} from './mms-association';
 
 const root = '/engineering/iec61850';
 const fixtures = resolve(
@@ -65,6 +73,7 @@ for (const scenario of scenarios) {
     });
     try {
       await expect.poll(() => output, { timeout: 5000 }).toContain('READY');
+      await installMmsRoute(gateway, port);
       const { token, password } = await initializeAdmin(request, gateway);
       await installNativeArtifact(
         request,
@@ -144,7 +153,7 @@ for (const scenario of scenarios) {
         channel: {
           name: 'source-mms-capture',
           driver_id: drivers[0].id,
-          status: 0,
+          status: 1,
           period: 1000,
           report_type: 0,
           connection_policy: {
@@ -250,39 +259,28 @@ for (const scenario of scenarios) {
           },
         },
       };
-      const preview = await api(
+      const staged = await reviewIec(
         request,
         gateway,
         token,
-        'POST',
-        `${root}/assets/${source.digest}/publication-preview`,
+        source.digest,
         initial,
       );
-      const publishedMms = await request.post(
-        `${gateway.origin}/api${root}/assets/${source.digest}/publish`,
-        {
-          headers,
-          data: { proposal: initial, preview_digest: preview.preview_digest },
-        },
+      const receipt = await submitIec(
+        request,
+        gateway,
+        token,
+        staged.confirmation,
       );
-      expect(publishedMms.status(), await publishedMms.text()).toBe(202);
-      const publishedMmsBody = await publishedMms.json();
-      const receipt = publishedMmsBody.data;
-      expect(receipt.configuration.state).toBe('active');
-      const captureReply = await request.post(
-        `${gateway.origin}/api${root}/snapshots`,
-        {
-          headers,
-          data: {
-            channel_id: receipt.publication.channel_id,
-            configuration_revision: receipt.publication.desired_revision,
-            domains: ['PlantDomain'],
-          },
-        },
+      expect(receipt.configuration.state).toBe('disabled');
+      const { asset: capture } = await acquireMms(
+        request,
+        gateway,
+        token,
+        port,
+        { channel_id: receipt.publication.channel_id },
+        ['PlantDomain'],
       );
-      expect(captureReply.status(), await captureReply.text()).toBe(201);
-      const captureBody = await captureReply.json();
-      const capture = captureBody.data;
       expect(capture.source.declarations.kind).toBe('published');
       const locales = JSON.parse(
         await readFile(
@@ -301,14 +299,7 @@ for (const scenario of scenarios) {
       await page.getByPlaceholder('密码', { exact: true }).fill(password);
       await page.getByRole('button', { name: 'login', exact: true }).click();
       await expect(page).toHaveURL(/\/home/);
-      await page.goto(`${gateway.origin}/#/southward/channel`);
-      await page
-        .getByRole('button', { name: labels.title, exact: true })
-        .click();
-      const engineering = page.getByRole('dialog', {
-        name: labels.title,
-        exact: true,
-      });
+      const engineering = await openIecDraft(page, gateway);
       await engineering
         .getByRole('textbox', { name: labels.digestInput, exact: true })
         .fill(source.digest);
@@ -513,11 +504,15 @@ for (const scenario of scenarios) {
       }
       const previewReply = page.waitForResponse(
         (response) =>
-          response.url().endsWith('/publication-preview') &&
+          response.url().includes('/revisions/') &&
+          response.url().includes('/drafts/') &&
           response.request().method() === 'POST',
       );
       await editor
-        .getByRole('button', { name: ui.preview, exact: true })
+        .getByRole('button', {
+          name: locales.commissioning.stageModel,
+          exact: true,
+        })
         .click();
       const reviewed = await previewReply;
       if (narrowNamespace) {
@@ -538,7 +533,10 @@ for (const scenario of scenarios) {
         expect(channels).toHaveLength(1);
         expect(channels[0].id).toBe(receipt.publication.channel_id);
         await expect(
-          editor.getByRole('button', { name: ui.publish, exact: true }),
+          editor.getByRole('button', {
+            name: locales.commissioning.review,
+            exact: true,
+          }),
         ).toBeDisabled();
         await writeFile(
           test
@@ -568,7 +566,7 @@ for (const scenario of scenarios) {
             .outputPath('independent-namespace-type-publication-rejected.png'),
         });
         const publishDisabled = editor.getByRole('button', {
-          name: ui.publish,
+          name: locales.commissioning.review,
           exact: true,
         });
         await publishDisabled.scrollIntoViewIfNeeded();
@@ -613,18 +611,14 @@ for (const scenario of scenarios) {
         path: test.info().outputPath('goose-complete-publication-preview.png'),
         fullPage: true,
       });
-      const committedReply = page.waitForResponse(
-        (response) =>
-          response.url().endsWith('/publish') &&
-          response.request().method() === 'POST',
+      const published = await publishWorksheet(
+        page,
+        editor,
+        request,
+        gateway,
+        token,
       );
-      await editor
-        .getByRole('button', { name: ui.publish, exact: true })
-        .click();
-      const committed = await committedReply;
-      expect(committed.status(), await committed.text()).toBe(202);
-      const publishedBody = await committed.json();
-      const published = publishedBody.data;
+      await expect(goose).not.toBeVisible();
       expect(published.contract).toBeNull();
       expect(published.configuration.state).toBe('disabled');
       const topology: ChannelDetailView = await api(
@@ -638,17 +632,23 @@ for (const scenario of scenarios) {
       expect(driverConfiguration.protocol).toBe('goose');
       expect(topology.period).toBeNull();
       expect(driverConfiguration.reportSources).toBeUndefined();
-      await editor
-        .getByText(locales.southward.channel.activation.disabled, {
-          exact: true,
-        })
-        .scrollIntoViewIfNeeded();
+      await expect(page.getByTestId('activation-state')).toHaveText(
+        locales.commissioning.state.disabled,
+      );
       await page.screenshot({
         path: test
           .info()
           .outputPath('goose-complete-publication-committed.png'),
         fullPage: true,
       });
+      await page.getByTestId('continue-channel').click();
+      await page.getByTestId('restore-worksheet').click();
+      await expect(editor).toContainText('qualified-events');
+      await expect(
+        editor.getByLabel(ui.deviceName.replace('{domain}', 'PlantDomain'), {
+          exact: true,
+        }),
+      ).toHaveValue('Browser GOOSE IED');
     } finally {
       if (peer.exitCode === null && peer.signalCode === null) {
         peer.kill('SIGTERM');

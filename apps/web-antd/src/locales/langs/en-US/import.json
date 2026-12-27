@@ -14,6 +14,6 @@
   },
   "message": {
     "success": "Imported {0}/{1} valid rows (Total {2}, Invalid {3}, Warn {4}).",
-    "commitFailed": "Commit failed"
+    "reviewFailed": "Unable to review or apply the workbook"
   }
 }

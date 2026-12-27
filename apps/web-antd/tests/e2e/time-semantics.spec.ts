@@ -14,7 +14,13 @@ import { expect } from '@playwright/test';
 
 import { channelCreateRequest } from '../../src/api/core/channel-update';
 import { BrokerTimePeers } from './broker-time-peer';
-import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
+import {
+  api,
+  initializeAdmin,
+  installNativeArtifact,
+  publishFixture,
+  test,
+} from './gateway';
 import { Mosquitto } from './mosquitto';
 import { probeReference } from './reference-peer';
 
@@ -119,7 +125,7 @@ for (const protocol of ['modbus', 'iec104'] as const) {
         (entry: { driverType: string }) => entry.driverType === protocol,
       );
       expect(driver).toBeTruthy();
-      await api(
+      await publishFixture(
         request,
         gateway,
         token,
@@ -175,7 +181,7 @@ for (const protocol of ['modbus', 'iec104'] as const) {
       const channel = channels.find(
         (entry: { name: string }) => entry.name === 'time-semantics-native',
       );
-      await api(request, gateway, token, 'POST', '/device', {
+      await publishFixture(request, gateway, token, 'POST', '/device', {
         channel_id: channel.id,
         device_name: 'Clock provenance oracle',
         device_type: 'libmodbus',
@@ -188,7 +194,7 @@ for (const protocol of ['modbus', 'iec104'] as const) {
         'GET',
         `/channel/${channel.id}/sub-devices`,
       );
-      await api(request, gateway, token, 'POST', '/point', {
+      await publishFixture(request, gateway, token, 'POST', '/point', {
         device_id: device.id,
         name: 'Steady native register',
         key: 'steady-value',
@@ -206,10 +212,17 @@ for (const protocol of ['modbus', 'iec104'] as const) {
           ? { ioa: 65_543, typeId: 30 }
           : { functionCode: 3, address: 10, quantity: 1 },
       });
-      await api(request, gateway, token, 'PUT', '/channel/change-status', {
-        id: channel.id,
-        status: 0,
-      });
+      await publishFixture(
+        request,
+        gateway,
+        token,
+        'PUT',
+        '/channel/change-status',
+        {
+          id: channel.id,
+          status: 0,
+        },
+      );
       await page.goto(`${gateway.origin}/#/auth/login`);
       await page
         .getByPlaceholder('请输入用户名', { exact: true })

@@ -5,7 +5,7 @@ import { mapping } from './engineering-mapping';
 
 export const proposal = {
   target: {
-    kind: 'replace',
+    kind: 'extend',
     channel_id: 7,
     base_revision: '9223372036854775807',
   },

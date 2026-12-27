@@ -11,7 +11,14 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { expect } from '@playwright/test';
 
 import { channelCreateRequest } from '../../src/api/core/channel-update';
-import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
+import {
+  api,
+  initializeAdmin,
+  installNativeArtifact,
+  newChannelProposal,
+  publishFixture,
+  test,
+} from './gateway';
 import { startReference } from './reference-peer';
 
 for (const mode of ['readWindow', 'tooManyOperations'] as const) {
@@ -112,7 +119,7 @@ for (const mode of ['readWindow', 'tooManyOperations'] as const) {
         },
       };
       for (const maxConcurrentReads of [0, 65]) {
-        const invalid = await request.post(`${gateway.origin}/api/channel`, {
+        const invalid = await request.post(newChannelProposal(gateway), {
           headers: {
             'X-Gateway-Contract': 'boot',
             Authorization: `Bearer ${token}`,
@@ -125,7 +132,7 @@ for (const mode of ['readWindow', 'tooManyOperations'] as const) {
         expect(invalid.status(), await invalid.text()).toBe(422);
       }
       for (const maxPendingPublishRequests of [0, 65]) {
-        const invalid = await request.post(`${gateway.origin}/api/channel`, {
+        const invalid = await request.post(newChannelProposal(gateway), {
           headers: {
             'X-Gateway-Contract': 'boot',
             Authorization: `Bearer ${token}`,
@@ -147,7 +154,7 @@ for (const mode of ['readWindow', 'tooManyOperations'] as const) {
         { maxConcurrentReads: 4, maxPendingServiceRequests: 4 },
         { maxConcurrentReads: 64, maxPendingServiceRequests: 64 },
       ]) {
-        const invalid = await request.post(`${gateway.origin}/api/channel`, {
+        const invalid = await request.post(newChannelProposal(gateway), {
           headers: {
             'X-Gateway-Contract': 'boot',
             Authorization: `Bearer ${token}`,
@@ -162,7 +169,7 @@ for (const mode of ['readWindow', 'tooManyOperations'] as const) {
       expect(
         await api(request, gateway, token, 'GET', '/channel/list'),
       ).toEqual([]);
-      await api(
+      await publishFixture(
         request,
         gateway,
         token,
@@ -178,7 +185,7 @@ for (const mode of ['readWindow', 'tooManyOperations'] as const) {
         '/channel/list',
       );
       channelId = channel.id;
-      await api(request, gateway, token, 'POST', '/device', {
+      await publishFixture(request, gateway, token, 'POST', '/device', {
         channel_id: channelId,
         device_name: 'Bounded Read memory',
         device_type: 'Independent FreeOpcUa',
@@ -192,7 +199,7 @@ for (const mode of ['readWindow', 'tooManyOperations'] as const) {
         `/channel/${channelId}/sub-devices`,
       );
       for (let index = 0; index < 16; index += 1)
-        await api(request, gateway, token, 'POST', '/point', {
+        await publishFixture(request, gateway, token, 'POST', '/point', {
           device_id: device.id,
           name: `Wide${index}`,
           key: `wide-${index}`,
@@ -276,10 +283,17 @@ for (const mode of ['readWindow', 'tooManyOperations'] as const) {
       );
     } finally {
       if (admin && channelId)
-        await api(request, gateway, admin, 'PUT', '/channel/change-status', {
-          id: channelId,
-          status: 1,
-        });
+        await publishFixture(
+          request,
+          gateway,
+          admin,
+          'PUT',
+          '/channel/change-status',
+          {
+            id: channelId,
+            status: 1,
+          },
+        );
       await writeFile(testInfo.outputPath('independent-peer.log'), output);
       if (peer.exitCode === null && peer.signalCode === null) {
         const exited = once(peer, 'exit');

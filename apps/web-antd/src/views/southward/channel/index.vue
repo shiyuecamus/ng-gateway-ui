@@ -1,19 +1,20 @@
 <script lang="ts" setup>
 import type { VbenFormProps } from '@vben/common-ui';
-import type { ChannelInfo, IdType, Recordable } from '@vben/types';
+import type { IdType } from '@vben/types';
 
 import type { ChannelGridRow } from './modules/schemas/table-columns';
+import type { ChangeRequest } from './modules/widgets/edits';
 
 import type { OnActionClickParams, VxeGridProps } from '#/adapter/vxe-table';
 
-import { ref, watch } from 'vue';
+import { provide, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 
-import { confirm, Page, useVbenDrawer, useVbenModal } from '@vben/common-ui';
+import { Page, useVbenDrawer, useVbenModal } from '@vben/common-ui';
 import { FormOpenType } from '@vben/constants';
 import { useRequestHandler } from '@vben/hooks';
 import { $t, i18n } from '@vben/locales';
-import { CommonStatus, EntityType } from '@vben/types';
+import { CommonStatus } from '@vben/types';
 
 import { useIntervalFn } from '@vueuse/core';
 import { Button, message, Switch } from 'ant-design-vue';
@@ -21,31 +22,31 @@ import { Button, message, Switch } from 'ant-design-vue';
 import { gridPageTotal } from '#/adapter/page-total';
 import { useVbenVxeGrid } from '#/adapter/vxe-table';
 import {
-  changeChannelStatus,
-  createChannel,
-  deleteChannel,
+  activateChannel,
   fetchChannelPage,
-  updateChannel,
-} from '#/api';
-import { activateChannel } from '#/api/core/channel';
-import {
-  channelCreateRequest,
-  channelUpdateRequest,
-} from '#/api/core/channel-update';
+  reviewChangeChannelStatus,
+  reviewDeleteChannel,
+} from '#/api/core/channel';
 
+import { tr } from '../commissioning/workspace';
 import { useChannelSearchFormSchema, useColumns } from './modules/schemas';
 import OpcuaClientCertificateModal from './modules/widgets/certificate.vue';
 import ConfigViewer from './modules/widgets/config-viewer.vue';
-import EngineeringModal from './modules/widgets/engineering.vue';
+import EditReview from './modules/widgets/edit-review.vue';
+import { edits, readHead } from './modules/widgets/edits';
 import ChannelForm from './modules/widgets/form.vue';
-import Iec104InterrogationModal from './modules/widgets/iec104-interrogation.vue';
 import LogLevelModal from './modules/widgets/log-level-modal.vue';
 import MmsTlsModal from './modules/widgets/mms-tls.vue';
-import OnlineEngineeringModal from './modules/widgets/online-engineering.vue';
 import SubDeviceModal from './modules/widgets/sub-device-manager.vue';
 
 const { handleRequest } = useRequestHandler();
 const router = useRouter();
+const reviewDialog = ref<InstanceType<typeof EditReview>>();
+async function stage(change: ChangeRequest) {
+  if (!reviewDialog.value) throw new Error(tr('noEditOwner'));
+  return reviewDialog.value.open(change);
+}
+provide(edits, stage);
 const pendingConfigurations = ref(false);
 const activating = ref(new Set<IdType>());
 let refreshingConfigurations = false;
@@ -154,24 +155,9 @@ const [CertificateModal, certificateModalApi] = useVbenModal({
   connectedComponent: OpcuaClientCertificateModal,
 });
 
-const [EngineeringModalRef, engineeringModalApi] = useVbenModal({
-  connectedComponent: EngineeringModal,
-});
-const [OnlineEngineeringModalRef, onlineEngineeringModalApi] = useVbenModal({
-  connectedComponent: OnlineEngineeringModal,
-});
 const [MmsTlsModalRef, mmsTlsModalApi] = useVbenModal({
   connectedComponent: MmsTlsModal,
 });
-const [Iec104InterrogationModalRef, iec104InterrogationModalApi] = useVbenModal(
-  {
-    connectedComponent: Iec104InterrogationModal,
-  },
-);
-function openCapturedEngineering(digest: string) {
-  engineeringModalApi.setData({ digest }).open();
-}
-
 useIntervalFn(async () => {
   if (!pendingConfigurations.value || refreshingConfigurations) return;
   refreshingConfigurations = true;
@@ -220,6 +206,13 @@ function onActionClick({ code, row }: OnActionClickParams<ChannelGridRow>) {
         .open();
       break;
     }
+    case 'commission': {
+      void router.push({
+        path: '/southward/commissioning',
+        query: { channel_id: String(row.id) },
+      });
+      break;
+    }
     case 'configView': {
       handleConfigView(row);
       break;
@@ -230,10 +223,6 @@ function onActionClick({ code, row }: OnActionClickParams<ChannelGridRow>) {
     }
     case 'edit': {
       handleEdit(row);
-      break;
-    }
-    case 'iec104Interrogation': {
-      iec104InterrogationModalApi.setData({ channelId: row.id }).open();
       break;
     }
     case 'logLevel': {
@@ -253,10 +242,6 @@ function onActionClick({ code, row }: OnActionClickParams<ChannelGridRow>) {
     }
     case 'observability': {
       router.push(`/southward/channel/${row.id}/observability`);
-      break;
-    }
-    case 'onlineEngineering': {
-      onlineEngineeringModalApi.setData({ channelId: row.id }).open();
       break;
     }
     case 'subDevice': {
@@ -301,26 +286,11 @@ const handleEdit = (row: ChannelGridRow) => {
 };
 
 const handleDelete = async (row: ChannelGridRow) => {
-  confirm({
-    content: $t('common.action.deleteConfirm', {
-      entityType: $t(`entity.${EntityType.CHANNEL.toLowerCase()}`),
-      name: row.name,
-    }),
-    icon: 'warning',
-    title: $t('common.tips'),
-  })
-    .then(async () => {
-      await handleRequest(
-        () => deleteChannel(row.id),
-        (_) => {
-          message.success(
-            $t('common.action.deleteSuccessWithName', { name: row.name }),
-          );
-        },
-      );
-      await gridApi.query();
-    })
-    .catch(() => {});
+  await stage({
+    original: [readHead(row)],
+    title: tr('editRemove', { name: row.name }),
+    prepare: (query) => reviewDeleteChannel(query, row.id),
+  });
 };
 
 const toggleStatus = async (row: ChannelGridRow) => {
@@ -328,13 +298,11 @@ const toggleStatus = async (row: ChannelGridRow) => {
     row.status === CommonStatus.ENABLED
       ? CommonStatus.DISABLED
       : CommonStatus.ENABLED;
-  await handleRequest(
-    () => changeChannelStatus(row.id, status),
-    async (_) => {
-      message.success($t('common.action.changeStatusSuccess'));
-      await gridApi.query();
-    },
-  );
+  await stage({
+    original: [readHead(row)],
+    title: tr('editToggle', { name: row.name }),
+    prepare: (query) => reviewChangeChannelStatus(query, row.id, status),
+  });
 };
 
 const handleSubDevice = async (row: ChannelGridRow) => {
@@ -342,6 +310,7 @@ const handleSubDevice = async (row: ChannelGridRow) => {
     .setData({
       channelId: row.id,
       driverId: row.driver_id,
+      driverType: row.driver_type,
       channelName: row.name,
     })
     .setState({
@@ -350,33 +319,14 @@ const handleSubDevice = async (row: ChannelGridRow) => {
     .open();
 };
 
-const handleFormSubmit = async (
-  type: FormOpenType,
-  id: IdType,
-  values: Recordable<any>,
-) => {
-  await (type === FormOpenType.CREATE
-    ? handleRequest(
-        () => createChannel(channelCreateRequest(values as ChannelInfo)),
-        async (_) => {
-          formDrawerApi.close();
-          message.success($t('common.action.createSuccess'));
-          await gridApi.query();
-        },
-      )
-    : handleRequest(
-        () => updateChannel(channelUpdateRequest(id, values as ChannelInfo)),
-        async (_) => {
-          formDrawerApi.close();
-          message.success($t('common.action.updateSuccess'));
-          await gridApi.query();
-        },
-      ));
+const handleFormSubmit = async (change: ChangeRequest) => {
+  if (await stage(change)) formDrawerApi.close();
 };
 </script>
 
 <template>
   <Page auto-content-height>
+    <EditReview ref="reviewDialog" @applied="gridApi.query()" />
     <Grid>
       <template #configuration="{ row }">
         <div v-if="row.configuration" class="flex flex-col gap-1 py-1">
@@ -435,8 +385,8 @@ const handleFormSubmit = async (
         />
       </template>
       <template #toolbar-actions>
-        <Button class="mr-2" @click="engineeringModalApi.open()">
-          {{ $t('page.southward.channel.engineering.title') }}
+        <Button class="mr-2" @click="router.push('/southward/commissioning')">
+          {{ $t('page.commissioning.title') }}
         </Button>
         <Button class="mr-2" type="primary" @click="handleCreate">
           <span>{{
@@ -451,8 +401,5 @@ const handleFormSubmit = async (
     <ChannelLogLevelModalRef />
     <CertificateModal />
     <MmsTlsModalRef />
-    <Iec104InterrogationModalRef />
-    <EngineeringModalRef @published="gridApi.query()" />
-    <OnlineEngineeringModalRef @captured="openCapturedEngineering" />
   </Page>
 </template>

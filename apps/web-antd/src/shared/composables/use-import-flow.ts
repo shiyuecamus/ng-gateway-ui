@@ -1,4 +1,6 @@
-import type { CommitResult, ImportPreview } from '@vben/types';
+import type { ImportPreview } from '@vben/types';
+
+import type { CommissioningChangeView } from '#/api/generated/commissioning-change-view';
 
 import { h, ref } from 'vue';
 
@@ -14,26 +16,28 @@ import {
 import { $t } from '#/locales';
 
 type ImportFlowOptions = {
-  /** Callback executed after successful commit */
+  /** Callback executed after a confirmed installation */
   onDone?: () => Promise<void> | void;
+  /** A closed or replaced grid cannot submit this review. */
+  signal?: AbortSignal;
   /** Title displayed in the preview modal */
   title: string;
 };
 
 type UseImportFlowParams = {
-  /** Request function that commits the import */
-  commitRequest: (file: File) => Promise<CommitResult>;
   /** Request function that returns a preview summary */
   previewRequest: (file: File) => Promise<ImportPreview>;
+  /** Review the complete import and return only an acknowledged receipt */
+  reviewRequest: (file: File) => Promise<CommissioningChangeView | undefined>;
 };
 
 /**
- * useImportFlow encapsulates the two-step import process: preview and commit.
+ * Validate every row before presenting a version-bound installation review.
  * It renders a confirmation modal with a preview summary and errors.
  */
 export function useImportFlow({
   previewRequest,
-  commitRequest,
+  reviewRequest,
 }: UseImportFlowParams) {
   const loading = ref(false);
 
@@ -115,40 +119,44 @@ export function useImportFlow({
   async function runImport(file: File, opts: ImportFlowOptions) {
     loading.value = true;
     try {
+      if (opts.signal?.aborted) return;
       const preview = await previewRequest(file);
-      const canCommit =
+      if (opts.signal?.aborted) return;
+      const canReview =
         preview.valid > 0 &&
         preview.invalid === 0 &&
         preview.valid === preview.totalRows;
 
       return await new Promise<void>((resolve, reject) => {
+        const retire = () => {
+          modal.destroy();
+          resolve();
+        };
         const modal = Modal.confirm({
           title: opts.title,
           width: '70%',
           type: 'info',
           content: renderPreviewContent(preview),
-          okText: $t('import.actions.commit'),
+          okText: $t('page.commissioning.continueReview'),
           cancelText: $t('import.actions.cancel'),
-          okButtonProps: { disabled: !canCommit },
+          okButtonProps: { disabled: !canReview },
           async onOk() {
             try {
-              const res = await commitRequest(file);
-              message.success(
-                $t('import.message.success', [
-                  res.inserted,
-                  res.valid,
-                  res.totalRows,
-                  res.invalid,
-                  res.warn,
-                ]),
-              );
-              await opts.onDone?.();
+              opts.signal?.removeEventListener('abort', retire);
+              if (!canReview || opts.signal?.aborted) {
+                resolve();
+                return;
+              }
+              const receipt = await reviewRequest(file);
+              if (receipt) {
+                await opts.onDone?.();
+              }
               resolve();
             } catch (error: any) {
               message.error(
                 error?.response?.data?.message ||
                   error?.message ||
-                  $t('import.message.commitFailed'),
+                  $t('import.message.reviewFailed'),
               );
               reject(error);
             } finally {
@@ -156,9 +164,11 @@ export function useImportFlow({
             }
           },
           onCancel() {
+            opts.signal?.removeEventListener('abort', retire);
             resolve();
           },
         });
+        opts.signal?.addEventListener('abort', retire, { once: true });
       });
     } finally {
       loading.value = false;

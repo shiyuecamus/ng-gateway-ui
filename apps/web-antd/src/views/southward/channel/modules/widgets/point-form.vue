@@ -1,9 +1,10 @@
 <script lang="ts" setup>
 import type { IdType, PointInfo, Recordable } from '@vben/types';
 
+import type { PointDetailView } from '#/api/generated/point-detail-view';
 import type { DriverSchemas, Node } from '#/shared/dynamic-schema';
 
-import { nextTick, ref } from 'vue';
+import { nextTick, ref, shallowRef } from 'vue';
 
 import { useVbenDrawer } from '@vben/common-ui';
 import { FormOpenType } from '@vben/constants';
@@ -28,7 +29,12 @@ import { usePointBasicFormSchema } from '../schemas/form';
 defineOptions({ name: 'PointForm' });
 
 const emit = defineEmits<{
-  submit: [type: FormOpenType, id: IdType, values: PointInfo];
+  submit: [
+    type: FormOpenType,
+    id: IdType,
+    values: PointInfo,
+    original?: PointDetailView,
+  ];
 }>();
 
 const { handleRequest } = useRequestHandler();
@@ -38,6 +44,8 @@ const recordId = ref<IdType>(undefined);
 const deviceId = ref<IdType>(undefined);
 const driverId = ref<IdType>(undefined);
 const hasDriverSchema = ref(false);
+const original = shallowRef<PointDetailView>();
+let generation = 0;
 const pointSchemas = ref<Node[]>([]);
 
 const [BasicForm, basicFormApi] = useVbenForm({
@@ -66,26 +74,45 @@ const [Modal, modalApi] = useVbenDrawer({
     modalApi.close();
   },
   onConfirm: async () => {
+    const cycle = generation;
     const base = await basicFormApi.validateAndSubmitForm();
     const driverConfig = await driverFormApi.validateAndSubmitForm();
-    if (!base || !driverConfig) return;
-    emit('submit', type.value, recordId.value, {
-      deviceId: deviceId.value as IdType,
-      ...base,
-      driverConfig: projectActiveConfig(
-        pointSchemas.value,
-        driverConfig as Record<string, any>,
-      ) as Recordable<any>,
-    } as PointInfo);
+    if (
+      generation !== cycle ||
+      !base ||
+      !driverConfig ||
+      (type.value === FormOpenType.EDIT && !original.value)
+    )
+      return;
+    emit(
+      'submit',
+      type.value,
+      recordId.value,
+      {
+        deviceId: deviceId.value as IdType,
+        ...base,
+        driverConfig: projectActiveConfig(
+          pointSchemas.value,
+          driverConfig as Record<string, any>,
+        ) as Recordable<any>,
+      } as PointInfo,
+      original.value,
+    );
   },
   onOpenChange: async (isOpen: boolean) => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      generation++;
+      original.value = undefined;
+      return;
+    }
     await nextTick();
     await init();
   },
 });
 
 async function init() {
+  const cycle = ++generation;
+  original.value = undefined;
   const data = modalApi.getData<{
     deviceId: IdType;
     driverId: IdType;
@@ -101,11 +128,19 @@ async function init() {
   await basicFormApi.resetForm();
   await driverFormApi.resetForm();
   await loadDriverSchema(driverId.value);
+  if (cycle !== generation) return;
 
   if (type.value === FormOpenType.EDIT && recordId.value !== undefined) {
     await handleRequest(
       () => getPointById(recordId.value),
       async (point) => {
+        if (
+          cycle !== generation ||
+          point.id !== Number(data.id) ||
+          point.device_id !== Number(data.deviceId)
+        )
+          return;
+        original.value = structuredClone(point);
         await basicFormApi.setValues({
           id: point.id,
           name: point.name,

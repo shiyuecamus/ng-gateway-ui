@@ -1,5 +1,7 @@
 import type { IdType } from '@vben/types';
 
+import type { CommissioningEditRequest } from '#/api/generated/commissioning-edit-request';
+import type { CommissioningEditView } from '#/api/generated/commissioning-edit-view';
 import type { PointCreateRequest } from '#/api/generated/point-create-request';
 import type { PointCreateView } from '#/api/generated/point-create-view';
 import type { PointDetailView } from '#/api/generated/point-detail-view';
@@ -19,30 +21,58 @@ export namespace PointApi {
   export const clear = `${base}/clear`;
 }
 
-export async function fetchPointPage(params: PointPageRequest) {
-  return requestClient.get<PointPageView>(PointApi.page, { params });
+export async function fetchPointPage(
+  params: PointPageRequest,
+  signal?: AbortSignal,
+) {
+  return requestClient.get<PointPageView>(PointApi.page, { params, signal });
 }
 
-export async function createPoint(data: PointCreateRequest) {
-  return requestClient.post<PointCreateView>(PointApi.base, data);
+export async function reviewCreatePoint(
+  params: CommissioningEditRequest,
+  data: PointCreateRequest,
+) {
+  return requestClient.post<PointCreateView>(PointApi.base, data, { params });
 }
 
-export async function updatePoint(data: PointUpdateRequest) {
-  return requestClient.put<PointUpdateView>(PointApi.base, data);
+export async function reviewUpdatePoint(
+  params: CommissioningEditRequest,
+  data: PointUpdateRequest,
+) {
+  return requestClient.put<PointUpdateView>(PointApi.base, data, { params });
 }
 
-export async function deletePoint(id: IdType) {
-  return requestClient.delete(PointApi.deleteById(id));
+export async function reviewDeletePoint(
+  params: CommissioningEditRequest,
+  id: IdType,
+) {
+  return requestClient.delete<CommissioningEditView>(PointApi.deleteById(id), {
+    params,
+  });
 }
 
-export async function getPointById(id: IdType) {
-  return requestClient.get<PointDetailView>(PointApi.getById(id));
+export async function getPointById(id: IdType, signal?: AbortSignal) {
+  return requestClient.get<PointDetailView>(PointApi.getById(id), { signal });
 }
 
-export async function batchDeletePoint(ids: IdType[]) {
-  return requestClient.post(PointApi.batchDelete, { ids });
+export async function reviewBatchDeletePoint(
+  params: CommissioningEditRequest,
+  ids: IdType[],
+) {
+  return requestClient.post<CommissioningEditView>(
+    PointApi.batchDelete,
+    { ids },
+    { params },
+  );
 }
 
-export async function clearPointByDevice(deviceId: IdType) {
-  return requestClient.post(PointApi.clear, { device_id: deviceId });
+export async function reviewClearPointByDevice(
+  params: CommissioningEditRequest,
+  deviceId: IdType,
+) {
+  return requestClient.post<CommissioningEditView>(
+    PointApi.clear,
+    { device_id: deviceId },
+    { params },
+  );
 }

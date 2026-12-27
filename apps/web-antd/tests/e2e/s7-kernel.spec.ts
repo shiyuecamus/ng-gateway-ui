@@ -12,7 +12,13 @@ import { expect } from '@playwright/test';
 
 import { actionCreateRequest } from '../../src/api/core/action-configuration';
 import { channelCreateRequest } from '../../src/api/core/channel-update';
-import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
+import {
+  api,
+  initializeAdmin,
+  installNativeArtifact,
+  publishFixture,
+  test,
+} from './gateway';
 
 const peerBinary = process.env.NG_S7_REFERENCE_PEER;
 test.skip(!peerBinary, 'Requires the independently source-pinned Snap7 peer');
@@ -70,7 +76,7 @@ test('S7 native kernel keeps collection, point writes and Action on the real gov
       (entry: { driverType: string }) => entry.driverType === 's7',
     );
     expect(driver).toBeTruthy();
-    await api(
+    await publishFixture(
       request,
       gateway,
       token,
@@ -104,7 +110,7 @@ test('S7 native kernel keeps collection, point writes and Action on the real gov
       (entry: { name: string }) => entry.name === 's7-kernel-native',
     );
     expect(channel).toBeTruthy();
-    await api(request, gateway, token, 'POST', '/device', {
+    await publishFixture(request, gateway, token, 'POST', '/device', {
       channel_id: channel.id,
       device_name: 'Independent Snap7 PLC',
       device_type: 'independent-peer',
@@ -175,17 +181,18 @@ test('S7 native kernel keeps collection, point writes and Action on the real gov
         driver_config: { address: 'DB99.DBW0' },
       },
     ])
-      await api(request, gateway, token, 'POST', '/point', {
+      await publishFixture(request, gateway, token, 'POST', '/point', {
         ...base,
         ...point,
       });
-    await api(
+    await publishFixture(
       request,
       gateway,
       token,
       'POST',
       '/action',
       actionCreateRequest({
+        target: { kind: 'parameters' },
         deviceId: device.id,
         name: 'S7 exact scaled Action',
         command: 'write-scaled-word',
@@ -207,10 +214,17 @@ test('S7 native kernel keeps collection, point writes and Action on the real gov
         ],
       }),
     );
-    await api(request, gateway, token, 'PUT', '/channel/change-status', {
-      id: channel.id,
-      status: 0,
-    });
+    await publishFixture(
+      request,
+      gateway,
+      token,
+      'PUT',
+      '/channel/change-status',
+      {
+        id: channel.id,
+        status: 0,
+      },
+    );
     await expect
       .poll(
         async () => {
@@ -348,19 +362,20 @@ test('S7 native kernel keeps collection, point writes and Action on the real gov
       },
     );
     const expectation = {
-      expectedChannelId: channel.id,
-      expectedDeviceId: device.id,
-      expectedConfigurationRevision: active.configuration.applied_revision,
-      timeoutMs: 3000,
+      expected_channel_id: channel.id,
+      expected_device_id: device.id,
+      expected_configuration_revision: active.configuration.applied_revision,
+      timeout_ms: 3000,
     };
     const pointIntent = {
+      operation: 'point_write',
       ...expectation,
-      pointId: point.id,
-      value: 20,
-      idempotencyKey: randomUUID(),
+      target_id: point.id,
+      input: 20,
+      idempotency_key: randomUUID(),
     };
     const writeResponse = await request.post(
-      `${gateway.origin}/api/point/write`,
+      `${gateway.origin}/api/control/operations`,
       {
         headers: {
           'X-Gateway-Contract': 'boot',
@@ -391,20 +406,27 @@ test('S7 native kernel keeps collection, point writes and Action on the real gov
       gateway,
       token,
       'POST',
-      `/action/${actions[0].id}/debug`,
-      { ...expectation, params: { word: 30 }, idempotencyKey: randomUUID() },
+      '/control/operations',
+      {
+        operation: 'action',
+        target_id: actions[0].id,
+        ...expectation,
+        input: { word: 30 },
+        idempotency_key: randomUUID(),
+      },
     );
     const rejected = await api(
       request,
       gateway,
       token,
       'POST',
-      '/point/write',
+      '/control/operations',
       {
+        operation: 'point_write',
         ...expectation,
-        pointId: rejectedPoint.id,
-        value: 1,
-        idempotencyKey: randomUUID(),
+        target_id: rejectedPoint.id,
+        input: 1,
+        idempotency_key: randomUUID(),
       },
     );
     const records = [];
@@ -440,31 +462,35 @@ test('S7 native kernel keeps collection, point writes and Action on the real gov
       gateway,
       token,
       'POST',
-      '/point/write',
+      '/control/operations',
       pointIntent,
     );
     expect(duplicate.operation_id).toBe(written.operation_id);
     await expect(wordRow).toContainText('30');
     const writesBefore = output.split('EVENT 262144 ').length;
-    const fractional = await request.post(`${gateway.origin}/api/point/write`, {
-      headers: {
-        'X-Gateway-Contract': 'boot',
-        Authorization: `Bearer ${token}`,
+    const fractional = await request.post(
+      `${gateway.origin}/api/control/operations`,
+      {
+        headers: {
+          'X-Gateway-Contract': 'boot',
+          Authorization: `Bearer ${token}`,
+        },
+        data: {
+          operation: 'point_write',
+          ...expectation,
+          target_id: point.id,
+          input: 14.5,
+          idempotency_key: randomUUID(),
+        },
       },
-      data: {
-        ...expectation,
-        pointId: point.id,
-        value: 14.5,
-        idempotencyKey: randomUUID(),
-      },
-    });
+    );
     expect(fractional.status(), await fractional.text()).toBe(422);
     expect(output.split('EVENT 262144 ').length).toBe(writesBefore);
     await writeFile(
       testInfo.outputPath('s7-governed-operations.json'),
       JSON.stringify(records, null, 2),
     );
-    await page.goto(`${gateway.origin}/#/maintenance/action-debug`);
+    await page.goto(`${gateway.origin}/#/maintenance/device-operations`);
     await page.getByPlaceholder('操作 ID').fill(action.operation_id);
     await page.getByRole('button', { name: '查询操作', exact: true }).click();
     await expect(
@@ -475,10 +501,17 @@ test('S7 native kernel keeps collection, point writes and Action on the real gov
       fullPage: true,
     });
     expect(errors).toEqual([]);
-    await api(request, gateway, token, 'PUT', '/channel/change-status', {
-      id: channel.id,
-      status: 1,
-    });
+    await publishFixture(
+      request,
+      gateway,
+      token,
+      'PUT',
+      '/channel/change-status',
+      {
+        id: channel.id,
+        status: 1,
+      },
+    );
     await expect
       .poll(async () => {
         const detail = await api(

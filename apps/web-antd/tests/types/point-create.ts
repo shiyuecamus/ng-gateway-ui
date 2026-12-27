@@ -1,6 +1,8 @@
 import type { PointCreateRequest } from '../../src/api/generated/point-create-request';
 import type { PointCreateView } from '../../src/api/generated/point-create-view';
 
+import { reviewed } from './commissioning-edit';
+
 export const input: PointCreateRequest = {
   device_id: 4,
   key: 'temp',
@@ -14,4 +16,4 @@ export const input: PointCreateRequest = {
   transform_negate: false,
   driver_config: { registerKind: 'holding' },
 };
-export const created: PointCreateView = true;
+export const created: PointCreateView = reviewed;

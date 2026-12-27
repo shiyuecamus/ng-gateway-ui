@@ -40,6 +40,16 @@ test('operator diagnostics distinguish a clean shutdown from a killed installati
       throw new Error('Ready process has no installed run identity');
     await expect(region).toContainText(data.run_id);
     await expect(region).toContainText(data.managed_bytes_limit);
+    expect(BigInt(data.driver_model_bytes_limit)).toBeGreaterThan(0n);
+    expect(BigInt(data.driver_model_bytes_limit)).toBeLessThanOrEqual(
+      BigInt(data.managed_bytes_limit),
+    );
+    expect(BigInt(data.driver_model_bytes_used)).toBeLessThanOrEqual(
+      BigInt(data.driver_model_bytes_limit),
+    );
+    await expect(region.getByTestId('charged-driver-models')).toHaveText(
+      `${data.driver_model_bytes_used} / ${data.driver_model_bytes_limit} B`,
+    );
     for (const role of [
       'HTTP 服务',
       '遥测转发',

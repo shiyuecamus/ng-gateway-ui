@@ -14,6 +14,6 @@
   },
   "message": {
     "success": "导入 {0}/{1} 条有效数据（总计 {2}，无效 {3}，警告 {4}）",
-    "commitFailed": "提交失败"
+    "reviewFailed": "工作簿预览或应用失败"
   }
 }

@@ -1,9 +1,10 @@
 <script lang="ts" setup>
 import type { Ref } from 'vue';
 
-import type { ActionInfo, IdType, Recordable } from '@vben/types';
+import type { IdType, Recordable } from '@vben/types';
 
 import type { VbenFormSchema } from '#/adapter/form';
+import type { ActionInfo } from '#/api/core/action-configuration';
 import type { DriverSchemas } from '#/shared/dynamic-schema';
 
 import { nextTick, ref } from 'vue';
@@ -45,6 +46,7 @@ const deviceId = ref<IdType>(undefined);
 const driverId = ref<IdType>(undefined);
 
 const parameters = ref<ActionParameter[]>([]);
+const target = ref<ActionInfo['target']>({ kind: 'parameters' });
 const parameterDriverSchemas: Ref<VbenFormSchema[]> = ref([]);
 
 const [BasicForm, basicFormApi] = useVbenForm({
@@ -73,6 +75,7 @@ const [ModalRoot, modalApi] = useVbenDrawer({
       ...base,
       deviceId: deviceId.value as IdType,
       inputs: cloneDeep(parameters.value),
+      target: cloneDeep(target.value),
     } as ActionInfo;
 
     emit('submit', type.value, recordId.value, payload);
@@ -98,6 +101,7 @@ async function init() {
   driverId.value = data.driverId;
 
   parameters.value = [];
+  target.value = { kind: 'parameters' };
 
   await basicFormApi.resetForm({ values: {} });
   await loadDriverSchema(driverId.value);
@@ -113,7 +117,8 @@ async function init() {
             command: action.command,
           },
         });
-        parameters.value = cloneDeep(action.inputs ?? []);
+        parameters.value = cloneDeep(action.inputs);
+        target.value = action.target;
       },
     );
   }
@@ -148,7 +153,21 @@ async function loadDriverSchema(id: IdType) {
         <BasicForm />
       </Card>
 
+      <Card
+        v-if="target.kind === 'opcua_method'"
+        size="small"
+        :title="$t('page.deviceOperations.method')"
+      >
+        <p>
+          {{ $t('page.deviceOperations.editMethod') }}
+        </p>
+        <code class="break-all">
+          {{ target.signature.object_id }} ·
+          {{ target.signature.method_id }}
+        </code>
+      </Card>
       <ActionParameterManager
+        v-else
         v-model:parameters="parameters"
         :driver-schemas="parameterDriverSchemas"
       />

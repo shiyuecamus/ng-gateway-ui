@@ -87,6 +87,15 @@ defineExpose({ refresh });
           {{ snapshot.runtime_bytes_used }} /
           {{ snapshot.runtime_bytes_limit }} B
         </DescriptionsItem>
+        <DescriptionsItem :label="quotaText('process.driverModel')" :span="2">
+          <span data-testid="charged-driver-models">
+            {{ snapshot.driver_model_bytes_used }} /
+            {{ snapshot.driver_model_bytes_limit }} B
+          </span>
+          <div class="text-xs text-secondary">
+            {{ quotaText('process.driverModelHint') }}
+          </div>
+        </DescriptionsItem>
         <DescriptionsItem
           v-if="snapshot.previous_run?.deliveries"
           :label="quotaText('process.deliveries')"

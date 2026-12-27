@@ -41,6 +41,13 @@ export type MappingPurpose =
       quality?: FieldTarget | null;
       source_time?: FieldTarget | null;
       value: FieldTarget;
+    }
+  | {
+      kind: 'read_write';
+      quality?: FieldTarget | null;
+      source_time?: FieldTarget | null;
+      value: FieldTarget;
+      write: FieldTarget;
     };
 /**
  * Exact location of a native IEC field.

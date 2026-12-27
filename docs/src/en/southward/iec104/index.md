@@ -94,16 +94,16 @@ Direct execution still requires the original durable operation grant. Select Bef
 
 Enqueueing and link ACKs do not prove application acceptance. Execute ACT_CON is acceptance; correlated ACT_TERM is protocol completion. Protocol success does not prove the device reached its target state. Independently acquired status and quality are shown separately.
 
-## 5. Read-only GI/CI
+## 5. GI and counter interrogation in isolation
 
-Open **IEC104 read interrogation** on the channel page, select a configured station, information kind and range, then request the read. Channel read permission and an available current association are required; station identity and configuration revision come from that channel.
+Open [Device commissioning](../commissioning.md). Confirm the physical station and common address from the engineering record. For approved, network-isolated equipment, connect temporarily and explicitly request general interrogation or a counter group. Stop the task before publication. The discovery workflow never tries addresses until one responds.
 
-GI uses station `20` or groups `21..36`; CI uses all `5` or groups `1..4`. The entry rejects freeze/reset, broadcast addresses and obsolete fields. Do not create a dummy Action/input to trigger GI/CI.
+GI uses qualifier `20` for the station and `21..36` for groups. CI uses `5` for all counters and `1..4` for a group. Commissioning disallows counter freeze, reset and broadcast addresses. A positive confirmation and a termination are different stages. A finished interrogation cannot establish complete device coverage.
 
-The receipt separates local write, application acceptance and correlated termination. Completion does not guarantee admission of all information into Core, an atomic snapshot, or a field-state change. Check receive time, value, quality and loss diagnostics in monitoring separately.
+For in-service equipment, observe the existing session or import a station file. Observation never adds a GI, CI, read or write. The station can still receive requests already scheduled by its production configuration. Identify missing or quiet points as unseen and check quality and source time before adopting them. A monitor address does not authorize a command.
 
 ## 6. Cancellation, unknown results and recovery
 
-Query the original operation ID in Action Debug/original-operation history, check its target, acknowledge its fingerprint and supply a reason before requesting cancellation. Cancellation stays on the original operation and deadline. HTTP acceptance of the intent does not prove remote selection release; correlated cancellation confirmation is required.
+Query the original operation ID in the history in [Device operations](../../ops/device-operations.md), check its target, acknowledge its fingerprint and supply a reason before requesting cancellation. Cancellation stays on the original operation and deadline. HTTP acceptance of the intent does not prove remote selection release; correlated cancellation confirmation is required.
 
 Timeout, link loss or incomplete confirmation may leave an unknown result or unreleased selection. The operation retains identity/evidence and is not resent automatically after reconnection or same-database restart. Repeating one business intent returns the original operation ID. Conflicting fresh intents for unresolved physical targets are denied. Late positive selection only adds original evidence and cannot reauthorize execution; a definitive late negative reply can resolve the original rejection. Reading back the same value alone does not prove this operation succeeded.

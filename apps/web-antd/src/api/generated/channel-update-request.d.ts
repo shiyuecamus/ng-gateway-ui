@@ -132,6 +132,7 @@ export type ChannelUpdateRequest =
             [k: string]: JsonValue | undefined;
           }
       ),
+      string[],
     ]
   | {
       /**
@@ -252,7 +253,7 @@ export type ChannelUpdateRequest =
             write_timeout_ms?: string;
           };
       /**
-       * Configuration interpreted by the selected driver.
+       * Explicit replacement fields for the selected driver.
        */
       driver_config:
         | boolean
@@ -283,6 +284,11 @@ export type ChannelUpdateRequest =
        * Numeric report-on-change or report-always mode.
        */
       report_type: number;
+      /**
+       * Unchanged top-level fields of the exact original driver configuration.
+       * Empty requests a full replacement. A key cannot be supplied and retained.
+       */
+      retained_driver_fields: string[];
     };
 /**
  * A lossless unsigned 64-bit integer on the management wire.

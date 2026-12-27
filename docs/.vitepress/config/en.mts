@@ -71,6 +71,7 @@ function sidebar(): DefaultTheme.SidebarItem[] {
       text: 'Southward',
       items: [
         { link: '/en/southward/overview', text: 'Overview' },
+        { link: '/en/southward/commissioning', text: 'Device commissioning' },
         {
           link: '/en/southward/data-types-transform',
           text: 'Data Types & Transform',
@@ -400,7 +401,7 @@ function sidebar(): DefaultTheme.SidebarItem[] {
       items: [
         { link: '/en/ops/data-monitor', text: 'Data Monitor' },
         { link: '/en/ops/observability', text: 'Observability' },
-        { link: '/en/ops/action-debug', text: 'Action Debug' },
+        { link: '/en/ops/device-operations', text: 'Device operations' },
         { link: '/en/ops/net-debug', text: 'Network Debug' },
         { link: '/en/ops/branding', text: 'Branding' },
         { link: '/en/ops/configuration', text: 'Configuration' },

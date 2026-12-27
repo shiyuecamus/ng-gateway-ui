@@ -34,7 +34,7 @@ import { durationMilliseconds } from '@vben/utils';
 import { Input } from 'ant-design-vue';
 
 import { useVbenVxeGrid } from '#/adapter/vxe-table';
-import { getChannelById } from '#/api';
+import { getChannelById } from '#/api/core/channel';
 import GatewayKpiGrid from '#/shared/components/gateway-kpi-grid.vue';
 import GatewayLineChart from '#/shared/components/gateway-line-chart.vue';
 import { useMetricsWs } from '#/shared/composables/use-metrics-ws';

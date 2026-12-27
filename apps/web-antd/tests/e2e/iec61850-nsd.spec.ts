@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 
 import { expect } from '@playwright/test';
 
+import { openIecDraft } from './commissioning-workspace';
 import { api, initializeAdmin, test } from './gateway';
 
 const baseOriginal =
@@ -62,10 +63,9 @@ for (const role of ['service', 'applicability'] as const) {
     await page.getByPlaceholder('密码', { exact: true }).fill(password);
     await page.getByRole('button', { name: 'login', exact: true }).click();
     await expect(page).toHaveURL(/\/home/);
-    await page.goto(`${gateway.origin}/#/southward/channel`);
-    await page.getByRole('button', { name: labels.title, exact: true }).click();
+    await openIecDraft(page, gateway);
     let panel = page
-      .getByRole('dialog')
+      .getByTestId('iec-engineering')
       .getByRole('region', { name: nsd.title, exact: true });
     await panel.getByRole('combobox', { name: nsd.role, exact: true }).click();
     await page.getByText(nsd[`${role}Role`], { exact: true }).last().click();
@@ -111,9 +111,9 @@ for (const role of ['service', 'applicability'] as const) {
     }
     await gateway.restart();
     await page.reload();
-    await page.getByRole('button', { name: labels.title, exact: true }).click();
+    await expect(page.getByTestId('iec-engineering')).toBeVisible();
     panel = page
-      .getByRole('dialog')
+      .getByTestId('iec-engineering')
       .getByRole('region', { name: nsd.title, exact: true });
     await panel
       .getByRole('textbox', { name: nsd.digest, exact: true })
@@ -140,7 +140,7 @@ for (const role of ['service', 'applicability'] as const) {
     expect(await api(request, gateway, token, 'GET', '/channel/list')).toEqual(
       [],
     );
-    await page.getByRole('dialog').screenshot({
+    await page.getByTestId('iec-engineering').screenshot({
       path: test.info().outputPath(`nsd-ingestion-${role}.png`),
     });
   });
@@ -206,10 +206,9 @@ for (const schema of ['2016', '2017B5', '2017B6'] as const) {
     await page.getByPlaceholder('密码', { exact: true }).fill(password);
     await page.getByRole('button', { name: 'login', exact: true }).click();
     await expect(page).toHaveURL(/\/home/);
-    await page.goto(`${gateway.origin}/#/southward/channel`);
-    await page.getByRole('button', { name: labels.title, exact: true }).click();
+    await openIecDraft(page, gateway);
     let panel = page
-      .getByRole('dialog')
+      .getByTestId('iec-engineering')
       .getByRole('region', { name: nsd.title, exact: true });
     await panel.getByRole('combobox', { name: nsd.role, exact: true }).click();
     await page.getByText(nsd.dataRole, { exact: true }).last().click();
@@ -324,9 +323,9 @@ for (const schema of ['2016', '2017B5', '2017B6'] as const) {
 
     await gateway.restart();
     await page.reload();
-    await page.getByRole('button', { name: labels.title, exact: true }).click();
+    await expect(page.getByTestId('iec-engineering')).toBeVisible();
     panel = page
-      .getByRole('dialog')
+      .getByTestId('iec-engineering')
       .getByRole('region', { name: nsd.title, exact: true });
     await panel
       .getByRole('textbox', { name: nsd.digest, exact: true })
@@ -359,7 +358,7 @@ for (const schema of ['2016', '2017B5', '2017B6'] as const) {
     expect(await api(request, gateway, token, 'GET', '/channel/list')).toEqual(
       [],
     );
-    await page.getByRole('dialog').screenshot({
+    await page.getByTestId('iec-engineering').screenshot({
       path: test.info().outputPath(`nsd-ingestion-${schema}.png`),
     });
   });

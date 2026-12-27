@@ -11,7 +11,13 @@ import { expect } from '@playwright/test';
 import { actionCreateRequest } from '../../src/api/core/action-configuration';
 import { channelCreateRequest } from '../../src/api/core/channel-update';
 import { logixReference, observeReference } from './ethernet-ip-reference';
-import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
+import {
+  api,
+  initializeAdmin,
+  installNativeArtifact,
+  publishFixture,
+  test,
+} from './gateway';
 
 type Operation = {
   events: Array<{
@@ -136,7 +142,7 @@ for (const direct of [false, true]) {
           maxMetadataExchanges: 256,
         },
       };
-      await api(
+      await publishFixture(
         request,
         gateway,
         token,
@@ -155,7 +161,7 @@ for (const direct of [false, true]) {
         (entry: { name: string }) => entry.name === configuration.name,
       );
       expect(channel).toBeTruthy();
-      await api(request, gateway, token, 'POST', '/device', {
+      await publishFixture(request, gateway, token, 'POST', '/device', {
         channel_id: channel.id,
         device_name: 'Owned Logix catalogue memory',
         device_type:
@@ -194,7 +200,7 @@ for (const direct of [false, true]) {
         })),
       ];
       for (const point of points)
-        await api(request, gateway, token, 'POST', '/point', {
+        await publishFixture(request, gateway, token, 'POST', '/point', {
           ...base,
           key: point.key,
           name: point.key,
@@ -271,21 +277,29 @@ for (const direct of [false, true]) {
           ],
         },
       ])
-        await api(
+        await publishFixture(
           request,
           gateway,
           token,
           'POST',
           '/action',
           actionCreateRequest({
+            target: { kind: 'parameters' },
             deviceId: device.id,
             ...action,
           }),
         );
-      await api(request, gateway, token, 'PUT', '/channel/change-status', {
-        id: channel.id,
-        status: 0,
-      });
+      await publishFixture(
+        request,
+        gateway,
+        token,
+        'PUT',
+        '/channel/change-status',
+        {
+          id: channel.id,
+          status: 0,
+        },
+      );
       await expect
         .poll(async () => {
           const detail = await api(
@@ -387,10 +401,10 @@ for (const direct of [false, true]) {
         },
       );
       const expected = {
-        expectedChannelId: channel.id,
-        expectedDeviceId: device.id,
-        expectedConfigurationRevision: active.configuration.applied_revision,
-        timeoutMs: 3000,
+        expected_channel_id: channel.id,
+        expected_device_id: device.id,
+        expected_configuration_revision: active.configuration.applied_revision,
+        timeout_ms: 3000,
       };
       const terminal = async (
         receipt: { operation_id: string },
@@ -424,11 +438,12 @@ for (const direct of [false, true]) {
         return detail;
       };
       const write = async (value: string) =>
-        await api(request, gateway, token, 'POST', '/point/write', {
+        await api(request, gateway, token, 'POST', '/control/operations', {
+          operation: 'point_write',
           ...expected,
-          pointId: pointId('logix-root'),
-          value,
-          idempotencyKey: randomUUID(),
+          target_id: pointId('logix-root'),
+          input: value,
+          idempotency_key: randomUUID(),
         });
       await page.goto(`${gateway.origin}/#/auth/login`);
       await page
@@ -442,19 +457,27 @@ for (const direct of [false, true]) {
           `.ant-select[aria-label="${label}"]:visible`,
         );
         await expect(control).toBeVisible();
-        const selected = await control.textContent();
-        if (selected?.includes(value)) return;
-        const input = control.getByRole('combobox');
-        await expect(input).toBeEnabled();
-        await input.click();
-        await page
-          .locator('.ant-select-dropdown:visible')
-          .getByText(value, { exact: true })
-          .click();
-        await expect(control).toContainText(value);
+        const selection = control.locator('.ant-select-selection-item');
+        const selected = (await selection.count())
+          ? await selection.textContent()
+          : null;
+        if (selected?.trim() !== value) {
+          await expect(control.getByRole('combobox')).toBeEnabled();
+          await control.locator('.ant-select-selector').click();
+          await page
+            .locator('.ant-select-dropdown:visible')
+            .getByText(value, { exact: true })
+            .click();
+        }
+        await expect(selection).toHaveText(value);
       };
       const showMonitor = async () => {
         await page.goto(`${gateway.origin}/#/maintenance/monitor`);
+        // Both routes have a channel picker during a cached view transition.
+        await expect(page.getByTestId('operation-target')).toBeHidden();
+        await expect(
+          page.getByPlaceholder('按键值过滤', { exact: true }),
+        ).toBeVisible();
         await select('通道', configuration.name);
         await select('设备', device.device_name);
       };
@@ -474,7 +497,7 @@ for (const direct of [false, true]) {
       });
       await terminal(await write('root-中'), 'serviceAccepted');
       await expect(valueCell('logix-root')).toHaveText('root-中');
-      await page.goto(`${gateway.origin}/#/maintenance/action-debug`);
+      await page.goto(`${gateway.origin}/#/maintenance/device-operations`);
       await expect(page.getByText('参数列表', { exact: true })).toBeVisible();
       await select('通道', configuration.name);
       await select('设备', device.device_name);
@@ -484,13 +507,15 @@ for (const direct of [false, true]) {
       const submitted = page.waitForResponse(
         (response) =>
           response.request().method() === 'POST' &&
-          response
-            .url()
-            .endsWith(`/action/${actionId('set-logix-strings')}/debug`),
+          response.url().endsWith('/control/operations'),
       );
       await page
         .getByRole('button', { name: '执行设备操作', exact: true })
         .click();
+      await expect(page.getByTestId('confirmed-control-input')).toContainText(
+        'program-ÿ',
+      );
+      await page.getByRole('button', { name: '确认执行', exact: true }).click();
       const response = await submitted;
       expect(response.status(), await response.text()).toBe(200);
       const submittedBody = await response.json();
@@ -506,16 +531,18 @@ for (const direct of [false, true]) {
         'oversized-default-snapshot',
       ]) {
         const denied = await request.post(
-          `${gateway.origin}/api/action/${actionId(command)}/debug`,
+          `${gateway.origin}/api/control/operations`,
           {
             headers: {
               Authorization: `Bearer ${token}`,
               'X-Gateway-Contract': 'boot',
             },
             data: {
+              operation: 'action',
+              target_id: actionId(command),
               ...expected,
-              params: {},
-              idempotencyKey:
+              input: {},
+              idempotency_key:
                 command === 'oversized-default-inputs'
                   ? rejectedKey
                   : randomUUID(),
@@ -530,11 +557,13 @@ for (const direct of [false, true]) {
         gateway,
         token,
         'POST',
-        `/action/${actionId('oversized-default-inputs')}/debug`,
+        '/control/operations',
         {
+          operation: 'action',
+          target_id: actionId('oversized-default-inputs'),
           ...expected,
-          params: { array: 'override-array', program: 'override-program' },
-          idempotencyKey: rejectedKey,
+          input: { array: 'override-array', program: 'override-program' },
+          idempotency_key: rejectedKey,
         },
       );
       await terminal(suppliedOverrides, 'serviceAccepted');
@@ -548,11 +577,13 @@ for (const direct of [false, true]) {
         gateway,
         token,
         'POST',
-        `/action/${actionId('oversized-logix-text')}/debug`,
+        '/control/operations',
         {
+          operation: 'action',
+          target_id: actionId('oversized-logix-text'),
           ...expected,
-          params: { text: 'x'.repeat(83) },
-          idempotencyKey: randomUUID(),
+          input: { text: 'x'.repeat(83) },
+          idempotency_key: randomUUID(),
         },
       );
       const refused = await terminal(refusal, 'failedBeforeDispatch');
@@ -587,25 +618,29 @@ for (const direct of [false, true]) {
       });
       await expect.poll(writes).toBe(beforeRefusal + 1);
       await expect(valueCell('logix-root')).toHaveText('uncertain');
-      const blocked = await request.post(`${gateway.origin}/api/point/write`, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'X-Gateway-Contract': 'boot',
+      const blocked = await request.post(
+        `${gateway.origin}/api/control/operations`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'X-Gateway-Contract': 'boot',
+          },
+          data: {
+            operation: 'point_write',
+            ...expected,
+            target_id: pointId('logix-root'),
+            input: 'blocked',
+            idempotency_key: randomUUID(),
+          },
         },
-        data: {
-          ...expected,
-          pointId: pointId('logix-root'),
-          value: 'blocked',
-          idempotencyKey: randomUUID(),
-        },
-      });
+      );
       expect(blocked.status(), await blocked.text()).toBe(409);
       expect(writes()).toBe(beforeRefusal + 1);
       await page.screenshot({
         path: testInfo.outputPath('logix-unknown-native-readback.png'),
         fullPage: true,
       });
-      await page.goto(`${gateway.origin}/#/maintenance/action-debug`);
+      await page.goto(`${gateway.origin}/#/maintenance/device-operations`);
       await page.getByPlaceholder('操作 ID').fill(uncertain.operation_id);
       await page
         .getByPlaceholder('操作 ID')
@@ -652,10 +687,17 @@ for (const direct of [false, true]) {
         point.key.startsWith('logix-scale-'),
       ))
         await expect(valueCell(point.key)).toHaveText('scale');
-      await api(request, gateway, token, 'PUT', '/channel/change-status', {
-        id: channel.id,
-        status: 1,
-      });
+      await publishFixture(
+        request,
+        gateway,
+        token,
+        'PUT',
+        '/channel/change-status',
+        {
+          id: channel.id,
+          status: 1,
+        },
+      );
       await expect
         .poll(async () => {
           const detail = await api(

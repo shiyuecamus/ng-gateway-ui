@@ -46,9 +46,9 @@ describe('complete workbook import', () => {
     { invalid: 0, totalRows: 2, valid: 1 },
     { invalid: 0, totalRows: 0, valid: 0 },
   ])('disables committing an incomplete preview: %o', async (summary) => {
-    const commitRequest = vi.fn();
+    const reviewRequest = vi.fn();
     const flow = useImportFlow({
-      commitRequest,
+      reviewRequest,
       previewRequest: vi.fn().mockResolvedValue({
         ...summary,
         errors: [],
@@ -62,7 +62,7 @@ describe('complete workbook import', () => {
     expect(modal.okButtonProps.disabled).toBe(true);
     modal.onCancel();
     await pending;
-    expect(commitRequest).not.toHaveBeenCalled();
+    expect(reviewRequest).not.toHaveBeenCalled();
     expect(mocks.success).not.toHaveBeenCalled();
     expect(flow.loading.value).toBe(false);
   });
@@ -70,12 +70,14 @@ describe('complete workbook import', () => {
   it('submits the same fully valid file and refreshes only after successful commit', async () => {
     const file = new File(['xlsx'], 'corrected.xlsx');
     const summary = { errors: [], invalid: 0, totalRows: 2, valid: 2, warn: 0 };
-    const commitRequest = vi
-      .fn()
-      .mockResolvedValue({ ...summary, inserted: 2 });
+    const published = {
+      change_id: 'published',
+      channels: [{ target_revision: '7', state: 'failed' }],
+    };
+    const reviewRequest = vi.fn().mockResolvedValue(published);
     const onDone = vi.fn();
     const flow = useImportFlow({
-      commitRequest,
+      reviewRequest,
       previewRequest: vi.fn().mockResolvedValue(summary),
     });
     const pending = flow.runImport(file, { onDone, title: 'Import' });
@@ -83,15 +85,15 @@ describe('complete workbook import', () => {
     expect(modal.okButtonProps.disabled).toBe(false);
     await modal.onOk();
     await pending;
-    expect(commitRequest).toHaveBeenCalledExactlyOnceWith(file);
+    expect(reviewRequest).toHaveBeenCalledExactlyOnceWith(file);
     expect(onDone).toHaveBeenCalledOnce();
-    expect(mocks.success).toHaveBeenCalledOnce();
+    expect(mocks.success).not.toHaveBeenCalled();
     expect(mocks.error).not.toHaveBeenCalled();
   });
 
   it('surfaces commit rejection without success or refresh', async () => {
     const flow = useImportFlow({
-      commitRequest: vi.fn().mockRejectedValue(new Error('row 3 is invalid')),
+      reviewRequest: vi.fn().mockRejectedValue(new Error('row 3 is invalid')),
       previewRequest: vi.fn().mockResolvedValue({
         errors: [],
         invalid: 0,

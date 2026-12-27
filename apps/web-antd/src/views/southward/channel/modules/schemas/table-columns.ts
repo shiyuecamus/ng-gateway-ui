@@ -1,9 +1,10 @@
 import type { VxeTableGridOptions } from '@vben/plugins/vxe-table';
-import type { ActionInfo, ChannelInfo } from '@vben/types';
+import type { ChannelInfo } from '@vben/types';
 
 import type { DeviceObservabilityRow } from './types';
 
 import type { OnActionClickFn } from '#/adapter/vxe-table';
+import type { ActionInfo } from '#/api/core/action-configuration';
 import type { ActionDetailView } from '#/api/generated/action-detail-view';
 import type { ChannelDetailView } from '#/api/generated/channel-detail-view';
 import type { DeviceDetailView } from '#/api/generated/device-detail-view';
@@ -12,6 +13,7 @@ import type { PointDetailView } from '#/api/generated/point-detail-view';
 import { $t } from '@vben/locales';
 import { CollectionType } from '@vben/types';
 
+import { family } from '../../../commissioning/workspace';
 import {
   accessModeOptions,
   collectionTypeOptions,
@@ -123,12 +125,11 @@ export function useChannelColumns(
             tooltip: $t('page.southward.channel.logLevel'),
           },
           {
-            code: 'onlineEngineering',
-            'aria-label': $t('page.southward.channel.onlineEngineering.title'),
+            code: 'commission',
+            'aria-label': $t('page.commissioning.title'),
             icon: 'lucide:network',
-            show: (row: ChannelGridRow) =>
-              row.runtime_driver_type === 'iec61850',
-            tooltip: $t('page.southward.channel.onlineEngineering.title'),
+            show: (row: ChannelGridRow) => !!family(row.driver_type),
+            tooltip: $t('page.commissioning.title'),
           },
           {
             code: 'mmsTls',
@@ -136,13 +137,6 @@ export function useChannelColumns(
             show: (row: ChannelGridRow) =>
               row.runtime_driver_type === 'iec61850',
             tooltip: $t('page.southward.channel.mmsTls.title'),
-          },
-          {
-            code: 'iec104Interrogation',
-            'aria-label': $t('page.southward.channel.interrogation.title'),
-            icon: 'lucide:refresh-cw',
-            show: (row: ChannelGridRow) => row.runtime_driver_type === 'iec104',
-            tooltip: $t('page.southward.channel.interrogation.title'),
           },
           {
             code: 'subDevice',
@@ -184,6 +178,7 @@ export type DeviceGridRow = Pick<
 
 export function useDeviceColumns(
   onActionClick: OnActionClickFn<DeviceGridRow>,
+  canCommission: () => boolean,
 ): VxeTableGridOptions<DeviceGridRow>['columns'] {
   return [
     { type: 'checkbox', width: 44 },
@@ -204,6 +199,13 @@ export function useDeviceColumns(
         attrs: { nameField: 'device_name', onClick: onActionClick },
         name: 'CellOperation',
         options: [
+          {
+            code: 'commission',
+            icon: 'lucide:network',
+            show: canCommission,
+            'aria-label': $t('page.commissioning.title'),
+            tooltip: $t('page.commissioning.title'),
+          },
           {
             code: 'pointManagement',
             icon: 'lucide:database',

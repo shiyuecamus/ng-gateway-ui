@@ -15,7 +15,15 @@ import { createServer } from 'node:net';
 import { expect } from '@playwright/test';
 
 import { channelCreateRequest } from '../../src/api/core/channel-update';
-import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
+import { selectOption } from './commissioning-workspace';
+import {
+  api,
+  initializeAdmin,
+  installNativeArtifact,
+  newChannelProposal,
+  publishFixture,
+  test,
+} from './gateway';
 
 async function readMetrics(
   page: Page,
@@ -242,7 +250,7 @@ test('operator views northward and southward public certificates from the real g
       writeTimeoutMs: 1000,
     },
   };
-  await api(
+  await publishFixture(
     request,
     gateway,
     admin,
@@ -254,7 +262,7 @@ test('operator views northward and southward public certificates from the real g
       driverConfig: channelConfig,
     }),
   );
-  await api(
+  await publishFixture(
     request,
     gateway,
     admin,
@@ -358,7 +366,7 @@ test('operator views northward and southward public certificates from the real g
   expect(updatedApp.config.trusted_client_certs).toContain(
     clientDer.toString('base64'),
   );
-  await api(request, gateway, admin, 'POST', '/device', {
+  await publishFixture(request, gateway, admin, 'POST', '/device', {
     channel_id: secure.id,
     device_name: 'Browser metrics device',
     device_type: 'OPC UA',
@@ -483,24 +491,39 @@ test('operator views northward and southward public certificates from the real g
     .getByRole('button', { name: /关\s*闭/ })
     .click();
 
-  const created = await api(
+  const uploadConfig = {
+    ...channelConfig,
+    applicationName: 'browser-upload-client',
+    applicationUri: 'urn:ng:browser:upload-client',
+    trustedServerCerts: [],
+  };
+  const createUpload = (driverConfig: typeof uploadConfig) =>
+    channelCreateRequest({
+      ...channelBase,
+      name: 'browser-upload-client',
+      status: 1,
+      driverConfig,
+    });
+  const invalid = await request.post(newChannelProposal(gateway), {
+    headers: { ...headers, Authorization: `Bearer ${admin}` },
+    data: createUpload(uploadConfig),
+  });
+  expect(invalid.status(), await invalid.text()).toBe(422);
+  expect(
+    await api(request, gateway, admin, 'GET', '/channel/list'),
+  ).not.toContainEqual(
+    expect.objectContaining({ name: 'browser-upload-client' }),
+  );
+  // A disabled channel can be upgraded to a pinned connection in a single reviewed edit.
+  const created = await publishFixture(
     request,
     gateway,
     admin,
     'POST',
     '/channel',
-    channelCreateRequest({
-      ...channelBase,
-      name: 'browser-upload-client',
-      driverConfig: {
-        ...channelConfig,
-        applicationName: 'browser-upload-client',
-        applicationUri: 'urn:ng:browser:upload-client',
-        trustedServerCerts: [],
-      },
-    }),
+    createUpload({ ...uploadConfig, securityPolicy: 0, securityMode: 1 }),
   );
-  expect(created).toBe(true);
+  expect(created).toHaveProperty('change_id');
   await page.reload();
   const uploadRow = page
     .locator('tr')
@@ -517,6 +540,15 @@ test('operator views northward and southward public certificates from the real g
       name: '上传并预览设备证书',
     }),
   ).toBeVisible();
+  for (const [label, option] of [
+    ['安全策略', 'Basic256Sha256'],
+    ['安全模式', '签名加密'],
+  ] as const) {
+    await channelDrawer
+      .getByRole('combobox', { name: `* ${label}`, exact: true })
+      .press('ArrowDown');
+    await selectOption(page, option);
+  }
   const [previewResponse] = await Promise.all([
     page.waitForResponse(
       (response) =>
@@ -540,7 +572,30 @@ test('operator views northward and southward public certificates from the real g
     .last()
     .click();
   await expect(page.getByText('证书已加入表单')).toBeVisible();
+  const stagedEdit = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'PUT' &&
+      new URL(response.url()).pathname === '/api/channel',
+  );
   await channelDrawer.getByRole('button', { name: /提\s*交/ }).click();
+  const changedFields = await stagedEdit;
+  expect(changedFields.status()).toBe(200);
+  const patch = changedFields.request().postDataJSON();
+  expect(patch.retained_driver_fields).toContain('url');
+  expect(patch.driver_config).not.toHaveProperty('url');
+  expect(patch.driver_config).toMatchObject({
+    securityMode: 3,
+    securityPolicy: 3,
+  });
+  await expect(page.getByTestId('edit-review')).toBeVisible();
+  await expect(page.getByTestId('edit-reconnect')).toHaveCount(0);
+  await page.getByTestId('edit-publish').click();
+  await expect(page.getByTestId('edit-change-id')).toBeVisible();
+  await page
+    .getByRole('button', { name: /^完\s*成$/ })
+    .last()
+    .click();
+  await expect(page.getByTestId('edit-review')).not.toBeVisible();
   await expect(channelDrawer).not.toBeVisible();
   const updatedChannels = await api(
     request,
@@ -552,6 +607,10 @@ test('operator views northward and southward public certificates from the real g
   const uploaded = updatedChannels.find(
     (item: { name: string }) => item.name === 'browser-upload-client',
   );
+  expect(uploaded).toMatchObject({
+    status: 1,
+    driver_config: { securityMode: 3, securityPolicy: 3 },
+  });
   expect(uploaded.driver_config.trustedServerCerts).toContain(
     serverDer.toString('base64'),
   );

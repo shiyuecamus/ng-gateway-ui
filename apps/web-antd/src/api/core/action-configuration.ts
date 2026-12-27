@@ -1,7 +1,30 @@
-import type { ActionInfo } from '@vben/types';
+import type { BaseEntity, DataType, IdType, Recordable } from '@vben/types';
 
 import type { ActionCreateRequest } from '../generated/action-create-request';
 import type { ActionDetailView } from '../generated/action-detail-view';
+
+export interface ActionInfo extends BaseEntity {
+  target: ActionDetailView['target'];
+  deviceId: IdType;
+  name: string;
+  command: string;
+  inputs: Parameter[];
+}
+
+interface Parameter {
+  name: string;
+  key: string;
+  dataType: (typeof DataType)[keyof typeof DataType];
+  required: boolean;
+  defaultValue: ActionDetailView['inputs'][number]['default_value'];
+  minValue?: number;
+  maxValue?: number;
+  transformDataType?: (typeof DataType)[keyof typeof DataType];
+  transformScale?: number;
+  transformOffset?: number;
+  transformNegate?: boolean;
+  driverConfig: Recordable<any>;
+}
 
 type ValueType = ActionInfo['inputs'][number]['dataType'];
 
@@ -27,7 +50,7 @@ type ParameterEdit = Pick<
 };
 
 export function actionCreateRequest(
-  edit: Pick<ActionInfo, 'command' | 'deviceId' | 'name'> & {
+  edit: Pick<ActionInfo, 'command' | 'deviceId' | 'name' | 'target'> & {
     inputs: ParameterEdit[];
   },
 ): Exclude<ActionCreateRequest, unknown[]> {
@@ -35,6 +58,7 @@ export function actionCreateRequest(
     device_id: Number(edit.deviceId),
     name: edit.name,
     command: edit.command,
+    target: edit.target,
     inputs: edit.inputs.map((p) => ({
       name: p.name,
       key: p.key,
@@ -55,13 +79,14 @@ export function actionCreateRequest(
   };
 }
 
-/** Prepare the existing editable form and action-debug model from a typed management response. */
+/** Prepare the existing editable form and device operation model from a typed management response. */
 export function actionForm(record: ActionDetailView): ActionInfo {
   return {
     id: record.id,
     deviceId: record.device_id,
     name: record.name,
     command: record.command,
+    target: record.target,
     inputs: record.inputs.map((p) => ({
       key: p.key,
       name: p.name,

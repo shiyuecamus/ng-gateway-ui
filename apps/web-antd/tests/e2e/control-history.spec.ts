@@ -6,7 +6,13 @@ import process from 'node:process';
 import { expect } from '@playwright/test';
 
 import { channelCreateRequest } from '../../src/api/core/channel-update';
-import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
+import {
+  api,
+  initializeAdmin,
+  installNativeArtifact,
+  publishFixture,
+  test,
+} from './gateway';
 import { startNativePeer, withholdWriteAcknowledgement } from './modbus-peer';
 
 test('real Modbus control evidence is discoverable and an unresolved operation stays visible', async ({
@@ -51,7 +57,7 @@ test('real Modbus control evidence is discoverable and an unresolved operation s
     expect(driver).toBeTruthy();
 
     expect(
-      await api(
+      await publishFixture(
         request,
         gateway,
         token,
@@ -75,20 +81,20 @@ test('real Modbus control evidence is discoverable and an unresolved operation s
           },
         }),
       ),
-    ).toBe(true);
+    ).toHaveProperty('change_id');
     const channels = await api(request, gateway, token, 'GET', '/channel/list');
     const channel = channels.find(
       (candidate: { name: string }) => candidate.name === 'history-loopback',
     );
     expect(channel).toBeTruthy();
     expect(
-      await api(request, gateway, token, 'POST', '/device', {
+      await publishFixture(request, gateway, token, 'POST', '/device', {
         channel_id: channel.id,
         device_name: 'loopback-meter',
         device_type: 'isolated-peer',
         driver_config: { slaveId: 1 },
       }),
-    ).toBe(true);
+    ).toHaveProperty('change_id');
     const devices = await api(
       request,
       gateway,
@@ -102,7 +108,7 @@ test('real Modbus control evidence is discoverable and an unresolved operation s
     );
     expect(device).toBeTruthy();
     expect(
-      await api(request, gateway, token, 'POST', '/point', {
+      await publishFixture(request, gateway, token, 'POST', '/point', {
         device_id: device.id,
         name: 'writable register',
         key: 'register0',
@@ -118,7 +124,7 @@ test('real Modbus control evidence is discoverable and an unresolved operation s
         transform_negate: false,
         driver_config: { address: 0, functionCode: 3, quantity: 1 },
       }),
-    ).toBe(true);
+    ).toHaveProperty('change_id');
     const points = await api(request, gateway, token, 'GET', '/point/list');
     const point = points.find(
       (candidate: { key: string }) => candidate.key === 'register0',
@@ -203,14 +209,15 @@ test('real Modbus control evidence is discoverable and an unresolved operation s
     );
 
     const write = (value: number) =>
-      api(request, gateway, token, 'POST', '/point/write', {
-        expectedChannelId: channel.id,
-        expectedDeviceId: device.id,
-        expectedConfigurationRevision: active.configuration.applied_revision,
-        pointId: point.id,
-        value,
-        idempotencyKey: randomUUID(),
-        timeoutMs: 2000,
+      api(request, gateway, token, 'POST', '/control/operations', {
+        operation: 'point_write',
+        expected_channel_id: channel.id,
+        expected_device_id: device.id,
+        expected_configuration_revision: active.configuration.applied_revision,
+        target_id: point.id,
+        input: value,
+        idempotency_key: randomUUID(),
+        timeout_ms: 2000,
       });
     const accepted = await write(123);
     await expect
@@ -342,7 +349,7 @@ test('real Modbus control evidence is discoverable and an unresolved operation s
     await page.getByPlaceholder('密码', { exact: true }).fill(password);
     await page.getByRole('button', { name: 'login', exact: true }).click();
     await expect(page).toHaveURL(/\/home/);
-    await page.goto(`${gateway.origin}/#/maintenance/action-debug`);
+    await page.goto(`${gateway.origin}/#/maintenance/device-operations`);
     const historyCard = page
       .locator('.ant-card')
       .filter({ hasText: '操作历史与未决记录' });

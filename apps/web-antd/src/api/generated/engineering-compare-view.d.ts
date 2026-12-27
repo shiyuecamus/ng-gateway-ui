@@ -263,6 +263,45 @@ export interface AssetInfoView {
       }
     | {
         /**
+         * Isolated connection generation.
+         */
+        association_epoch: string;
+        /**
+         * Host-issued capture identity.
+         */
+        capture_id: string;
+        /**
+         * Last successful directory step.
+         */
+        completed_at: string;
+        /**
+         * Temporary connection configuration.
+         */
+        configuration_epoch: string;
+        /**
+         * Originating commissioning draft.
+         */
+        draft_id: string;
+        /**
+         * Revision on which the connection was explicitly requested.
+         */
+        draft_revision: string;
+        /**
+         * Exact native driver artifact.
+         */
+        driver_sha256: string;
+        /**
+         * Canonical original literal socket address.
+         */
+        endpoint: string;
+        kind: 'draft_mms';
+        /**
+         * Start of the acquisition.
+         */
+        started_at: string;
+      }
+    | {
+        /**
          * Original document encoding.
          */
         encoding: 'utf8' | 'utf16_be' | 'utf16_le';

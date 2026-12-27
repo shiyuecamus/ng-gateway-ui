@@ -7,6 +7,7 @@ import { resolve } from 'node:path';
 
 import { expect } from '@playwright/test';
 
+import { openIecDraft } from './commissioning-workspace';
 import { api, initializeAdmin, test } from './gateway';
 
 /** Real host ingestion must work before any dynamic IEC driver is installed. */
@@ -46,7 +47,7 @@ test('offline SCL upload preserves identity and rejects partial engineering', as
       },
     },
   );
-  expect(retiredCapture.status()).toBe(400);
+  expect([403, 404, 405]).toContain(retiredCapture.status());
 
   async function upload(buffer: Buffer, name: string) {
     return request.post(`${gateway.origin}/api${path}/assets`, {
@@ -388,9 +389,7 @@ test('operator sees unresolved symbolic length and the real backend rejects an i
   await page.getByPlaceholder('密码', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'login', exact: true }).click();
   await expect(page).toHaveURL(/\/home/);
-  await page.goto(`${gateway.origin}/#/southward/channel`);
-  await page.getByRole('button', { name: labels.title, exact: true }).click();
-  const dialog = page.getByRole('dialog');
+  const dialog = await openIecDraft(page, gateway);
   const fileInput = dialog.locator('input[type=file][accept*=".scd"]');
   await fileInput.setInputFiles({
     name: 'unresolved.scd',
@@ -508,11 +507,7 @@ test('operator uploads, selects native declarations and downloads the unchanged 
   await page.getByPlaceholder('密码', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'login', exact: true }).click();
   await expect(page).toHaveURL(/\/home/);
-  await page.goto(`${gateway.origin}/#/southward/channel`);
-  await page
-    .getByRole('button', { name: 'IEC 61850 工程文件', exact: true })
-    .click();
-  const dialog = page.getByRole('dialog');
+  const dialog = await openIecDraft(page, gateway);
   const file = dialog.locator('input[type=file][accept*=".scd"]');
   await expect(
     dialog.getByRole('button', { name: '上传工程文件', exact: true }),
@@ -639,11 +634,10 @@ test('operator uploads, selects native declarations and downloads the unchanged 
   if (!downloadedPath)
     throw new Error('Chromium did not retain the downloaded source');
   expect(await readFile(downloadedPath)).toEqual(source);
-  await page.keyboard.press('Escape');
+  await page.getByTestId('step-sources').click();
   await expect(dialog).not.toBeVisible();
-  await page
-    .getByRole('button', { name: 'IEC 61850 工程文件', exact: true })
-    .click();
+  await page.reload();
+  await page.getByTestId('step-engineering').click();
   await dialog.getByLabel('已上传原件的 SHA-256', { exact: true }).fill(digest);
   await dialog.getByRole('button', { name: '打开原件', exact: true }).click();
   await expect(

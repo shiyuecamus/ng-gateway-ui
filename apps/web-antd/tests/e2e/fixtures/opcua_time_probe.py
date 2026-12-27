@@ -15,6 +15,9 @@ async def control(endpoint, namespace, path, mode):
     """Observe node scope through the independent client. Never retry a write."""
     if namespace != "urn:ng:iec:points" or path != "tb-iec-loopback/TB IEC IED/trip":
         raise ValueError("Unexpected IEC control fixture")
+    # Reattachment only restores data membership. This write-only node must
+    # remain absent until the engineer separately grants control again.
+    hidden = mode in {"absent", "ungranted"}
     async with Client(endpoint, timeout=10) as client:
         index = await client.get_namespace_index(namespace)
         if index == 0:
@@ -34,7 +37,7 @@ async def control(endpoint, namespace, path, mode):
             refs = await cursor.get_children_descriptions()
             named = [ref for ref in refs if ref.BrowseName.Name == name
                      and ref.BrowseName.NamespaceIndex == index]
-            if mode == "absent" and name == "trip":
+            if hidden and name == "trip":
                 if named:
                     raise RuntimeError("A revoked node is still browseable")
                 break
@@ -47,7 +50,7 @@ async def control(endpoint, namespace, path, mode):
             trail.append(name)
         result = dict(namespace=namespace, node=path, index=index, mode=mode, statuses=statuses,
                       browse=trail, writeResults=[], valueMask=None)
-        if mode == "absent":
+        if hidden:
             if statuses != [ua.StatusCodes.BadNodeIdUnknown] * len(attributes):
                 raise RuntimeError(f"Revoked control node is visible: {statuses}")
         else:
@@ -75,6 +78,46 @@ async def control(endpoint, namespace, path, mode):
         print(json.dumps(result), flush=True)
 
 
+async def commissioned(endpoint, namespace, path, mode):
+    """Independently verify the exact northward field, access bits and actual value."""
+    expected = {
+        "commission-restricted": ("setpoint", 1, 29),
+        "commission-granted": ("setpoint", 3, 29),
+        "commission-resubscribed": ("setpoint", 1, 29),
+        "commission-regranted": ("setpoint", 3, 29),
+        "commission-revoked": ("setpoint", 1, 29),
+        "commission-applied": ("feedback", 1, 53),
+        "commission-cleared": ("feedback", 1, 0),
+        "commission-station101": ("supplement_101", 1, True),
+        "commission-station110": ("supplement_110", 1, True),
+    }
+    key, access, value = expected[mode]
+    parent = "iec104-read-supplement-gi/Independent interrogation RTU" if mode.startswith("commission-station") else "Commissioned pumps/Bench actuators"
+    if namespace != "urn:ng:commissioning:points" or path != f"{parent}/{key}":
+        raise ValueError("Unexpected commissioning field")
+    async with Client(endpoint, timeout=5) as client:
+        index = await client.get_namespace_index(namespace)
+        if not index:
+            raise ValueError("Missing commissioned namespace")
+        node = client.get_node(ua.NodeId(path, index))
+        deadline = time.monotonic() + 10
+        facts = None
+        while time.monotonic() < deadline:
+            values = await node.read_attributes([ua.AttributeIds.Value, ua.AttributeIds.AccessLevel,
+                                                 ua.AttributeIds.UserAccessLevel])
+            if len(values) != 3:
+                raise RuntimeError("Incomplete target attributes")
+            facts = dict(node=path, namespace=namespace, index=index, mode=mode,
+                         status=[row.StatusCode.value for row in values],
+                         values=[row.Value.Value if row.Value else None for row in values])
+            if (facts["status"] == [0, 0, 0] and type(facts["values"][0]) is type(value)
+                    and facts["values"] == [value, access, access]):
+                print(json.dumps(facts), flush=True)
+                return
+            await asyncio.sleep(0.08)
+        raise RuntimeError(f"Northward target did not reach the reviewed value and access: {facts}")
+
+
 async def probe():
     endpoint, namespace, path, freshness = sys.argv[1:]
     if not sys.flags.isolated or not sys.dont_write_bytecode or sys.prefix == sys.base_prefix:
@@ -89,7 +132,10 @@ async def probe():
     target = re.fullmatch(r"opc\.tcp://127\.0\.0\.1:([1-9][0-9]{0,4})/", endpoint)
     if not target or int(target.group(1)) > 65535:
         raise ValueError("Only the owned loopback OPC UA server is permitted")
-    if freshness in {"absent", "present", "write"}:
+    if freshness.startswith("commission-"):
+        await asyncio.wait_for(commissioned(endpoint, namespace, path, freshness), timeout=20)
+        return
+    if freshness in {"absent", "ungranted", "present", "write"}:
         await asyncio.wait_for(control(endpoint, namespace, path, freshness), timeout=25)
         return
     if (freshness not in {"current", "stale"} or namespace != "urn:ng:time:points"

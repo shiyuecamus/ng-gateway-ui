@@ -1,6 +1,8 @@
 import type { PointUpdateRequest } from '../../src/api/generated/point-update-request';
 import type { PointUpdateView } from '../../src/api/generated/point-update-view';
 
+import { reviewed } from './commissioning-edit';
+
 const keep: PointUpdateRequest = {
   id: 7,
   device_id: 3,
@@ -18,7 +20,7 @@ const clear: PointUpdateRequest = {
   unit: null,
   transform_scale: null,
 };
-const acknowledgment: PointUpdateView = true;
+const acknowledgment: PointUpdateView = reviewed;
 // @ts-expect-error The point key requires a value.
 const nullKey: PointUpdateRequest = { ...keep, key: null };
 // @ts-expect-error The declaration admits only supported numeric wire types.

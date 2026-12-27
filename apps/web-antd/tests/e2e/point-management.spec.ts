@@ -5,6 +5,7 @@ import type { PointCreateRequest } from '../../src/api/generated/point-create-re
 import type { PointDetailView } from '../../src/api/generated/point-detail-view';
 import type { PointPageView } from '../../src/api/generated/point-page-view';
 
+import { randomUUID } from 'node:crypto';
 import { statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -17,6 +18,7 @@ import {
   initializeAdmin,
   installNativeArtifact,
   loginAdmin,
+  publishFixture,
   test,
 } from './gateway';
 
@@ -40,7 +42,7 @@ test('device, point and action fields survive create, update, SQLite close and s
   );
   expect(driver).toBeTruthy();
   const name = 'Point contract fixture';
-  await api(
+  await publishFixture(
     request,
     gateway,
     token,
@@ -70,7 +72,7 @@ test('device, point and action fields survive create, update, SQLite close and s
     (entry: { name: string }) => entry.name === name,
   );
   expect(channel).toBeTruthy();
-  await api(request, gateway, token, 'POST', '/device', {
+  await publishFixture(request, gateway, token, 'POST', '/device', {
     channel_id: channel.id,
     device_name: 'Sensor',
     device_type: 'modbus',
@@ -100,14 +102,14 @@ test('device, point and action fields survive create, update, SQLite close and s
     driver_config: { slaveId: 2 },
   };
   expect(
-    await api(request, gateway, token, 'PUT', '/device', {
+    await publishFixture(request, gateway, token, 'PUT', '/device', {
       id: device.id,
       channel_id: channel.id,
       device_name: deviceAfterUpdate.device_name,
       device_type: device.device_type,
       driver_config: deviceAfterUpdate.driver_config,
     }),
-  ).toBe(true);
+  ).toHaveProperty('change_id');
   const checkDevice = async () => {
     expect(
       await api(request, gateway, token, 'GET', `/device/detail/${device.id}`),
@@ -148,15 +150,21 @@ test('device, point and action fields survive create, update, SQLite close and s
     transform_negate: true,
     driver_config: { functionCode: 3, address: 11, quantity: 1 },
   } satisfies PointCreateRequest;
-  const unexpected = await request.post(`${gateway.origin}/api/point`, {
-    headers: { 'X-Gateway-Contract': 'boot', Authorization: `Bearer ${token}` },
-    data: { ...create, minValue: 13 },
-  });
+  const unexpected = await request.post(
+    `${gateway.origin}/api/point?request_id=${randomUUID()}&expected=${channel.id}@3`,
+    {
+      headers: {
+        'X-Gateway-Contract': 'boot',
+        Authorization: `Bearer ${token}`,
+      },
+      data: { ...create, minValue: 13 },
+    },
+  );
   expect(unexpected.status()).toBe(400);
   expect(await api(request, gateway, token, 'GET', '/point/list')).toEqual([]);
-  expect(await api(request, gateway, token, 'POST', '/point', create)).toBe(
-    true,
-  );
+  expect(
+    await publishFixture(request, gateway, token, 'POST', '/point', create),
+  ).toHaveProperty('change_id');
   const list: PointDetailView[] = await api(
     request,
     gateway,
@@ -197,13 +205,13 @@ test('device, point and action fields survive create, update, SQLite close and s
     ...required
   } = create;
   expect(
-    await api(request, gateway, token, 'PUT', '/point', {
+    await publishFixture(request, gateway, token, 'PUT', '/point', {
       id,
       ...required,
       unit: null,
       min_value: -12.75,
     }),
-  ).toBe(true);
+  ).toHaveProperty('change_id');
   const expected = { ...created, unit: null, min_value: -12.75 };
   await read(expected);
   const parameter = {
@@ -221,20 +229,27 @@ test('device, point and action fields survive create, update, SQLite close and s
     driver_config: { functionCode: 6, address: 13, quantity: 1 },
   } as const;
   const action = {
+    target: { kind: 'parameters' as const },
     device_id: device.id,
     name: 'Original write',
     command: 'native-writes',
     inputs: [parameter],
   } satisfies ActionCreateRequest;
-  const rejectedParameter = await request.post(`${gateway.origin}/api/action`, {
-    headers: { 'X-Gateway-Contract': 'boot', Authorization: `Bearer ${token}` },
-    data: { ...action, inputs: [{ ...parameter, minValue: 0 }] },
-  });
+  const rejectedParameter = await request.post(
+    `${gateway.origin}/api/action?request_id=${randomUUID()}&expected=${channel.id}@5`,
+    {
+      headers: {
+        'X-Gateway-Contract': 'boot',
+        Authorization: `Bearer ${token}`,
+      },
+      data: { ...action, inputs: [{ ...parameter, minValue: 0 }] },
+    },
+  );
   expect(rejectedParameter.status()).toBe(400);
   expect(await api(request, gateway, token, 'GET', '/action/list')).toEqual([]);
-  expect(await api(request, gateway, token, 'POST', '/action', action)).toBe(
-    true,
-  );
+  expect(
+    await publishFixture(request, gateway, token, 'POST', '/action', action),
+  ).toHaveProperty('change_id');
   const actionList: ActionDetailView[] = await api(
     request,
     gateway,
@@ -281,8 +296,15 @@ test('device, point and action fields survive create, update, SQLite close and s
     inputs: [revised],
   };
   expect(
-    await api(request, gateway, token, 'PUT', '/action', finalAction),
-  ).toBe(true);
+    await publishFixture(
+      request,
+      gateway,
+      token,
+      'PUT',
+      '/action',
+      finalAction,
+    ),
+  ).toHaveProperty('change_id');
   await checkAction(finalAction);
   const path = resolve(gateway.directory, 'data/ng-gateway.db');
   const before = statSync(path, { bigint: true });
@@ -300,12 +322,13 @@ test('device, point and action fields survive create, update, SQLite close and s
       }).toEqual(deviceAfterUpdate);
       const storedAction = sql
         .prepare(
-          'SELECT id,device_id,name,command,inputs FROM action WHERE id=?',
+          'SELECT id,device_id,name,command,inputs,target FROM action WHERE id=?',
         )
         .get(actionId);
       expect({
         ...storedAction,
         inputs: JSON.parse(String(storedAction?.inputs)),
+        target: JSON.parse(String(storedAction?.target)),
       }).toEqual({
         ...finalAction,
         inputs: [

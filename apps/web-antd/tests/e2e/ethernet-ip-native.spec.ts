@@ -11,7 +11,16 @@ import { actionCreateRequest } from '../../src/api/core/action-configuration';
 import { channelCreateRequest } from '../../src/api/core/channel-update';
 import { CipTimeoutBridge } from './ethernet-ip-bridge';
 import { observeReference, scalarReference } from './ethernet-ip-reference';
-import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
+import {
+  api,
+  currentProposal,
+  initializeAdmin,
+  installNativeArtifact,
+  newChannelProposal,
+  publishFixture,
+  stopDuringUncertainControl,
+  test,
+} from './gateway';
 
 type CompletionEvent = {
   completion_fingerprint: null | string;
@@ -148,35 +157,32 @@ for (const direct of [false, true]) {
           backplaneSlot: 0,
         },
       ]) {
-        const invalid = await request.post(`${gateway.origin}/api/channel`, {
+        const invalid = await request.post(newChannelProposal(gateway), {
           headers,
           data: channelCreateRequest({ ...configuration, driverConfig }),
         });
         expect(invalid.status(), await invalid.text()).toBe(422);
       }
-      const overHostCapacity = await request.post(
-        `${gateway.origin}/api/channel`,
-        {
-          headers,
-          data: channelCreateRequest({
-            ...configuration,
-            name: 'Refuse aggregate catalog capacity before commit',
-            driverConfig: {
-              ...configuration.driverConfig,
-              host: 'catalog-budget.invalid',
-              poolSize: 32,
-              maxMetadataBytes: 8 * 1024 * 1024,
-            },
-          }),
-        },
-      );
+      const overHostCapacity = await request.post(newChannelProposal(gateway), {
+        headers,
+        data: channelCreateRequest({
+          ...configuration,
+          name: 'Refuse aggregate catalog capacity before commit',
+          driverConfig: {
+            ...configuration.driverConfig,
+            host: 'catalog-budget.invalid',
+            poolSize: 32,
+            maxMetadataBytes: 8 * 1024 * 1024,
+          },
+        }),
+      });
       expect(overHostCapacity.status(), await overHostCapacity.text()).toBe(
         429,
       );
       expect(
         await api(request, gateway, token, 'GET', '/channel/list'),
       ).toEqual([]);
-      await api(
+      await publishFixture(
         request,
         gateway,
         token,
@@ -195,7 +201,7 @@ for (const direct of [false, true]) {
         (entry: { name: string }) => entry.name === configuration.name,
       );
       expect(channel).toBeTruthy();
-      await api(request, gateway, token, 'POST', '/device', {
+      await publishFixture(request, gateway, token, 'POST', '/device', {
         channel_id: channel.id,
         device_name: 'Owned native CIP memory',
         device_type: 'Qualified libplctag software fixture',
@@ -264,20 +270,23 @@ for (const direct of [false, true]) {
           driver_config: { tagName: 'Text' },
         },
       ])
-        await api(request, gateway, token, 'POST', '/point', {
+        await publishFixture(request, gateway, token, 'POST', '/point', {
           ...base,
           ...point,
         });
-      const invalidPoint = await request.post(`${gateway.origin}/api/point`, {
-        headers,
-        data: {
-          ...base,
-          name: 'Ambiguous layout',
-          key: 'eip-ambiguous',
-          data_type: 0,
-          driver_config: { tagName: 'Flags[32]' },
+      const invalidPoint = await request.post(
+        await currentProposal(request, gateway, token, 'point', channel.id),
+        {
+          headers,
+          data: {
+            ...base,
+            name: 'Ambiguous layout',
+            key: 'eip-ambiguous',
+            data_type: 0,
+            driver_config: { tagName: 'Flags[32]' },
+          },
         },
-      });
+      );
       expect(invalidPoint.status(), await invalidPoint.text()).toBe(422);
       const input = {
         name: 'Value',
@@ -346,21 +355,29 @@ for (const direct of [false, true]) {
           ],
         },
       ])
-        await api(
+        await publishFixture(
           request,
           gateway,
           token,
           'POST',
           '/action',
           actionCreateRequest({
+            target: { kind: 'parameters' },
             deviceId: device.id,
             ...action,
           }),
         );
-      await api(request, gateway, token, 'PUT', '/channel/change-status', {
-        id: channel.id,
-        status: 0,
-      });
+      await publishFixture(
+        request,
+        gateway,
+        token,
+        'PUT',
+        '/channel/change-status',
+        {
+          id: channel.id,
+          status: 0,
+        },
+      );
       await expect
         .poll(async () => {
           const detail = await api(
@@ -497,10 +514,10 @@ for (const direct of [false, true]) {
         },
       );
       const expected = {
-        expectedChannelId: channel.id,
-        expectedDeviceId: device.id,
-        expectedConfigurationRevision: active.configuration.applied_revision,
-        timeoutMs: 3000,
+        expected_channel_id: channel.id,
+        expected_device_id: device.id,
+        expected_configuration_revision: active.configuration.applied_revision,
+        timeout_ms: 3000,
       };
       const terminal = async (
         receipt: { operation_id: string },
@@ -535,11 +552,12 @@ for (const direct of [false, true]) {
         return detail;
       };
       const write = async (key: string, value: unknown) =>
-        await api(request, gateway, token, 'POST', '/point/write', {
+        await api(request, gateway, token, 'POST', '/control/operations', {
+          operation: 'point_write',
           ...expected,
-          pointId: pointId(key),
-          value,
-          idempotencyKey: randomUUID(),
+          target_id: pointId(key),
+          input: value,
+          idempotency_key: randomUUID(),
         });
       await terminal(await write('eip-counter', 18), 'serviceAccepted');
       await expect(valueCell('eip-counter')).toHaveText('18');
@@ -553,14 +571,13 @@ for (const direct of [false, true]) {
       await terminal(await write('eip-text', 'café'), 'serviceAccepted');
       await expect(valueCell('eip-text')).toHaveText('café');
       const runAction = async (command: string, params: unknown) =>
-        await api(
-          request,
-          gateway,
-          token,
-          'POST',
-          `/action/${actionId(command)}/debug`,
-          { ...expected, params, idempotencyKey: randomUUID() },
-        );
+        await api(request, gateway, token, 'POST', '/control/operations', {
+          operation: 'action',
+          target_id: actionId(command),
+          ...expected,
+          input: params,
+          idempotency_key: randomUUID(),
+        });
       await terminal(
         await runAction('set-scalars', { counter: 36, rate: 25.5 }),
         'serviceAccepted',
@@ -617,7 +634,7 @@ for (const direct of [false, true]) {
         path: testInfo.outputPath('ethernet-ip-native-monitor.png'),
         fullPage: true,
       });
-      await page.goto(`${gateway.origin}/#/maintenance/action-debug`);
+      await page.goto(`${gateway.origin}/#/maintenance/device-operations`);
       await page.getByPlaceholder('操作 ID').fill(partialReceipt.operation_id);
       await page.getByRole('button', { name: '查询操作', exact: true }).click();
       await expect(
@@ -658,14 +675,15 @@ for (const direct of [false, true]) {
         await expect(valueCell('eip-counter')).toHaveText('50');
         await expect(valueCell('eip-alias')).toHaveText('75');
         const blocked = await request.post(
-          `${gateway.origin}/api/point/write`,
+          `${gateway.origin}/api/control/operations`,
           {
             headers,
             data: {
+              operation: 'point_write',
               ...expected,
-              pointId: pointId('eip-counter'),
-              value: 52,
-              idempotencyKey: randomUUID(),
+              target_id: pointId('eip-counter'),
+              input: 52,
+              idempotency_key: randomUUID(),
             },
           },
         );
@@ -685,12 +703,14 @@ for (const direct of [false, true]) {
             injectedTimeouts: bridge.injectedTimeouts,
           },
         });
-        const disable = await request.put(
-          `${gateway.origin}/api/channel/change-status`,
-          { headers, data: { id: channel.id, status: 1 } },
+        const disable = await stopDuringUncertainControl(
+          request,
+          gateway,
+          token,
+          channel.id,
         );
         expect(disable.status(), await disable.text()).toBe(409);
-        await page.goto(`${gateway.origin}/#/maintenance/action-debug`);
+        await page.goto(`${gateway.origin}/#/maintenance/device-operations`);
         await page
           .getByPlaceholder('操作 ID')
           .fill(uncertainReceipt.operation_id);
@@ -778,10 +798,17 @@ for (const direct of [false, true]) {
         ),
         fullPage: true,
       });
-      await api(request, gateway, token, 'PUT', '/channel/change-status', {
-        id: channel.id,
-        status: 1,
-      });
+      await publishFixture(
+        request,
+        gateway,
+        token,
+        'PUT',
+        '/channel/change-status',
+        {
+          id: channel.id,
+          status: 1,
+        },
+      );
       await expect
         .poll(async () => {
           const detail = await api(

@@ -1,5 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { isAbsolute, resolve } from 'node:path';
 import process from 'node:process';
@@ -23,7 +24,12 @@ export interface NorthwardSample {
   value: unknown;
 }
 
-type Purpose = 'device-rpc' | 'gateway-rpc' | 'iec104' | 'modbus';
+type Purpose =
+  | 'commissioning'
+  | 'device-rpc'
+  | 'gateway-rpc'
+  | 'iec104'
+  | 'modbus';
 
 interface Binding {
   ca: null | string;
@@ -90,10 +96,32 @@ export class Mosquitto {
     const filters: Record<Purpose, string> = {
       'device-rpc': `${DEVICE_RPC}/response/+`,
       'gateway-rpc': GATEWAY_RPC,
+      commissioning: TELEMETRY,
       iec104: TELEMETRY,
       modbus: TELEMETRY,
     };
     this.filter = filters[purpose];
+  }
+
+  async commissioned(digest: string) {
+    if (this.purpose !== 'commissioning') throw new Error('Wrong observer');
+    const deadline = Date.now() + 15_000;
+    while (Date.now() < deadline && this.events.length < 256) {
+      const [event] = await this.read(1, deadline - Date.now());
+      if (!event || event.topic !== TELEMETRY)
+        throw new Error('Foreign MQTT observation');
+      if (createHash('sha256').update(event.payload).digest('hex') === digest) {
+        const rows = JSON.parse(event.payload)['Bench actuators'];
+        expect(
+          rows.some(
+            (v: { values: { setpoint?: NorthwardSample } }) =>
+              v.values.setpoint?.value === 29,
+          ),
+        ).toBe(true);
+        return;
+      }
+    }
+    throw new Error('Matching MQTT publication was not observed');
   }
 
   async connections() {

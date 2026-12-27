@@ -10,7 +10,14 @@ import { expect } from '@playwright/test';
 
 import { actionCreateRequest } from '../../src/api/core/action-configuration';
 import { channelCreateRequest } from '../../src/api/core/channel-update';
-import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
+import {
+  api,
+  initializeAdmin,
+  installNativeArtifact,
+  publishFixture,
+  stopDuringUncertainControl,
+  test,
+} from './gateway';
 import { startReference } from './reference-peer';
 
 const peerPath = process.env.NG_DLT645_REFERENCE_PEER;
@@ -82,7 +89,7 @@ for (const [version, di, rejectedDi, controlFault] of [
         (entry: { driverType: string }) => entry.driverType === 'dlt645',
       );
       expect(driver).toBeTruthy();
-      await api(
+      await publishFixture(
         request,
         gateway,
         token,
@@ -122,7 +129,7 @@ for (const [version, di, rejectedDi, controlFault] of [
         (entry: { name: string }) => entry.name === `dlt645-${version}-native`,
       );
       expect(channel).toBeTruthy();
-      await api(request, gateway, token, 'POST', '/device', {
+      await publishFixture(request, gateway, token, 'POST', '/device', {
         channel_id: channel.id,
         device_name: 'Independent DL/T645 meter',
         device_type: 'independent-peer',
@@ -179,17 +186,18 @@ for (const [version, di, rejectedDi, controlFault] of [
           },
         },
       ])
-        await api(request, gateway, token, 'POST', '/point', {
+        await publishFixture(request, gateway, token, 'POST', '/point', {
           ...base,
           ...point,
         });
-      await api(
+      await publishFixture(
         request,
         gateway,
         token,
         'POST',
         '/action',
         actionCreateRequest({
+          target: { kind: 'parameters' },
           deviceId: device.id,
           name: 'Exact BCD Action',
           command: 'exact-bcd',
@@ -233,13 +241,14 @@ for (const [version, di, rejectedDi, controlFault] of [
           name: 'Clear event class',
         },
       ]) {
-        await api(
+        await publishFixture(
           request,
           gateway,
           token,
           'POST',
           '/action',
           actionCreateRequest({
+            target: { kind: 'parameters' },
             deviceId: device.id,
             name: service.name,
             command: service.command,
@@ -262,10 +271,17 @@ for (const [version, di, rejectedDi, controlFault] of [
           }),
         );
       }
-      await api(request, gateway, token, 'PUT', '/channel/change-status', {
-        id: channel.id,
-        status: 0,
-      });
+      await publishFixture(
+        request,
+        gateway,
+        token,
+        'PUT',
+        '/channel/change-status',
+        {
+          id: channel.id,
+          status: 0,
+        },
+      );
       await expect
         .poll(
           async () => {
@@ -403,23 +419,24 @@ for (const [version, di, rejectedDi, controlFault] of [
         },
       );
       const expectation = {
-        expectedChannelId: channel.id,
-        expectedDeviceId: device.id,
-        expectedConfigurationRevision: active.configuration.applied_revision,
-        timeoutMs: 3000,
+        expected_channel_id: channel.id,
+        expected_device_id: device.id,
+        expected_configuration_revision: active.configuration.applied_revision,
+        timeout_ms: 3000,
       };
       const pointIntent = {
+        operation: 'point_write',
         ...expectation,
-        pointId: point.id,
-        value: 20,
-        idempotencyKey: randomUUID(),
+        target_id: point.id,
+        input: 20,
+        idempotency_key: randomUUID(),
       };
       const written = await api(
         request,
         gateway,
         token,
         'POST',
-        '/point/write',
+        '/control/operations',
         pointIntent,
       );
       const terminal = async (
@@ -453,8 +470,14 @@ for (const [version, di, rejectedDi, controlFault] of [
         gateway,
         token,
         'POST',
-        `/action/${numericAction.id}/debug`,
-        { ...expectation, params: { value: 30 }, idempotencyKey: randomUUID() },
+        '/control/operations',
+        {
+          operation: 'action',
+          target_id: numericAction.id,
+          ...expectation,
+          input: { value: 30 },
+          idempotency_key: randomUUID(),
+        },
       );
       records.push(await terminal(action, 'serviceAccepted'));
       await expect(row).toContainText('30');
@@ -463,12 +486,13 @@ for (const [version, di, rejectedDi, controlFault] of [
         gateway,
         token,
         'POST',
-        '/point/write',
+        '/control/operations',
         {
+          operation: 'point_write',
           ...expectation,
-          pointId: rejected.id,
-          value: 1,
-          idempotencyKey: randomUUID(),
+          target_id: rejected.id,
+          input: 1,
+          idempotency_key: randomUUID(),
         },
       );
       records.push(await terminal(rejection, 'protocolRejected'));
@@ -477,19 +501,23 @@ for (const [version, di, rejectedDi, controlFault] of [
         gateway,
         token,
         'POST',
-        '/point/write',
+        '/control/operations',
         pointIntent,
       );
       expect(duplicate.operation_id).toBe(written.operation_id);
       const before = writes();
       const fractional = await request.post(
-        `${gateway.origin}/api/point/write`,
+        `${gateway.origin}/api/control/operations`,
         {
           headers: {
             'X-Gateway-Contract': 'boot',
             Authorization: `Bearer ${token}`,
           },
-          data: { ...pointIntent, value: 20.001, idempotencyKey: randomUUID() },
+          data: {
+            ...pointIntent,
+            input: 20.001,
+            idempotency_key: randomUUID(),
+          },
         },
       );
       expect(fractional.status(), await fractional.text()).toBe(422);
@@ -510,16 +538,18 @@ for (const [version, di, rejectedDi, controlFault] of [
       const invalidService = async (command: string, input: unknown) => {
         const before = serviceCount();
         const response = await request.post(
-          `${gateway.origin}/api/action/${serviceAction(command).id}/debug`,
+          `${gateway.origin}/api/control/operations`,
           {
             headers: {
               'X-Gateway-Contract': 'boot',
               Authorization: `Bearer ${token}`,
             },
             data: {
+              operation: 'action',
+              target_id: serviceAction(command).id,
               ...expectation,
-              params: { input },
-              idempotencyKey: randomUUID(),
+              input: { input },
+              idempotency_key: randomUUID(),
             },
           },
         );
@@ -551,12 +581,14 @@ for (const [version, di, rejectedDi, controlFault] of [
           gateway,
           token,
           'POST',
-          `/action/${serviceAction(command).id}/debug`,
+          '/control/operations',
           {
+            operation: 'action',
+            target_id: serviceAction(command).id,
             ...expectation,
-            timeoutMs: controlFault === 'silent' ? 250 : 3000,
-            params: { input },
-            idempotencyKey: randomUUID(),
+            timeout_ms: controlFault === 'silent' ? 250 : 3000,
+            input: { input },
+            idempotency_key: randomUUID(),
           },
         );
         records.push(await terminal(receipt, state));
@@ -568,16 +600,18 @@ for (const [version, di, rejectedDi, controlFault] of [
         await runService('clear-maximum', true, 'indeterminate');
         const before = serviceCount();
         const fenced = await request.post(
-          `${gateway.origin}/api/action/${serviceAction('clear-maximum').id}/debug`,
+          `${gateway.origin}/api/control/operations`,
           {
             headers: {
               'X-Gateway-Contract': 'boot',
               Authorization: `Bearer ${token}`,
             },
             data: {
+              operation: 'action',
+              target_id: serviceAction('clear-maximum').id,
               ...expectation,
-              params: { input: true },
-              idempotencyKey: randomUUID(),
+              input: { input: true },
+              idempotency_key: randomUUID(),
             },
           },
         );
@@ -599,7 +633,7 @@ for (const [version, di, rejectedDi, controlFault] of [
         testInfo.outputPath('dlt645-governed-operations.json'),
         JSON.stringify(records, null, 2),
       );
-      await page.goto(`${gateway.origin}/#/maintenance/action-debug`);
+      await page.goto(`${gateway.origin}/#/maintenance/device-operations`);
       await page.getByPlaceholder('操作 ID').fill(lastServiceId);
       await page.getByRole('button', { name: '查询操作', exact: true }).click();
       await expect(
@@ -612,15 +646,11 @@ for (const [version, di, rejectedDi, controlFault] of [
       expect(errors).toEqual([]);
       if (version === 1997 || controlFault === 'silent') {
         const before = serviceCount();
-        const blocked = await request.put(
-          `${gateway.origin}/api/channel/change-status`,
-          {
-            headers: {
-              'X-Gateway-Contract': 'boot',
-              Authorization: `Bearer ${token}`,
-            },
-            data: { id: channel.id, status: 1 },
-          },
+        const blocked = await stopDuringUncertainControl(
+          request,
+          gateway,
+          token,
+          channel.id,
         );
         expect(blocked.status(), await blocked.text()).toBe(409);
         expect(serviceCount()).toBe(before);
@@ -657,10 +687,17 @@ for (const [version, di, rejectedDi, controlFault] of [
           JSON.stringify(records, null, 2),
         );
       }
-      await api(request, gateway, token, 'PUT', '/channel/change-status', {
-        id: channel.id,
-        status: 1,
-      });
+      await publishFixture(
+        request,
+        gateway,
+        token,
+        'PUT',
+        '/channel/change-status',
+        {
+          id: channel.id,
+          status: 1,
+        },
+      );
       await expect
         .poll(async () => {
           const detail = await api(

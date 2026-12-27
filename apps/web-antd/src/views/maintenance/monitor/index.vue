@@ -25,7 +25,7 @@ import { $t } from '@vben/locales';
 import { Alert, Button, Input, Select, Tag } from 'ant-design-vue';
 
 import { useVbenVxeGrid } from '#/adapter/vxe-table';
-import { fetchChannelList, getSubDevicesById } from '#/api';
+import { fetchChannelList, getSubDevicesById } from '#/api/core/channel';
 import { useMonitorWs } from '#/shared/composables/use-monitor-ws';
 
 import { useMonitorColumns } from './modules/schemas';

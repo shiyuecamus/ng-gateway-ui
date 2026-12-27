@@ -10,6 +10,7 @@ import {
   initializeAdmin,
   installNativeArtifact,
   loginAdmin,
+  publishFixture,
   test,
 } from './gateway';
 import { startNativePeer } from './modbus-peer';
@@ -129,34 +130,37 @@ test('creating an enabled channel requires activation authority before storage a
     );
     expect(forbiddenLifecycle.status()).toBe(403);
     const create = async (name: string, target: string, status?: number) =>
-      request.post(`${gateway.origin}/api/channel`, {
-        headers: {
-          'X-Gateway-Contract': 'boot',
-          Authorization: `Bearer ${operator}`,
-        },
-        data: {
-          name,
-          driver_id: driver.id,
-          collection_type: 1,
-          period: 500,
-          report_type: 1,
-          connection_policy: {
-            connect_timeout_ms: '1000',
-            read_timeout_ms: '1000',
-            write_timeout_ms: '1000',
+      request.post(
+        `${gateway.origin}/api/channel?request_id=${randomUUID()}&expected=new`,
+        {
+          headers: {
+            'X-Gateway-Contract': 'boot',
+            Authorization: `Bearer ${operator}`,
           },
-          driver_config: {
-            connection: {
-              kind: 'tcp',
-              host: '127.0.0.1',
-              port: ports.get(target),
+          data: {
+            name,
+            driver_id: driver.id,
+            collection_type: 1,
+            period: 500,
+            report_type: 1,
+            connection_policy: {
+              connect_timeout_ms: '1000',
+              read_timeout_ms: '1000',
+              write_timeout_ms: '1000',
             },
-            byteOrder: 0,
-            wordOrder: 0,
+            driver_config: {
+              connection: {
+                kind: 'tcp',
+                host: '127.0.0.1',
+                port: ports.get(target),
+              },
+              byteOrder: 0,
+              wordOrder: 0,
+            },
+            ...(status === undefined ? {} : { status }),
           },
-          ...(status === undefined ? {} : { status }),
         },
-      });
+      );
     const known = () =>
       api(request, gateway, adminToken, 'GET', '/channel/list');
     const peerFor = (name: string) => {
@@ -184,13 +188,63 @@ test('creating an enabled channel requires activation authority before storage a
       const created = await create(name, name, status);
       expect(created.status(), await created.text()).toBe(200);
       const receipt = await created.json();
-      expect(receipt.data).toBe(true);
+      expect(receipt.data.channels).toMatchObject([
+        { expected: null, target: '1' },
+      ]);
+      const knownChannels = await known();
+      expect(knownChannels.some((c: { name: string }) => c.name === name)).toBe(
+        false,
+      );
+      const draft = receipt.data;
+      const original = new URL(created.url()).searchParams.get('request_id');
+      if (!original) throw new Error('Missing issued preview request');
+      const cross = await request.delete(
+        `${gateway.origin}/api/commissioning/edits/${draft.draft_id}/previews/${
+          draft.preview_id
+        }?request_id=${original}`,
+        {
+          headers: {
+            'X-Gateway-Contract': 'boot',
+            Authorization: `Bearer ${adminToken}`,
+            Origin: gateway.origin,
+          },
+        },
+      );
+      expect(cross.status(), await cross.text()).toBe(404);
+      const change_id = randomUUID();
+      const committed = await api(
+        request,
+        gateway,
+        operator,
+        'POST',
+        '/commissioning/changes',
+        {
+          change_id,
+          draft_id: draft.draft_id,
+          draft_rev: draft.draft_rev,
+          preview_id: draft.preview_id,
+          preview_digest: draft.preview_digest,
+          confirmed_reconnect_channels: [],
+        },
+      );
+      expect(committed.channels).toMatchObject([
+        { desired: '1', target_revision: '1' },
+      ]);
+      expect(committed.evidence).toBe('summary');
+      const submittedChange = await api(
+        request,
+        gateway,
+        operator,
+        'GET',
+        `/commissioning/changes/${change_id}`,
+      );
+      expect(submittedChange.change_id).toBe(change_id);
       const channels = await known();
       const channel = channels.find(
         (row: { name: string }) => row.name === name,
       );
       expect(channel.status).toBe(status ?? 0);
-      await api(request, gateway, adminToken, 'POST', '/device', {
+      await publishFixture(request, gateway, adminToken, 'POST', '/device', {
         channel_id: channel.id,
         device_name: `Meter ${name}`,
         device_type: 'modbus',
@@ -203,7 +257,7 @@ test('creating an enabled channel requires activation authority before storage a
         'GET',
         `/channel/${channel.id}/sub-devices`,
       );
-      await api(request, gateway, adminToken, 'POST', '/point', {
+      await publishFixture(request, gateway, adminToken, 'POST', '/point', {
         device_id: device.id,
         name: 'Register',
         key: `r-${name}`,

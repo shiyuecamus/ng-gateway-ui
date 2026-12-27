@@ -15,7 +15,7 @@ import { set } from '@vben-core/shared/utils';
 import { Card } from 'ant-design-vue';
 
 import { useVbenForm } from '#/adapter/form';
-import { getDeviceById } from '#/api';
+import { getDeviceById } from '#/api/core/device';
 import { fetchDriverSchemasById } from '#/api/core/driver';
 import {
   mapDeviceSchemasToForm,

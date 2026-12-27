@@ -160,7 +160,7 @@ test('bootstrap, profile editing, role assignment, stream revocation and logout 
     },
   );
   expect(unboundedHistory.status()).toBe(400);
-  await page.goto(`${gateway.origin}/#/maintenance/action-debug`);
+  await page.goto(`${gateway.origin}/#/maintenance/device-operations`);
   await expect(page.getByText('操作历史与未决记录')).toBeVisible();
   await expect(page.getByText('当前筛选条件下没有操作记录。')).toBeVisible();
   await page.goto(`${gateway.origin}/#/system/user`);
@@ -225,10 +225,33 @@ test('bootstrap, profile editing, role assignment, stream revocation and logout 
     const administrator = roles.find(
       (candidate: { code: string }) => candidate.code === 'SYSTEM_ADMIN',
     );
-    await api(request, gateway, admin, 'PUT', `/user/${user.id}/roles`, [
-      role.id,
-      administrator.id,
-    ]);
+    // A second browser performs a full sign-in between these admin calls.
+    // Finish each exchange on its own connection. A reset must never replay the PUT.
+    const changeRoles = async (ids: number[]) => {
+      const url = `${gateway.origin}/api/user/${user.id}/roles`;
+      const headers = {
+        'X-Gateway-Contract': 'boot',
+        Origin: gateway.origin,
+        Authorization: `Bearer ${admin}`,
+        Connection: 'close',
+      };
+      const saved = await request.put(url, {
+        headers,
+        data: ids,
+        maxRetries: 0,
+      });
+      expect(saved.status()).toBe(200);
+      expect(await saved.json()).toMatchObject({ code: 0, data: true });
+      const checked = await request.get(url, { headers, maxRetries: 0 });
+      expect(checked.status()).toBe(200);
+      expect(checked.headers().connection).toBe('close');
+      const result = await checked.json();
+      expect(result.code).toBe(0);
+      expect(result.data.toSorted((a: number, b: number) => a - b)).toEqual(
+        ids.toSorted((a, b) => a - b),
+      );
+    };
+    await changeRoles([role.id, administrator.id]);
     const viewerPage = await viewerContext.newPage();
     const streams = observeMetrics(viewerPage);
     viewerPage.on('pageerror', (error) => errors.push(error.message));
@@ -248,9 +271,7 @@ test('bootstrap, profile editing, role assignment, stream revocation and logout 
     await expect(
       viewerPage.getByText('实时连接正常', { exact: false }),
     ).toBeVisible();
-    await api(request, gateway, admin, 'PUT', `/user/${user.id}/roles`, [
-      role.id,
-    ]);
+    await changeRoles([role.id]);
     const deniedControlHistory = await request.get(
       `${gateway.origin}/api/control/operations?audience=all`,
       {
@@ -300,9 +321,14 @@ test('bootstrap, profile editing, role assignment, stream revocation and logout 
     await page.getByTitle('系统管理员', { exact: true }).click();
     await drawer.getByRole('button', { name: /^确\s*认$/ }).click();
     await expect(drawer).not.toBeVisible();
+    const beforeReload = streams.length;
     await viewerPage.reload();
     await expect
-      .poll(() => streams.at(-1)?.acknowledged.size ?? 0)
+      .poll(
+        () =>
+          streams.slice(beforeReload).findLast((stream) => !stream.closed)
+            ?.acknowledged.size ?? 0,
+      )
       .toBeGreaterThan(1);
     await expect(
       viewerPage.getByText('实时连接正常', { exact: false }),

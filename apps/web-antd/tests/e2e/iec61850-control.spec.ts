@@ -16,7 +16,13 @@ import {
   channelCreateRequest,
   channelUpdateRequest,
 } from '../../src/api/core/channel-update';
-import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
+import {
+  api,
+  initializeAdmin,
+  installNativeArtifact,
+  publishFixture,
+  test,
+} from './gateway';
 
 const peerBinary = process.env.NG_IEC61850_CONTROL_PEER_BIN;
 const peerSource = process.env.NG_IEC61850_PEER_SOURCE;
@@ -41,14 +47,18 @@ async function reservePort(): Promise<number> {
   return address.port;
 }
 
-function confirmedMms(
-  frame: Buffer,
-):
+function confirmedMms(frame: Buffer):
   | undefined
-  | { invokeId: number; kind: 'request' | 'response'; serviceTag: number } {
+  | {
+      invokeId: number;
+      kind: 'request' | 'response';
+      serviceOffset: number;
+      serviceTag: number;
+    } {
   const matches: Array<{
     invokeId: number;
     kind: 'request' | 'response';
+    serviceOffset: number;
     serviceTag: number;
   }> = [];
   for (let start = 4; start + 4 < frame.length; start++) {
@@ -83,6 +93,7 @@ function confirmedMms(
       invokeId,
       kind: tag === confirmedRequestTag ? 'request' : 'response',
       serviceTag,
+      serviceOffset: content + 2 + invokeBytes,
     });
   }
   if (matches.length > 1)
@@ -190,12 +201,15 @@ async function startCancelProxy(peerPort: number): Promise<{
   dropNextCancelResponse: () => void;
   readonly droppedCancelResponses: number;
   readonly healthReadsWhileCancelHeld: number;
+  readonly healthTimes: readonly { at: number; service: string }[];
   readonly heldCancelResponses: number;
   readonly heldSelectionResponses: number;
   holdNextSelection: () => void;
   readonly operateRequestCount: number;
+  readonly outgoing: number;
   port: number;
   releaseSelection: () => Promise<void>;
+  readonly reported: readonly string[];
   resumeReconnects: () => void;
   stop: () => Promise<void>;
   suspendReconnects: () => void;
@@ -209,6 +223,9 @@ async function startCancelProxy(peerPort: number): Promise<{
   let droppedCancelResponses = 0;
   let heldCancelResponses = 0;
   let healthReadsWhileCancelHeld = 0;
+  let outgoing = 0;
+  const healthTimes: { at: number; service: string }[] = [];
+  const reported: string[] = [];
   let associationCount = 0;
   let operateRequestCount = 0;
   let cancelRequestCount = 0;
@@ -250,6 +267,7 @@ async function startCancelProxy(peerPort: number): Promise<{
     });
     const task = Promise.all([
       relayFrames(client, upstream, async (frame) => {
+        outgoing++;
         const confirmed = confirmedMms(frame);
         if (
           confirmed?.kind === 'request' &&
@@ -273,10 +291,18 @@ async function startCancelProxy(peerPort: number): Promise<{
         if (
           confirmed?.kind === 'request' &&
           confirmed.serviceTag === readServiceTag &&
-          frame.includes(Buffer.from('LLN0$RP$ControlEventsRCB01')) &&
-          delayedWrites.size > 0
-        )
-          healthReadsWhileCancelHeld += 1;
+          frame.includes(Buffer.from('LLN0$RP$ControlEventsRCB01'))
+        ) {
+          if (healthTimes.length >= 512)
+            throw new Error('Excessive health reads');
+          if (frame.length - confirmed.serviceOffset > 256)
+            throw new Error('Unregistered health request shape');
+          healthTimes.push({
+            at: performance.now(),
+            service: frame.subarray(confirmed.serviceOffset).toString('hex'),
+          });
+          if (delayedWrites.size > 0) healthReadsWhileCancelHeld += 1;
+        }
         if (
           confirmed?.kind === 'request' &&
           confirmed.serviceTag === writeServiceTag &&
@@ -298,6 +324,20 @@ async function startCancelProxy(peerPort: number): Promise<{
       }),
       relayFrames(upstream, client, async (frame) => {
         const confirmed = confirmedMms(frame);
+        if (
+          !confirmed &&
+          frame.includes(Buffer.from('RPT')) &&
+          frame.includes(Buffer.from('ControlEvents'))
+        ) {
+          for (const number of [2, 4]) {
+            const item = `GGIO1$ST$SPCSO${number}$stVal`;
+            if (frame.includes(Buffer.from(item))) {
+              if (reported.length >= 128)
+                throw new Error('Excessive report notifications');
+              reported.push(item);
+            }
+          }
+        }
         if (
           confirmed?.kind === 'response' &&
           confirmed.invokeId === pendingSelectionInvoke
@@ -396,6 +436,15 @@ async function startCancelProxy(peerPort: number): Promise<{
     get heldCancelResponses() {
       return heldCancelResponses;
     },
+    get outgoing() {
+      return outgoing;
+    },
+    get reported() {
+      return reported;
+    },
+    get healthTimes() {
+      return healthTimes;
+    },
     get healthReadsWhileCancelHeld() {
       return healthReadsWhileCancelHeld;
     },
@@ -456,7 +505,7 @@ test('operator cancellation fences Operate and releases both selections on their
       (item: { driverType: string }) => item.driverType === 'iec61850',
     );
     expect(driver).toBeTruthy();
-    await api(
+    await publishFixture(
       request,
       gateway,
       token,
@@ -492,7 +541,7 @@ test('operator cancellation fences Operate and releases both selections on their
       (item: { name: string }) => item.name === 'iec-operator-cancel',
     );
     expect(channel).toBeTruthy();
-    await api(request, gateway, token, 'POST', '/device', {
+    await publishFixture(request, gateway, token, 'POST', '/device', {
       channel_id: channel.id,
       device_name: 'Operator cancellation IED',
       device_type: 'independent-peer',
@@ -511,7 +560,7 @@ test('operator cancellation fences Operate and releases both selections on their
     );
     expect(device).toBeTruthy();
     for (const model of [2, 4]) {
-      await api(request, gateway, token, 'POST', '/point', {
+      await publishFixture(request, gateway, token, 'POST', '/point', {
         device_id: device.id,
         name: `Operator SPCSO${model}`,
         key: `operator-spcso-${model}`,
@@ -633,7 +682,7 @@ test('operator cancellation fences Operate and releases both selections on their
     await page.getByPlaceholder('密码', { exact: true }).fill(password);
     await page.getByRole('button', { name: 'login', exact: true }).click();
     await expect(page).toHaveURL(/\/home/);
-    await page.goto(`${gateway.origin}/#/maintenance/action-debug`);
+    await page.goto(`${gateway.origin}/#/maintenance/device-operations`);
     const completed: Array<{
       cancellation: unknown;
       events: unknown[];
@@ -642,20 +691,21 @@ test('operator cancellation fences Operate and releases both selections on their
     for (const [index, model] of [2, 4].entries()) {
       proxy.holdNextSelection();
       const intent = {
-        expectedChannelId: channel.id,
-        expectedDeviceId: device.id,
-        expectedConfigurationRevision: active.configuration.applied_revision,
-        pointId: pointFor(model).id,
-        value: true,
-        idempotencyKey: randomUUID(),
-        timeoutMs: 30_000,
+        operation: 'point_write',
+        expected_channel_id: channel.id,
+        expected_device_id: device.id,
+        expected_configuration_revision: active.configuration.applied_revision,
+        target_id: pointFor(model).id,
+        input: true,
+        idempotency_key: randomUUID(),
+        timeout_ms: 30_000,
       };
       const receipt = await api(
         request,
         gateway,
         token,
         'POST',
-        '/point/write',
+        '/control/operations',
         intent,
       );
       const details = () =>
@@ -772,13 +822,16 @@ test('operator cancellation fences Operate and releases both selections on their
       proxy.delayNextCancel(1500);
       await proxy.releaseSelection();
       await expect.poll(() => proxy.heldCancelResponses).toBe(index + 1);
-      const occupied = await request.post(`${gateway.origin}/api/point/write`, {
-        headers: {
-          'X-Gateway-Contract': 'boot',
-          Authorization: `Bearer ${token}`,
+      const occupied = await request.post(
+        `${gateway.origin}/api/control/operations`,
+        {
+          headers: {
+            'X-Gateway-Contract': 'boot',
+            Authorization: `Bearer ${token}`,
+          },
+          data: { ...intent, idempotency_key: randomUUID() },
         },
-        data: { ...intent, idempotencyKey: randomUUID() },
-      });
+      );
       expect(occupied.status()).toBe(409);
       const cancelPending = await details();
       expect(cancelPending.operation.state).toBe('dispatching');
@@ -857,7 +910,7 @@ test('operator cancellation fences Operate and releases both selections on their
         gateway,
         token,
         'POST',
-        '/point/write',
+        '/control/operations',
         intent,
       );
       expect(duplicate.operation_id).toBe(receipt.operation_id);
@@ -940,7 +993,7 @@ test('IEC CO control persists four models, negative evidence and operator histor
     );
     expect(driver).toBeTruthy();
     expect(
-      await api(
+      await publishFixture(
         request,
         gateway,
         token,
@@ -971,7 +1024,7 @@ test('IEC CO control persists four models, negative evidence and operator histor
           },
         }),
       ),
-    ).toBe(true);
+    ).toHaveProperty('change_id');
     const channels = await api(request, gateway, token, 'GET', '/channel/list');
     const channel = channels.find(
       (candidate: { name: string }) =>
@@ -979,13 +1032,13 @@ test('IEC CO control persists four models, negative evidence and operator histor
     );
     expect(channel).toBeTruthy();
     expect(
-      await api(request, gateway, token, 'POST', '/device', {
+      await publishFixture(request, gateway, token, 'POST', '/device', {
         channel_id: channel.id,
         device_name: 'IEC control IED',
         device_type: 'independent-peer',
         driver_config: { logicalDevice: 'simpleIOGenericIO' },
       }),
-    ).toBe(true);
+    ).toHaveProperty('change_id');
     const devices = await api(
       request,
       gateway,
@@ -1003,7 +1056,7 @@ test('IEC CO control persists four models, negative evidence and operator histor
       const selected = model === 2 || model === 4;
       const enhanced = model === 3 || model === 4;
       expect(
-        await api(request, gateway, token, 'POST', '/point', {
+        await publishFixture(request, gateway, token, 'POST', '/point', {
           device_id: device.id,
           name: `SPCSO${model} control`,
           key: `spcso-${model}`,
@@ -1034,7 +1087,7 @@ test('IEC CO control persists four models, negative evidence and operator histor
             },
           },
         }),
-      ).toBe(true);
+      ).toHaveProperty('change_id');
     }
     const points = await api(request, gateway, token, 'GET', '/point/list');
     const controlPoints = [1, 2, 3, 4].map((model) => {
@@ -1127,15 +1180,17 @@ test('IEC CO control persists four models, negative evidence and operator histor
         gateway,
         token,
         'POST',
-        '/point/write',
+        '/control/operations',
         {
-          expectedChannelId: channel.id,
-          expectedDeviceId: device.id,
-          expectedConfigurationRevision: active.configuration.applied_revision,
-          pointId: point.id,
-          value: true,
-          idempotencyKey: randomUUID(),
-          timeoutMs: 6000,
+          operation: 'point_write',
+          expected_channel_id: channel.id,
+          expected_device_id: device.id,
+          expected_configuration_revision:
+            active.configuration.applied_revision,
+          target_id: point.id,
+          input: true,
+          idempotency_key: randomUUID(),
+          timeout_ms: 6000,
         },
       );
       operationIds.push(receipt.operation_id);
@@ -1161,15 +1216,17 @@ test('IEC CO control persists four models, negative evidence and operator histor
         gateway,
         token,
         'POST',
-        '/point/write',
+        '/control/operations',
         {
-          expectedChannelId: channel.id,
-          expectedDeviceId: device.id,
-          expectedConfigurationRevision: active.configuration.applied_revision,
-          pointId: point.id,
-          value: false,
-          idempotencyKey: randomUUID(),
-          timeoutMs: 6000,
+          operation: 'point_write',
+          expected_channel_id: channel.id,
+          expected_device_id: device.id,
+          expected_configuration_revision:
+            active.configuration.applied_revision,
+          target_id: point.id,
+          input: false,
+          idempotency_key: randomUUID(),
+          timeout_ms: 6000,
         },
       );
       operationIds.push(receipt.operation_id);
@@ -1208,7 +1265,7 @@ test('IEC CO control persists four models, negative evidence and operator histor
     const delayedPort = await reservePort();
     delayedPeer = await startPeer('server-delayed', delayedPort);
     expect(
-      await api(
+      await publishFixture(
         request,
         gateway,
         token,
@@ -1239,7 +1296,7 @@ test('IEC CO control persists four models, negative evidence and operator histor
           },
         }),
       ),
-    ).toBe(true);
+    ).toHaveProperty('change_id');
     const delayedChannels = await api(
       request,
       gateway,
@@ -1253,13 +1310,13 @@ test('IEC CO control persists four models, negative evidence and operator histor
     );
     expect(delayedChannel).toBeTruthy();
     expect(
-      await api(request, gateway, token, 'POST', '/device', {
+      await publishFixture(request, gateway, token, 'POST', '/device', {
         channel_id: delayedChannel.id,
         device_name: 'IEC delayed control IED',
         device_type: 'independent-peer',
         driver_config: { logicalDevice: 'simpleIOGenericIO' },
       }),
-    ).toBe(true);
+    ).toHaveProperty('change_id');
     const delayedDevices = await api(
       request,
       gateway,
@@ -1273,7 +1330,7 @@ test('IEC CO control persists four models, negative evidence and operator histor
     );
     expect(delayedDevice).toBeTruthy();
     expect(
-      await api(request, gateway, token, 'POST', '/point', {
+      await publishFixture(request, gateway, token, 'POST', '/point', {
         device_id: delayedDevice.id,
         name: 'Delayed enhanced control',
         key: 'delayed-spcso-3',
@@ -1301,9 +1358,9 @@ test('IEC CO control persists four models, negative evidence and operator histor
           },
         },
       }),
-    ).toBe(true);
+    ).toHaveProperty('change_id');
     expect(
-      await api(request, gateway, token, 'POST', '/point', {
+      await publishFixture(request, gateway, token, 'POST', '/point', {
         device_id: delayedDevice.id,
         name: 'Delayed negative enhanced control',
         key: 'delayed-spcso-4',
@@ -1333,7 +1390,7 @@ test('IEC CO control persists four models, negative evidence and operator histor
           },
         },
       }),
-    ).toBe(true);
+    ).toHaveProperty('change_id');
     const delayedPoints = await api(
       request,
       gateway,
@@ -1427,16 +1484,17 @@ test('IEC CO control persists four models, negative evidence and operator histor
       gateway,
       token,
       'POST',
-      '/point/write',
+      '/control/operations',
       {
-        expectedChannelId: delayedChannel.id,
-        expectedDeviceId: delayedDevice.id,
-        expectedConfigurationRevision:
+        operation: 'point_write',
+        expected_channel_id: delayedChannel.id,
+        expected_device_id: delayedDevice.id,
+        expected_configuration_revision:
           delayedActive.configuration.applied_revision,
-        pointId: delayedPoint.id,
-        value: true,
-        idempotencyKey: randomUUID(),
-        timeoutMs: 1000,
+        target_id: delayedPoint.id,
+        input: true,
+        idempotency_key: randomUUID(),
+        timeout_ms: 1000,
       },
     );
     const lateState = async () => {
@@ -1456,16 +1514,17 @@ test('IEC CO control persists four models, negative evidence and operator histor
       gateway,
       token,
       'POST',
-      '/point/write',
+      '/control/operations',
       {
-        expectedChannelId: delayedChannel.id,
-        expectedDeviceId: delayedDevice.id,
-        expectedConfigurationRevision:
+        operation: 'point_write',
+        expected_channel_id: delayedChannel.id,
+        expected_device_id: delayedDevice.id,
+        expected_configuration_revision:
           delayedActive.configuration.applied_revision,
-        pointId: delayedNegativePoint.id,
-        value: false,
-        idempotencyKey: randomUUID(),
-        timeoutMs: 1000,
+        target_id: delayedNegativePoint.id,
+        input: false,
+        idempotency_key: randomUUID(),
+        timeout_ms: 1000,
       },
     );
     const negativeLateState = async () => {
@@ -1492,7 +1551,7 @@ test('IEC CO control persists four models, negative evidence and operator histor
     await page.getByPlaceholder('密码', { exact: true }).fill(password);
     await page.getByRole('button', { name: 'login', exact: true }).click();
     await expect(page).toHaveURL(/\/home/);
-    await page.goto(`${gateway.origin}/#/maintenance/action-debug`);
+    await page.goto(`${gateway.origin}/#/maintenance/device-operations`);
     await expect(page.getByText('操作历史与未决记录')).toBeVisible();
   } finally {
     if (delayedPeer) await stopPeer(delayedPeer);
@@ -1530,7 +1589,7 @@ test('operateMany keeps the result and object occupied until a separately grante
     );
     expect(driver).toBeTruthy();
     expect(
-      await api(
+      await publishFixture(
         request,
         gateway,
         token,
@@ -1561,20 +1620,20 @@ test('operateMany keeps the result and object occupied until a separately grante
           },
         }),
       ),
-    ).toBe(true);
+    ).toHaveProperty('change_id');
     const channels = await api(request, gateway, token, 'GET', '/channel/list');
     const channel = channels.find(
       (candidate: { name: string }) => candidate.name === 'iec-operate-many',
     );
     expect(channel).toBeTruthy();
     expect(
-      await api(request, gateway, token, 'POST', '/device', {
+      await publishFixture(request, gateway, token, 'POST', '/device', {
         channel_id: channel.id,
         device_name: 'Operate many IED',
         device_type: 'independent-peer',
         driver_config: { logicalDevice: 'simpleIOGenericIO' },
       }),
-    ).toBe(true);
+    ).toHaveProperty('change_id');
     const devices = await api(
       request,
       gateway,
@@ -1589,7 +1648,7 @@ test('operateMany keeps the result and object occupied until a separately grante
     expect(device).toBeTruthy();
     for (const model of [2, 4]) {
       expect(
-        await api(request, gateway, token, 'POST', '/point', {
+        await publishFixture(request, gateway, token, 'POST', '/point', {
           device_id: device.id,
           name: `Operate many SPCSO${model}`,
           key: `many-spcso-${model}`,
@@ -1619,7 +1678,7 @@ test('operateMany keeps the result and object occupied until a separately grante
             },
           },
         }),
-      ).toBe(true);
+      ).toHaveProperty('change_id');
     }
     const points = await api(request, gateway, token, 'GET', '/point/list');
     const byModel = (model: number) => {
@@ -1715,15 +1774,17 @@ test('operateMany keeps the result and object occupied until a separately grante
         gateway,
         token,
         'POST',
-        '/point/write',
+        '/control/operations',
         {
-          expectedChannelId: channel.id,
-          expectedDeviceId: device.id,
-          expectedConfigurationRevision: active.configuration.applied_revision,
-          pointId: byModel(model).id,
-          value,
-          idempotencyKey: randomUUID(),
-          timeoutMs: 6000,
+          operation: 'point_write',
+          expected_channel_id: channel.id,
+          expected_device_id: device.id,
+          expected_configuration_revision:
+            active.configuration.applied_revision,
+          target_id: byModel(model).id,
+          input: value,
+          idempotency_key: randomUUID(),
+          timeout_ms: 6000,
         },
       );
       inspectedOperationId = receipt.operation_id;
@@ -1779,20 +1840,21 @@ test('operateMany keeps the result and object occupied until a separately grante
     }
     proxy.delayNextCancel(4500);
     const lateIntent = {
-      expectedChannelId: channel.id,
-      expectedDeviceId: device.id,
-      expectedConfigurationRevision: active.configuration.applied_revision,
-      pointId: byModel(2).id,
-      value: true,
-      idempotencyKey: randomUUID(),
-      timeoutMs: 1500,
+      operation: 'point_write',
+      expected_channel_id: channel.id,
+      expected_device_id: device.id,
+      expected_configuration_revision: active.configuration.applied_revision,
+      target_id: byModel(2).id,
+      input: true,
+      idempotency_key: randomUUID(),
+      timeout_ms: 1500,
     };
     const lateReceipt = await api(
       request,
       gateway,
       token,
       'POST',
-      '/point/write',
+      '/control/operations',
       lateIntent,
     );
     const lateDetails = () =>
@@ -1811,29 +1873,32 @@ test('operateMany keeps the result and object occupied until a separately grante
       gateway,
       token,
       'POST',
-      '/point/write',
+      '/control/operations',
       lateIntent,
     );
     expect(sameIntent.operation_id).toBe(lateReceipt.operation_id);
-    const occupied = await request.post(`${gateway.origin}/api/point/write`, {
-      headers: {
-        'X-Gateway-Contract': 'boot',
-        Authorization: `Bearer ${token}`,
+    const occupied = await request.post(
+      `${gateway.origin}/api/control/operations`,
+      {
+        headers: {
+          'X-Gateway-Contract': 'boot',
+          Authorization: `Bearer ${token}`,
+        },
+        data: { ...lateIntent, idempotency_key: randomUUID(), input: false },
       },
-      data: { ...lateIntent, idempotencyKey: randomUUID(), value: false },
-    });
+    );
     expect(occupied.status()).toBe(409);
     const concurrent = await api(
       request,
       gateway,
       token,
       'POST',
-      '/point/write',
+      '/control/operations',
       {
         ...lateIntent,
-        pointId: byModel(4).id,
-        idempotencyKey: randomUUID(),
-        timeoutMs: 6000,
+        target_id: byModel(4).id,
+        idempotency_key: randomUUID(),
+        timeout_ms: 6000,
       },
     );
     await expect
@@ -1899,15 +1964,23 @@ test('operateMany keeps the result and object occupied until a separately grante
           event.evidence?.cancel?.service === 'CancelAccepted',
       ),
     ).toBe(true);
-    const retry = await api(request, gateway, token, 'POST', '/point/write', {
-      expectedChannelId: channel.id,
-      expectedDeviceId: device.id,
-      expectedConfigurationRevision: active.configuration.applied_revision,
-      pointId: byModel(2).id,
-      value: false,
-      idempotencyKey: randomUUID(),
-      timeoutMs: 6000,
-    });
+    const retry = await api(
+      request,
+      gateway,
+      token,
+      'POST',
+      '/control/operations',
+      {
+        operation: 'point_write',
+        expected_channel_id: channel.id,
+        expected_device_id: device.id,
+        expected_configuration_revision: active.configuration.applied_revision,
+        target_id: byModel(2).id,
+        input: false,
+        idempotency_key: randomUUID(),
+        timeout_ms: 6000,
+      },
+    );
     await expect
       .poll(
         async () => {
@@ -1926,20 +1999,21 @@ test('operateMany keeps the result and object occupied until a separately grante
     proxy.suspendReconnects();
     proxy.dropNextCancelResponse();
     const lostIntent = {
-      expectedChannelId: channel.id,
-      expectedDeviceId: device.id,
-      expectedConfigurationRevision: active.configuration.applied_revision,
-      pointId: byModel(2).id,
-      value: true,
-      idempotencyKey: randomUUID(),
-      timeoutMs: 1500,
+      operation: 'point_write',
+      expected_channel_id: channel.id,
+      expected_device_id: device.id,
+      expected_configuration_revision: active.configuration.applied_revision,
+      target_id: byModel(2).id,
+      input: true,
+      idempotency_key: randomUUID(),
+      timeout_ms: 1500,
     };
     const lostReceipt = await api(
       request,
       gateway,
       token,
       'POST',
-      '/point/write',
+      '/control/operations',
       lostIntent,
     );
     const lostDetails = () =>
@@ -1967,7 +2041,7 @@ test('operateMany keeps the result and object occupied until a separately grante
       gateway,
       token,
       'POST',
-      '/point/write',
+      '/control/operations',
       lostIntent,
     );
     expect(duplicate.operation_id).toBe(lostReceipt.operation_id);
@@ -1983,13 +2057,16 @@ test('operateMany keeps the result and object occupied until a separately grante
     };
     await expect.poll(connectionPhase).not.toBe('Connected');
     const operateCount = proxy.operateRequestCount;
-    const offline = await request.post(`${gateway.origin}/api/point/write`, {
-      headers: {
-        'X-Gateway-Contract': 'boot',
-        Authorization: `Bearer ${token}`,
+    const offline = await request.post(
+      `${gateway.origin}/api/control/operations`,
+      {
+        headers: {
+          'X-Gateway-Contract': 'boot',
+          Authorization: `Bearer ${token}`,
+        },
+        data: { ...lostIntent, idempotency_key: randomUUID() },
       },
-      data: { ...lostIntent, idempotencyKey: randomUUID() },
-    });
+    );
     const offlineBody = await offline.json();
     await writeFile(
       testInfo.outputPath('operate-many-offline-response.json'),
@@ -2001,13 +2078,16 @@ test('operateMany keeps the result and object occupied until a separately grante
     expect(offlineDetails.operation.state).toBe('indeterminate');
     proxy.resumeReconnects();
     await expect.poll(connectionPhase, { timeout: 20_000 }).toBe('Connected');
-    const conflict = await request.post(`${gateway.origin}/api/point/write`, {
-      headers: {
-        'X-Gateway-Contract': 'boot',
-        Authorization: `Bearer ${token}`,
+    const conflict = await request.post(
+      `${gateway.origin}/api/control/operations`,
+      {
+        headers: {
+          'X-Gateway-Contract': 'boot',
+          Authorization: `Bearer ${token}`,
+        },
+        data: { ...lostIntent, idempotency_key: randomUUID() },
       },
-      data: { ...lostIntent, idempotencyKey: randomUUID() },
-    });
+    );
     const conflictBody = await conflict.json();
     expect(conflict.status(), JSON.stringify(conflictBody)).toBe(409);
     expect(proxy.operateRequestCount).toBe(operateCount);
@@ -2037,7 +2117,7 @@ test('operateMany keeps the result and object occupied until a separately grante
     await page.getByPlaceholder('密码', { exact: true }).fill(password);
     await page.getByRole('button', { name: 'login', exact: true }).click();
     await expect(page).toHaveURL(/\/home/);
-    await page.goto(`${gateway.origin}/#/maintenance/action-debug`);
+    await page.goto(`${gateway.origin}/#/maintenance/device-operations`);
     await page
       .getByPlaceholder('操作 ID', { exact: true })
       .fill(inspectedOperationId);
@@ -2127,7 +2207,7 @@ test('URCB keeps current observations and distinct controls live during late Can
       calledPresentation: '00000001',
     };
     expect(
-      await api(
+      await publishFixture(
         request,
         gateway,
         token,
@@ -2143,7 +2223,7 @@ test('URCB keeps current observations and distinct controls live during late Can
           driverConfig: { protocol: 'mms', transport, association },
         }),
       ),
-    ).toBe(true);
+    ).toHaveProperty('change_id');
     const channels = await api(request, gateway, token, 'GET', '/channel/list');
     const channel = channels.find(
       (candidate: { name: string }) => candidate.name === channelName,
@@ -2152,13 +2232,13 @@ test('URCB keeps current observations and distinct controls live during late Can
     expect(channel.period).toBe(500);
     const deviceName = 'URCB concurrent IED';
     expect(
-      await api(request, gateway, token, 'POST', '/device', {
+      await publishFixture(request, gateway, token, 'POST', '/device', {
         channel_id: channel.id,
         device_name: deviceName,
         device_type: 'independent-peer',
         driver_config: { logicalDevice: 'simpleIOGenericIO' },
       }),
-    ).toBe(true);
+    ).toHaveProperty('change_id');
     const devices = await api(
       request,
       gateway,
@@ -2184,7 +2264,7 @@ test('URCB keeps current observations and distinct controls live during late Can
         transform_negate: false,
       };
       expect(
-        await api(request, gateway, token, 'POST', '/point', {
+        await publishFixture(request, gateway, token, 'POST', '/point', {
           ...base,
           name: `Reported SPCSO${model} status`,
           key: `report-status-${model}`,
@@ -2199,9 +2279,9 @@ test('URCB keeps current observations and distinct controls live during late Can
             },
           },
         }),
-      ).toBe(true);
+      ).toHaveProperty('change_id');
       expect(
-        await api(request, gateway, token, 'POST', '/point', {
+        await publishFixture(request, gateway, token, 'POST', '/point', {
           ...base,
           name: `Reported SPCSO${model} control`,
           key: `report-control-${model}`,
@@ -2223,7 +2303,7 @@ test('URCB keeps current observations and distinct controls live during late Can
             },
           },
         }),
-      ).toBe(true);
+      ).toHaveProperty('change_id');
     }
     const points = await api(request, gateway, token, 'GET', '/point/list');
     const pointFor = (key: string) => {
@@ -2249,13 +2329,14 @@ test('URCB keeps current observations and distinct controls live during late Can
       'GGIO1$OR$SPCSO2$opOk',
     ].map((item) => ({ variable: reference(item), selection: [] }));
     expect(
-      await api(
+      await publishFixture(
         request,
         gateway,
         token,
         'PUT',
         '/channel',
         channelUpdateRequest(channel.id, {
+          retainedDriverFields: [],
           name: channelName,
           driverId: driver.id,
           collectionType: 0,
@@ -2287,7 +2368,7 @@ test('URCB keeps current observations and distinct controls live during late Can
           },
         }),
       ),
-    ).toBe(true);
+    ).toHaveProperty('change_id');
     await expect
       .poll(
         async () => {
@@ -2393,22 +2474,83 @@ test('URCB keeps current observations and distinct controls live during late Can
       ).toBeVisible();
     }
     const reportAssociation = proxy.associationCount;
+    // Wait for the ongoing health service before measuring the silent interval.
+    // All outbound TPKTs count, including frames not decoded as an MMS request.
+    const previous = proxy.healthTimes.length;
+    await expect.poll(() => proxy.healthTimes.length).toBeGreaterThan(previous);
+    const from = proxy.healthTimes.length;
+    const before = proxy.outgoing;
+    const reports = proxy.reported.length;
+    const work = await api(
+      request,
+      gateway,
+      token,
+      'POST',
+      '/commissioning/drafts',
+      {
+        protocol: 'iec61850',
+        request_id: randomUUID(),
+        channel_id: channel.id,
+        device_id: device.id,
+        devices: [],
+      },
+    );
+    const setup = `/commissioning/drafts/${work.draft_id}`;
+    const observing = await api(
+      request,
+      gateway,
+      token,
+      'POST',
+      `${setup}/tasks`,
+      {
+        mode: 'observe',
+        duration_secs: 20,
+        device: 'simpleIOGenericIO',
+        expected_draft_rev: work.draft_rev,
+      },
+    );
+    const task = `/commissioning/tasks/${observing.task_id}`;
+    const progress = () => api(request, gateway, token, 'GET', task);
+    await expect
+      .poll(progress)
+      .toMatchObject({ phase: 'observing', entries: 0, gaps: 0 });
+    await expect
+      .poll(() => proxy.healthTimes.length)
+      .toBeGreaterThanOrEqual(from + 2);
+    const quiet = proxy.healthTimes.slice(from - 1);
+    expect(proxy.outgoing - before).toBe(quiet.length - 1);
+    expect(new Set(quiet.map((r) => r.service)).size).toBe(1);
+    const spacing = quiet.slice(1).map((current, index) => {
+      const prior = quiet[index];
+      if (!prior) throw new Error('Missing preceding physical RCB read');
+      return current.at - prior.at;
+    });
+    for (const ms of spacing)
+      expect(ms).toBeGreaterThan(limits.reportHealthIntervalMs * 0.9);
+    expect(proxy.associationCount).toBe(reportAssociation);
+    expect(proxy.reported).toHaveLength(reports);
+    expect(await progress()).toMatchObject({
+      phase: 'observing',
+      entries: 0,
+      gaps: 0,
+    });
     proxy.delayNextCancel(4500);
     const intent = {
-      expectedChannelId: channel.id,
-      expectedDeviceId: device.id,
-      expectedConfigurationRevision: active.configuration.applied_revision,
-      pointId: pointFor('report-control-2').id,
-      value: true,
-      idempotencyKey: randomUUID(),
-      timeoutMs: 1500,
+      operation: 'point_write',
+      expected_channel_id: channel.id,
+      expected_device_id: device.id,
+      expected_configuration_revision: active.configuration.applied_revision,
+      target_id: pointFor('report-control-2').id,
+      input: true,
+      idempotency_key: randomUUID(),
+      timeout_ms: 1500,
     };
     const first = await api(
       request,
       gateway,
       token,
       'POST',
-      '/point/write',
+      '/control/operations',
       intent,
     );
     await expect.poll(() => proxy.heldCancelResponses).toBe(1);
@@ -2420,24 +2562,34 @@ test('URCB keeps current observations and distinct controls live during late Can
       gateway,
       token,
       'POST',
-      '/point/write',
+      '/control/operations',
       intent,
     );
     expect(same.operation_id).toBe(first.operation_id);
-    const occupied = await request.post(`${gateway.origin}/api/point/write`, {
-      headers: {
-        'X-Gateway-Contract': 'boot',
-        Authorization: `Bearer ${token}`,
+    const occupied = await request.post(
+      `${gateway.origin}/api/control/operations`,
+      {
+        headers: {
+          'X-Gateway-Contract': 'boot',
+          Authorization: `Bearer ${token}`,
+        },
+        data: { ...intent, idempotency_key: randomUUID() },
       },
-      data: { ...intent, idempotencyKey: randomUUID() },
-    });
+    );
     expect(occupied.status()).toBe(409);
-    const second = await api(request, gateway, token, 'POST', '/point/write', {
-      ...intent,
-      pointId: pointFor('report-control-4').id,
-      idempotencyKey: randomUUID(),
-      timeoutMs: 6000,
-    });
+    const second = await api(
+      request,
+      gateway,
+      token,
+      'POST',
+      '/control/operations',
+      {
+        ...intent,
+        target_id: pointFor('report-control-4').id,
+        idempotency_key: randomUUID(),
+        timeout_ms: 6000,
+      },
+    );
     const details = (operationId: string) =>
       api(request, gateway, token, 'GET', `/control/operations/${operationId}`);
     await expect
@@ -2471,6 +2623,64 @@ test('URCB keeps current observations and distinct controls live during late Can
       await expect(
         reportedRow(model).getByText('当前', { exact: true }),
       ).toBeVisible();
+    await expect
+      .poll(progress)
+      .toMatchObject({ phase: 'observing', entries: 2, gaps: 0 });
+    await api(request, gateway, token, 'POST', `${task}/stop`);
+    await expect
+      .poll(progress)
+      .toMatchObject({ phase: 'completed', entries: 2, gaps: 0 });
+    const frozen = await progress();
+    const stored = await api(
+      request,
+      gateway,
+      token,
+      'GET',
+      `${setup}/entries?draft_rev=${frozen.draft_rev}&source_id=${frozen.source_id}`,
+    );
+    const notifications = proxy.reported.slice(reports);
+    expect(notifications).toEqual([
+      'GGIO1$ST$SPCSO2$stVal',
+      'GGIO1$ST$SPCSO4$stVal',
+    ]);
+    expect(stored.entries).toHaveLength(2);
+    for (const model of [2, 4]) {
+      const key = `report-status-${model}`;
+      const entry = stored.entries.find(
+        (point: { key: string }) => point.key === key,
+      );
+      expect(entry).toMatchObject({
+        key,
+        parent: 'simpleIOGenericIO',
+        readable: true,
+        writable: false,
+        configuration: {
+          installedDeviceId: device.id,
+          installedPointId: pointFor(key).id,
+        },
+        sample: {
+          acquisition: { kind: 'mms_report' },
+          value: true,
+          value_present: true,
+        },
+      });
+      expect(entry.sample.origin.source_epoch).toMatch(/^[1-9]\d*$/);
+      expect(entry.sample.origin.session_epoch).toBe(
+        stored.entries[0].sample.origin.session_epoch,
+      );
+    }
+    expect(proxy.associationCount).toBe(reportAssociation);
+    console.log(
+      'commissioning-urcb',
+      JSON.stringify({
+        associations: reportAssociation,
+        quietHealthOnly: quiet.length - 1,
+        spacing,
+        notifications,
+        entries: frozen.entries,
+        gaps: frozen.gaps,
+      }),
+    );
     const completed = await details(first.operation_id);
     expect(
       completed.events.map((event: { state: string }) => event.state),
@@ -2478,13 +2688,13 @@ test('URCB keeps current observations and distinct controls live during late Can
     proxy.suspendReconnects();
     proxy.dropNextCancelResponse();
     const sentBeforeLoss = proxy.operateRequestCount;
-    const lostIntent = { ...intent, idempotencyKey: randomUUID() };
+    const lostIntent = { ...intent, idempotency_key: randomUUID() };
     const lost = await api(
       request,
       gateway,
       token,
       'POST',
-      '/point/write',
+      '/control/operations',
       lostIntent,
     );
     await expect
@@ -2507,7 +2717,7 @@ test('URCB keeps current observations and distinct controls live during late Can
       gateway,
       token,
       'POST',
-      '/point/write',
+      '/control/operations',
       lostIntent,
     );
     expect(duplicateUnknown.operation_id).toBe(lost.operation_id);
@@ -2521,18 +2731,18 @@ test('URCB keeps current observations and distinct controls live during late Can
     expect(stillUnknown.operation.state).toBe('indeterminate');
     expect(proxy.operateRequestCount).toBe(sentBeforeLoss + 1);
     const unknownOccupancy = await request.post(
-      `${gateway.origin}/api/point/write`,
+      `${gateway.origin}/api/control/operations`,
       {
         headers: {
           'X-Gateway-Contract': 'boot',
           Authorization: `Bearer ${token}`,
         },
-        data: { ...lostIntent, idempotencyKey: randomUUID() },
+        data: { ...lostIntent, idempotency_key: randomUUID() },
       },
     );
     expect(unknownOccupancy.status()).toBe(409);
     expect(proxy.operateRequestCount).toBe(sentBeforeLoss + 1);
-    await page.goto(`${gateway.origin}/#/maintenance/action-debug`);
+    await page.goto(`${gateway.origin}/#/maintenance/device-operations`);
     await page
       .getByPlaceholder('操作 ID', { exact: true })
       .fill(lost.operation_id);
@@ -2584,7 +2794,7 @@ test('negative Cancel retains the original Operate result and physical occupancy
     expect(driver).toBeTruthy();
     const channelName = 'iec-negative-cancel';
     expect(
-      await api(
+      await publishFixture(
         request,
         gateway,
         token,
@@ -2615,7 +2825,7 @@ test('negative Cancel retains the original Operate result and physical occupancy
           },
         }),
       ),
-    ).toBe(true);
+    ).toHaveProperty('change_id');
     const channels = await api(request, gateway, token, 'GET', '/channel/list');
     const channel = channels.find(
       (candidate: { name: string }) => candidate.name === channelName,
@@ -2623,13 +2833,13 @@ test('negative Cancel retains the original Operate result and physical occupancy
     expect(channel).toBeTruthy();
     const deviceName = 'Cancel rejection IED';
     expect(
-      await api(request, gateway, token, 'POST', '/device', {
+      await publishFixture(request, gateway, token, 'POST', '/device', {
         channel_id: channel.id,
         device_name: deviceName,
         device_type: 'independent-peer',
         driver_config: { logicalDevice: 'simpleIOGenericIO' },
       }),
-    ).toBe(true);
+    ).toHaveProperty('change_id');
     const devices = await api(
       request,
       gateway,
@@ -2643,7 +2853,7 @@ test('negative Cancel retains the original Operate result and physical occupancy
     );
     expect(device).toBeTruthy();
     expect(
-      await api(request, gateway, token, 'POST', '/point', {
+      await publishFixture(request, gateway, token, 'POST', '/point', {
         device_id: device.id,
         name: 'SPCSO2 held Operate',
         key: 'held-spcso-2',
@@ -2672,7 +2882,7 @@ test('negative Cancel retains the original Operate result and physical occupancy
           },
         },
       }),
-    ).toBe(true);
+    ).toHaveProperty('change_id');
     const points = await api(request, gateway, token, 'GET', '/point/list');
     const point = points.find(
       (candidate: { key: string }) => candidate.key === 'held-spcso-2',
@@ -2752,20 +2962,21 @@ test('negative Cancel retains the original Operate result and physical occupancy
       },
     );
     const intent = {
-      expectedChannelId: channel.id,
-      expectedDeviceId: device.id,
-      expectedConfigurationRevision: active.configuration.applied_revision,
-      pointId: point.id,
-      value: true,
-      idempotencyKey: randomUUID(),
-      timeoutMs: 6000,
+      operation: 'point_write',
+      expected_channel_id: channel.id,
+      expected_device_id: device.id,
+      expected_configuration_revision: active.configuration.applied_revision,
+      target_id: point.id,
+      input: true,
+      idempotency_key: randomUUID(),
+      timeout_ms: 6000,
     };
     const receipt = await api(
       request,
       gateway,
       token,
       'POST',
-      '/point/write',
+      '/control/operations',
       intent,
     );
     const detail = () =>
@@ -2804,20 +3015,23 @@ test('negative Cancel retains the original Operate result and physical occupancy
       gateway,
       token,
       'POST',
-      '/point/write',
+      '/control/operations',
       intent,
     );
     expect(duplicate.operation_id).toBe(receipt.operation_id);
     await delay(3000);
     const afterExecution = await detail();
     expect(afterExecution.operation.state).toBe('indeterminate');
-    const conflict = await request.post(`${gateway.origin}/api/point/write`, {
-      headers: {
-        'X-Gateway-Contract': 'boot',
-        Authorization: `Bearer ${token}`,
+    const conflict = await request.post(
+      `${gateway.origin}/api/control/operations`,
+      {
+        headers: {
+          'X-Gateway-Contract': 'boot',
+          Authorization: `Bearer ${token}`,
+        },
+        data: { ...intent, idempotency_key: randomUUID() },
       },
-      data: { ...intent, idempotencyKey: randomUUID() },
-    });
+    );
     expect(conflict.status()).toBe(409);
   } finally {
     await stopPeer(peer);
@@ -2849,7 +3063,7 @@ test('SBOw rejection is durable and subsequent control remains available', async
     expect(driver).toBeTruthy();
     const name = 'iec-sbow-diagnosis';
     expect(
-      await api(
+      await publishFixture(
         request,
         gateway,
         token,
@@ -2880,18 +3094,18 @@ test('SBOw rejection is durable and subsequent control remains available', async
           },
         }),
       ),
-    ).toBe(true);
+    ).toHaveProperty('change_id');
     const channels = await api(request, gateway, token, 'GET', '/channel/list');
     const channel = channels.find((v: { name: string }) => v.name === name);
     expect(channel).toBeTruthy();
     expect(
-      await api(request, gateway, token, 'POST', '/device', {
+      await publishFixture(request, gateway, token, 'POST', '/device', {
         channel_id: channel.id,
         device_name: 'Selection IED',
         device_type: 'independent-peer',
         driver_config: { logicalDevice: 'simpleIOGenericIO' },
       }),
-    ).toBe(true);
+    ).toHaveProperty('change_id');
     const devices = await api(
       request,
       gateway,
@@ -2904,7 +3118,7 @@ test('SBOw rejection is durable and subsequent control remains available', async
     );
     expect(device).toBeTruthy();
     expect(
-      await api(request, gateway, token, 'POST', '/point', {
+      await publishFixture(request, gateway, token, 'POST', '/point', {
         device_id: device.id,
         name: 'SBOw control',
         key: 'sbow-control',
@@ -2934,7 +3148,7 @@ test('SBOw rejection is durable and subsequent control remains available', async
           },
         },
       }),
-    ).toBe(true);
+    ).toHaveProperty('change_id');
     const points = await api(request, gateway, token, 'GET', '/point/list');
     const point = points.find((v: { key: string }) => v.key === 'sbow-control');
     expect(point).toBeTruthy();
@@ -3004,20 +3218,21 @@ test('SBOw rejection is durable and subsequent control remains available', async
     const ids: string[] = [];
     for (let i = 0; i < 2; i++) {
       const intent = {
-        expectedChannelId: channel.id,
-        expectedDeviceId: device.id,
-        expectedConfigurationRevision: active.configuration.applied_revision,
-        pointId: point.id,
-        value: false,
-        idempotencyKey: randomUUID(),
-        timeoutMs: 6000,
+        operation: 'point_write',
+        expected_channel_id: channel.id,
+        expected_device_id: device.id,
+        expected_configuration_revision: active.configuration.applied_revision,
+        target_id: point.id,
+        input: false,
+        idempotency_key: randomUUID(),
+        timeout_ms: 6000,
       };
       const receipt = await api(
         request,
         gateway,
         token,
         'POST',
-        '/point/write',
+        '/control/operations',
         intent,
       );
       ids.push(receipt.operation_id);
@@ -3044,7 +3259,7 @@ test('SBOw rejection is durable and subsequent control remains available', async
         gateway,
         token,
         'POST',
-        '/point/write',
+        '/control/operations',
         intent,
       );
       expect(duplicate.operation_id).toBe(receipt.operation_id);
@@ -3054,15 +3269,23 @@ test('SBOw rejection is durable and subsequent control remains available', async
         active.configuration.applied_revision,
       );
     }
-    const success = await api(request, gateway, token, 'POST', '/point/write', {
-      expectedChannelId: channel.id,
-      expectedDeviceId: device.id,
-      expectedConfigurationRevision: active.configuration.applied_revision,
-      pointId: point.id,
-      value: true,
-      idempotencyKey: randomUUID(),
-      timeoutMs: 6000,
-    });
+    const success = await api(
+      request,
+      gateway,
+      token,
+      'POST',
+      '/control/operations',
+      {
+        operation: 'point_write',
+        expected_channel_id: channel.id,
+        expected_device_id: device.id,
+        expected_configuration_revision: active.configuration.applied_revision,
+        target_id: point.id,
+        input: true,
+        idempotency_key: randomUUID(),
+        timeout_ms: 6000,
+      },
+    );
     await expect
       .poll(
         async () => {
@@ -3083,7 +3306,7 @@ test('SBOw rejection is durable and subsequent control remains available', async
     await expect(page).toHaveURL(/\/home/);
     const rejectedId = ids[0];
     if (!rejectedId) throw new Error('Missing rejected selection operation');
-    await page.goto(`${gateway.origin}/#/maintenance/action-debug`);
+    await page.goto(`${gateway.origin}/#/maintenance/device-operations`);
     await page.getByPlaceholder('操作 ID', { exact: true }).fill(rejectedId);
     await page.getByRole('button', { name: '查询操作', exact: true }).click();
     await expect(

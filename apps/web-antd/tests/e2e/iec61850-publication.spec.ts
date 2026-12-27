@@ -8,7 +8,7 @@ import type { Gateway } from './gateway';
 
 import { Buffer } from 'node:buffer';
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
@@ -18,7 +18,29 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { expect } from '@playwright/test';
 
-import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
+import {
+  channelFormPolicy,
+  channelUpdateRequest,
+} from '../../src/api/core/channel-update';
+import { openIecDraft } from './commissioning-workspace';
+import {
+  api,
+  initializeAdmin,
+  installNativeArtifact,
+  publishFixture,
+  test,
+} from './gateway';
+import {
+  acquireMms,
+  association,
+  installMmsRoute,
+  proposal,
+  publishWorksheet,
+  readPoints,
+  reviewIec,
+  stageWorksheet,
+  submitIec,
+} from './mms-association';
 import { startReference } from './reference-peer';
 
 const root = '/engineering/iec61850';
@@ -30,59 +52,6 @@ const symbolicFixturePath = resolve(
   import.meta.dirname,
   '../../../../../ng-gateway-protocols/iec61850/tests/fixtures/scl/symbolic.scd',
 );
-const association = {
-  callingTransport: '0001',
-  calledTransport: '0001',
-  callingSession: '0001',
-  calledSession: '0001',
-  callingPresentation: '00000001',
-  calledPresentation: '00000001',
-};
-const target = (path: { indices: number[]; name: string }[]) => ({
-  domain: 'PlantDomain',
-  logical_node: 'GGIO1',
-  path,
-});
-const readPoints = () => [
-  {
-    name: 'status',
-    key: 'status',
-    type: 1,
-    unit: null,
-    purpose: {
-      kind: 'read',
-      value: target([
-        { name: 'Ind', indices: [] },
-        { name: 'stVal', indices: [] },
-      ]),
-      quality: target([
-        { name: 'Ind', indices: [] },
-        { name: 'q', indices: [] },
-      ]),
-      source_time: target([
-        { name: 'Ind', indices: [] },
-        { name: 't', indices: [] },
-      ]),
-    },
-  },
-  {
-    name: 'array',
-    key: 'array-1',
-    type: 0,
-    unit: 'A',
-    purpose: {
-      kind: 'read',
-      value: target([
-        { name: 'Vector', indices: [] },
-        { name: 'mag', indices: [1] },
-        { name: 'f', indices: [] },
-      ]),
-      quality: null,
-      source_time: null,
-    },
-  },
-];
-
 async function upload(
   request: APIRequestContext,
   gateway: Gateway,
@@ -103,64 +72,6 @@ async function upload(
   const body = await result.json();
   return body.data.digest as string;
 }
-function proposal(port: number) {
-  return {
-    acquisition: {
-      protocol: 'mms' as const,
-      contract: {
-        substitution: [],
-        manufacturer: null,
-        model: null,
-        firmware: null,
-        domains: ['PlantDomain'],
-        documents: [] as {
-          digest: string;
-          label: string;
-          locator: null | string;
-          roles: 'vendorDocumentation'[];
-        }[],
-        parts: [] as {
-          edition: { amendment: number; major: number };
-          part: 'mapping81' | 'semantics71';
-          publication: string;
-          sources: string[];
-        }[],
-      },
-      mapping: {
-        server: 0,
-        access_point: 'Main',
-        points: readPoints(),
-        reports: [] as unknown[],
-      },
-    },
-    target: { kind: 'create' },
-    channel: {
-      name: 'complete-publication',
-      driver_id: 0,
-      status: 1,
-      period: 1000,
-      report_type: 0,
-      connection_policy: {
-        connect_timeout_ms: '1000',
-        read_timeout_ms: '1000',
-        write_timeout_ms: '1000',
-        backoff: {
-          initial_interval_ms: '100',
-          max_interval_ms: '1000',
-          randomization_factor: 0,
-          multiplier: 2,
-          max_attempts: 1,
-        },
-      },
-      connection_config: {
-        protocol: 'mms',
-        transport: { kind: 'tcp', host: '127.0.0.1', port },
-        association,
-      },
-    },
-  };
-}
-
 test('real native publication binds source and revision and rejects stale or malformed complete proposals', async ({
   gateway,
   request,
@@ -178,6 +89,15 @@ test('real native publication binds source and revision and rejects stale or mal
   const drivers = await api(request, gateway, token, 'GET', '/driver/list');
   const draft = proposal(102);
   draft.channel.driver_id = drivers[0].id;
+  const probe = await api(
+    request,
+    gateway,
+    token,
+    'POST',
+    '/commissioning/drafts',
+    { request_id: randomUUID(), protocol: 'iec61850' },
+  );
+  const endpoint = `${root}/assets/${digest}/drafts/${probe.draft_id}/revisions/1`;
   const beforeProtocolRejection = await api(
     request,
     gateway,
@@ -193,34 +113,33 @@ test('real native publication binds source and revision and rejects stale or mal
     >;
     if (protocol === undefined) delete connection.protocol;
     else connection.protocol = protocol;
-    const response = await request.post(
-      `${gateway.origin}/api${root}/assets/${digest}/publication-preview`,
-      {
-        data: rejected,
-        headers: {
-          'X-Gateway-Contract': 'boot',
-          Authorization: `Bearer ${token}`,
-        },
+    const response = await request.post(`${gateway.origin}/api${endpoint}`, {
+      data: rejected,
+      headers: {
+        'X-Gateway-Contract': 'boot',
+        Authorization: `Bearer ${token}`,
       },
-    );
+    });
     expect(response.status(), await response.text()).toBe(422);
     expect(await api(request, gateway, token, 'GET', '/channel/list')).toEqual(
       beforeProtocolRejection,
     );
   }
-  const preview = await api(
-    request,
-    gateway,
-    token,
-    'POST',
-    `${root}/assets/${digest}/publication-preview`,
-    draft,
-  );
+  const initial = await reviewIec(request, gateway, token, digest, draft);
+  const preview = initial.mapping;
+  expect(initial.review).toMatchObject({
+    new_points: 2,
+    new_devices: 1,
+    control_targets: 0,
+    unobserved: 2,
+    can_publish: true,
+    activation: 'disabled',
+  });
   const headers = {
     'X-Gateway-Contract': 'boot',
     Authorization: `Bearer ${token}`,
   };
-  const previewUrl = `${gateway.origin}/api${root}/assets/${digest}/publication-preview`;
+  const previewUrl = `${gateway.origin}/api${endpoint}`;
   for (const rejected of [
     { ...draft, target: { kind: 'create', channel_id: 9 } },
     {
@@ -261,12 +180,20 @@ test('real native publication binds source and revision and rejects stale or mal
   expect(await api(request, gateway, token, 'GET', '/channel/list')).toEqual(
     beforeProtocolRejection,
   );
+  const mirror = await api(
+    request,
+    gateway,
+    token,
+    'POST',
+    '/commissioning/drafts',
+    { request_id: randomUUID(), protocol: 'iec61850' },
+  );
   const positional = await api(
     request,
     gateway,
     token,
     'POST',
-    `${root}/assets/${digest}/publication-preview`,
+    `${root}/assets/${digest}/drafts/${mirror.draft_id}/revisions/1`,
     [draft.target, draft.channel, draft.acquisition],
   );
   expect(positional).toEqual(preview);
@@ -277,7 +204,7 @@ test('real native publication binds source and revision and rejects stale or mal
       data: { proposal: draft, previewDigest: preview.preview_digest },
     },
   );
-  expect(retired.status()).toBe(400);
+  expect([403, 404, 405]).toContain(retired.status());
   expect(preview.device_ids).toEqual([null]);
   expect(preview.point_ids).toEqual([null, null]);
   expect(preview.mapping.devices[0].domain).toBe('PlantDomain');
@@ -290,33 +217,25 @@ test('real native publication binds source and revision and rejects stale or mal
     ?.purpose.value.path.at(1);
   if (!invalidElement) throw new Error('Fixture selected element is missing');
   invalidElement.indices = [3];
-  const denied = await request.post(
-    `${gateway.origin}/api${root}/assets/${digest}/publication-preview`,
-    {
-      headers: {
-        'X-Gateway-Contract': 'boot',
-        Authorization: `Bearer ${token}`,
-      },
-      data: malformed,
+  const denied = await request.post(`${gateway.origin}/api${endpoint}`, {
+    headers: {
+      'X-Gateway-Contract': 'boot',
+      Authorization: `Bearer ${token}`,
     },
-  );
+    data: malformed,
+  });
   expect(denied.status()).toBe(422);
   expect(await api(request, gateway, token, 'GET', '/channel/list')).toEqual(
     [],
   );
-  const accepted = await request.post(
-    `${gateway.origin}/api${root}/assets/${digest}/publish`,
-    {
-      headers: {
-        'X-Gateway-Contract': 'boot',
-        Authorization: `Bearer ${token}`,
-      },
-      data: { proposal: draft, preview_digest: preview.preview_digest },
-    },
+  const receipt = await submitIec(
+    request,
+    gateway,
+    token,
+    initial.confirmation,
   );
-  expect(accepted.status(), await accepted.text()).toBe(202);
-  const receiptBody = await accepted.json();
-  const receipt = receiptBody.data;
+  const replay = await submitIec(request, gateway, token, initial.confirmation);
+  expect(replay.change).toEqual(receipt.change);
   expect(receipt.configuration.state).toBe('disabled');
   expect(receipt.configuration.desired_revision).toBe('1');
   expect(receipt.configuration.applied_revision).toBe('1');
@@ -353,34 +272,70 @@ test('real native publication binds source and revision and rejects stale or mal
   expect(points.records.find((point) => point.key === 'array-1')?.type).toBe(0);
   const replacement = {
     ...draft,
-    target: { kind: 'replace', channel_id: id, base_revision: '1' },
+    target: { kind: 'extend', channel_id: id, base_revision: '1' },
   };
-  const reviewed = await api(
-    request,
-    gateway,
-    token,
-    'POST',
-    `${root}/assets/${digest}/publication-preview`,
-    replacement,
-  );
+  const again = await reviewIec(request, gateway, token, digest, replacement, {
+    channel_id: id,
+  });
+  const reviewed = again.mapping;
+  expect(again.review).toMatchObject({
+    changed: 0,
+    new_points: 0,
+    removed: 0,
+    can_publish: false,
+  });
   expect(reviewed.point_ids).toEqual(
     ['status', 'array-1'].map(
       (key) => points.records.find((point) => point.key === key)?.id,
     ),
   );
-  await api(request, gateway, token, 'PUT', '/channel/change-status', {
-    id,
-    status: 1,
+  const edited = structuredClone(replacement);
+  edited.acquisition.mapping.points = edited.acquisition.mapping.points.slice(
+    0,
+    1,
+  );
+  const [statusEntry] = edited.acquisition.mapping.points;
+  if (!statusEntry) throw new Error('Missing initial MMS status');
+  statusEntry.name = 'Confirmed status';
+  const partial = await reviewIec(request, gateway, token, digest, edited, {
+    channel_id: id,
+    device_id: devices[0].id,
   });
+  expect(partial.review).toMatchObject({
+    changed: 1,
+    retained: 1,
+    removed: 0,
+    can_publish: true,
+  });
+  const unchanged = await request.put(
+    `${gateway.origin}/api/channel/change-status?${new URLSearchParams({ expected: `${id}@1`, request_id: randomUUID() })}`,
+    { headers, data: { id, status: 1 } },
+  );
+  expect(unchanged.status(), await unchanged.text()).toBe(409);
+  expect(await unchanged.json()).toMatchObject({
+    error: 'ConfigurationUnchanged',
+  });
+  // Advance the original revision with an actual change while the channel stays disabled.
+  await publishFixture(
+    request,
+    gateway,
+    token,
+    'PUT',
+    '/channel',
+    channelUpdateRequest(id, {
+      retainedDriverFields: [],
+      collectionType: detail.collection_type,
+      driverConfig: detail.driver_config,
+      driverId: detail.driver_id,
+      name: detail.name,
+      period: 1200,
+      reportType: detail.report_type,
+      connectionPolicy: channelFormPolicy(detail.connection_policy),
+    }),
+  );
   const conflict = await request.post(
-    `${gateway.origin}/api${root}/assets/${digest}/publish`,
-    {
-      headers: {
-        'X-Gateway-Contract': 'boot',
-        Authorization: `Bearer ${token}`,
-      },
-      data: { proposal: replacement, preview_digest: reviewed.preview_digest },
-    },
+    `${gateway.origin}/api/commissioning/changes`,
+    { headers, data: partial.confirmation },
   );
   expect(conflict.status()).toBe(409);
   const current = await api(
@@ -392,6 +347,93 @@ test('real native publication binds source and revision and rejects stale or mal
   );
   expect(current.configuration.desired_revision).toBe('2');
   expect(current.engineering_publication).toBeNull();
+  edited.target.base_revision = '2';
+  const refreshed = await reviewIec(request, gateway, token, digest, edited, {
+    channel_id: id,
+    device_id: devices[0].id,
+  });
+  expect(refreshed.review).toMatchObject({
+    changed: 1,
+    removed: 0,
+    retained: 1,
+  });
+  await submitIec(request, gateway, token, refreshed.confirmation);
+  const final: PointPageView = await api(
+    request,
+    gateway,
+    token,
+    'GET',
+    `/point/page?${pointQuery}`,
+  );
+  expect(final.records.find((p) => p.key === 'status')).toMatchObject({
+    id: reviewed.point_ids[0],
+    name: 'Confirmed status',
+  });
+  expect(final.records.find((p) => p.key === 'array-1')).toEqual(
+    points.records.find((p) => p.key === 'array-1'),
+  );
+
+  // A reversal must preserve the exact installed acquisition evidence from revision 1.
+  const get = (path: string) => api(request, gateway, token, 'GET', path);
+  const post = (path: string, data: unknown) =>
+    api(request, gateway, token, 'POST', path, data);
+  const versions = await get(`/commissioning/channels/${id}/versions`);
+  expect(versions.head).toBe('3');
+  const restore = await post('/commissioning/drafts', {
+    request_id: randomUUID(),
+    protocol: 'iec61850',
+    channel_id: id,
+    restore: {
+      expected_revision: '3',
+      from_revision: '1',
+      content_sha256: versions.versions[2].content_sha256,
+    },
+  });
+  const review = await post(
+    `/commissioning/drafts/${restore.draft_id}/preview`,
+    { expected_draft_rev: '1' },
+  );
+  expect(review).toMatchObject({
+    desired: '3',
+    restored_from: '1',
+    changed: 1,
+    retained: 1,
+    removed: 0,
+    can_publish: true,
+  });
+  const reset = await submitIec(request, gateway, token, {
+    change_id: randomUUID(),
+    draft_id: restore.draft_id,
+    draft_rev: '1',
+    preview_id: review.preview_id,
+    preview_digest: review.preview_digest,
+    confirmed_reconnect_channels: review.reconnect_channels,
+  });
+  expect(reset.configuration).toMatchObject({
+    desired_revision: '4',
+    applied_revision: '4',
+    state: 'disabled',
+  });
+  expect(reset.publication).toMatchObject({
+    source_digest: digest,
+    base_revision: '3',
+    desired_revision: '4',
+  });
+  expect(reset.contract).toEqual(receipt.contract);
+  const pageResult = await get(`/point/page?${pointQuery}`);
+  expect(pageResult.records).toEqual(points.records);
+  const next = await post('/commissioning/drafts', {
+    request_id: randomUUID(),
+    protocol: 'iec61850',
+    channel_id: id,
+  });
+  const worksheet = await get(
+    `${root}/drafts/${next.draft_id}/revisions/1/mapping?origin=installed`,
+  );
+  expect(worksheet).toMatchObject({
+    asset_digest: digest,
+    acquisition: draft.acquisition,
+  });
 });
 
 function archivedPublication(
@@ -533,9 +575,7 @@ test('Chromium publishes explicit native report bindings through GI and exposes 
     await page.getByPlaceholder('\u5BC6\u7801', { exact: true }).fill(password);
     await page.getByRole('button', { name: 'login', exact: true }).click();
     await expect(page).toHaveURL(/\/home/);
-    await page.goto(`${gateway.origin}/#/southward/channel`);
-    await page.getByRole('button', { name: labels.title, exact: true }).click();
-    const dialog = page.getByRole('dialog');
+    const dialog = await openIecDraft(page, gateway);
     await dialog.locator('input[type=file][accept*=".scd"]').setInputFiles({
       name: 'reviewed.scd',
       mimeType: 'application/xml',
@@ -835,7 +875,10 @@ test('Chromium publishes explicit native report bindings through GI and exposes 
     });
     await expect(support).toHaveValue('');
     await editor
-      .getByRole('button', { name: mapping.preview, exact: true })
+      .getByRole('button', {
+        name: locales.commissioning.stageModel,
+        exact: true,
+      })
       .click();
     await expect(editor).toContainText(contractLabels.substitutionRequired);
     await support.press('ArrowDown');
@@ -912,12 +955,7 @@ test('Chromium publishes explicit native report bindings through GI and exposes 
     await contractEditor
       .getByLabel(contractLabels.manufacturer, { exact: true })
       .click();
-    await editor
-      .getByRole('button', { name: mapping.preview, exact: true })
-      .click();
-    await expect(
-      editor.getByRole('button', { name: mapping.publish, exact: true }),
-    ).toBeVisible();
+    await stageWorksheet(page, editor);
     const exactOriginalDownload = page.waitForEvent('download');
     await editor
       .getByRole('region', { name: contractLabels.evidence, exact: true })
@@ -928,18 +966,13 @@ test('Chromium publishes explicit native report bindings through GI and exposes 
     const originalPath = await originalDownload.path();
     expect(originalPath).not.toBeNull();
     expect(await readFile(originalPath ?? '')).toEqual(documentBytes);
-    const published = page.waitForResponse(
-      (response) =>
-        response.url().endsWith('/publish') &&
-        response.request().method() === 'POST',
+    const receipt = await publishWorksheet(
+      page,
+      editor,
+      request,
+      gateway,
+      token,
     );
-    await editor
-      .getByRole('button', { name: mapping.publish, exact: true })
-      .click();
-    const response = await published;
-    expect(response.status(), await response.text()).toBe(202);
-    const receiptBody = await response.json();
-    const receipt = receiptBody.data;
     expect(receipt.configuration.state).toBe('active');
     expect(receipt.configuration.applied_revision).toBe(
       receipt.configuration.desired_revision,
@@ -1008,68 +1041,49 @@ test('Chromium publishes explicit native report bindings through GI and exposes 
       1,
       'f',
     ]);
-    await expect(
-      editor.getByRole('region', { name: mapping.result, exact: true }),
-    ).toBeVisible();
-    // A committed failure retains the old applied revision and requires a new
-    // reviewed intent; repairing the endpoint never replays a physical control.
+    await expect(page.getByTestId('activation-state')).toHaveText('配置已生效');
+    const extend = async (destination: number) => {
+      const caller = page.getByTestId('continue-channel');
+      await caller.click();
+      await page.getByTestId('restore-worksheet').click();
+      await expect(
+        editor.getByLabel(mapping.channelName, { exact: true }),
+      ).toHaveValue('browser-report-publication');
+      await expect(
+        editor.getByLabel(mapping.enabled, { exact: true }),
+      ).toBeChecked();
+      await editor
+        .getByLabel(mapping.port, { exact: true })
+        .fill(String(destination));
+      const next = await stageWorksheet(page, editor);
+      expect(
+        next.proposal.acquisition.mapping.reports[0].points.map(
+          (p: { value_member: number }) => p.value_member,
+        ),
+      ).toEqual([2, 4]);
+      expect(
+        next.proposal.acquisition.mapping.points.map(
+          (p: { key: string }) => p.key,
+        ),
+      ).toEqual(['status', 'array-1']);
+      expect(next.proposal.acquisition.contract).toEqual(receipt.contract);
+      return publishWorksheet(page, editor, request, gateway, token);
+    };
     const disconnectedPort = await reservePort();
-    await editor
-      .getByRole('tab', { name: mapping.channelTab, exact: true })
-      .click();
-    await editor
-      .getByLabel(mapping.port, { exact: true })
-      .fill(String(disconnectedPort));
-    await editor
-      .getByRole('button', { name: mapping.preview, exact: true })
-      .click();
-    await expect(
-      editor.getByRole('button', { name: mapping.publish, exact: true }),
-    ).toBeVisible();
-    const failedResponse = page.waitForResponse(
-      (response) =>
-        response.url().endsWith('/publish') &&
-        response.request().method() === 'POST',
-    );
-    await editor
-      .getByRole('button', { name: mapping.publish, exact: true })
-      .click();
-    const failure = await failedResponse;
-    expect(failure.status(), await failure.text()).toBe(202);
-    const failedBody = await failure.json();
-    const failed = failedBody.data;
+    const failed = await extend(disconnectedPort);
     expect(failed.configuration.desired_revision).toBe('2');
     expect(failed.configuration.applied_revision).toBe('1');
     expect(failed.configuration.state).toBe('failed');
     expect(failed.configuration.last_error).toBeTruthy();
+    await expect(page.getByTestId('activation-state')).toHaveText('激活失败');
     await expect(
-      editor.getByRole('button', { name: mapping.retry, exact: true }),
+      page.getByRole('button', { name: '重试激活', exact: true }),
     ).toBeVisible();
-    await expect(
-      editor.getByLabel(mapping.port, { exact: true }),
-    ).toBeEnabled();
-    await editor.getByLabel(mapping.port, { exact: true }).fill(String(port));
-    await editor
-      .getByRole('button', { name: mapping.preview, exact: true })
-      .click();
-    await expect(
-      editor.getByRole('button', { name: mapping.publish, exact: true }),
-    ).toBeVisible();
-    const recoveredResponse = page.waitForResponse(
-      (response) =>
-        response.url().endsWith('/publish') &&
-        response.request().method() === 'POST',
-    );
-    await editor
-      .getByRole('button', { name: mapping.publish, exact: true })
-      .click();
-    const recovery = await recoveredResponse;
-    expect(recovery.status(), await recovery.text()).toBe(202);
-    const recoveredBody = await recovery.json();
-    const recovered = recoveredBody.data;
+    const recovered = await extend(port);
     expect(recovered.configuration.desired_revision).toBe('3');
     expect(recovered.configuration.applied_revision).toBe('3');
     expect(recovered.configuration.state).toBe('active');
+    expect(recovered.contract).toEqual(receipt.contract);
     const repaired = await api(
       request,
       gateway,
@@ -1080,10 +1094,7 @@ test('Chromium publishes explicit native report bindings through GI and exposes 
     expect(repaired.driver_config.reportSources[0].points).toEqual(
       detail.driver_config.reportSources[0].points,
     );
-    const result = editor.getByRole('region', {
-      name: mapping.result,
-      exact: true,
-    });
+    const result = page.getByTestId('outcome');
     await result.scrollIntoViewIfNeeded();
     await expect(result).toContainText('3');
     await page.screenshot({
@@ -1107,15 +1118,7 @@ test('Chromium publishes explicit native report bindings through GI and exposes 
     expect(inventory.configurationRevision).toBe('3');
     expect(
       inventory.definitions.map((definition: { id: string }) => definition.id),
-    ).toEqual([
-      'ng:southward:iec61850:tls-identity:boot',
-      'ng:southward:iec61850:mms:directory',
-      'ng:southward:iec61850:mms:variable-type',
-      'ng:southward:iec61850:mms:named-type',
-      'ng:southward:iec61850:mms:data-set-members',
-      'ng:southward:iec61850:mms:passive-read',
-      'ng:southward:iec61850:mms:report-control-read',
-    ]);
+    ).toEqual(['ng:southward:iec61850:tls-identity:boot']);
     const typeId = 'ng:southward:iec61850:mms:variable-type';
     const invokeHeaders = {
       ...headers,
@@ -1152,10 +1155,10 @@ test('Chromium publishes explicit native report bindings through GI and exposes 
       expect(denied.status()).toBe(422);
     }
     const oversized = await request.post(
-      `${gateway.origin}/api${capabilityPath}/${typeId}`,
+      `${gateway.origin}/api${capabilityPath}/ng:southward:iec61850:tls-identity:boot`,
       {
         headers: { ...invokeHeaders, 'Content-Type': 'application/json' },
-        data: Buffer.alloc(16 * 1024 + 1, 32),
+        data: Buffer.from('null '),
       },
     );
     expect(oversized.status()).toBe(413);
@@ -1166,44 +1169,16 @@ test('Chromium publishes explicit native report bindings through GI and exposes 
         data: { domain: 'PlantDomain', item: 'GGIO1$MX$Vector' },
       },
     );
-    expect(observed.status(), await observed.text()).toBe(200);
-    expect(observed.headers()['x-gateway-configuration-revision']).toBe('3');
-    const observation = await observed.json();
-    let arraySpecification = observation.result.specification;
-    if (process.env.NG_IEC61850_NAMED_TYPE_PYTHON) {
-      for (const scope of ['vmd', 'domain', 'association']) {
-        expect(arraySpecification.kind).toBe('named');
-        expect(arraySpecification.name.kind).toBe(scope);
-        const attributes = await request.post(
-          `${gateway.origin}/api${capabilityPath}/ng:southward:iec61850:mms:named-type`,
-          { headers: invokeHeaders, data: arraySpecification.name },
-        );
-        expect(attributes.status(), await attributes.text()).toBe(200);
-        const definition = await attributes.json();
-        expect(definition.result.kind).toBe('namedType');
-        expect(definition.config_epoch).toBe(observation.config_epoch);
-        expect(definition.session_epoch).toBe(observation.session_epoch);
-        arraySpecification = definition.result.specification;
-      }
-    }
-    expect(arraySpecification.components[0].specification.elements).toBe(3);
+    expect(observed.status(), await observed.text()).toBe(422);
     await writeFile(
-      test.info().outputPath('online-contract.json'),
-      JSON.stringify({ inventory, observation }, null, 2),
+      test.info().outputPath('installed-capabilities.json'),
+      JSON.stringify(inventory, null, 2),
     );
-    await dialog.locator('button:has(svg.lucide-x)').click();
-    await expect(dialog).not.toBeVisible();
-    await observedPublicationJourney({
-      gateway,
-      request,
-      page,
-      token,
-      locales,
-      channelId: Number(receipt.publication.channel_id),
-      baseRevision: '3',
-      nextRevision: '4',
-      nestedArrays: false,
-    });
+    // The status has an explicit process quality member. The array projection has no quality.
+    await expect(page.getByTestId('proof-expected')).toHaveText('2');
+    await expect(page.getByTestId('proof-observed')).toHaveText('2');
+    await expect(page.getByTestId('proof-qualified')).toHaveText('1');
+    await expect(page.getByTestId('proof-gaps')).toHaveText('0');
   } finally {
     await stopPeer(peer);
   }
@@ -1237,7 +1212,7 @@ async function observedPublicationJourney({
     'X-Gateway-Contract': 'boot',
     Authorization: `Bearer ${token}`,
   };
-  const online = locales.southward.channel.onlineEngineering;
+
   const captureContract = await api(
     request,
     gateway,
@@ -1245,183 +1220,61 @@ async function observedPublicationJourney({
     'GET',
     `${root}/channels/${channelId}/contract`,
   );
-  await page.getByRole('button', { name: online.title, exact: true }).click();
-  const onlineDialog = page.getByRole('dialog');
-  await onlineDialog
-    .getByRole('combobox', { name: online.domain, exact: true })
-    .click();
-  const domainSelect = onlineDialog.getByRole('combobox', {
-    name: online.domain,
-    exact: true,
-  });
-  await domainSelect.press('ArrowDown');
-  await domainSelect.press('Enter');
-
-  const reportItem = onlineDialog.getByRole('combobox', {
-    name: online.item,
-    exact: true,
-  });
-  await expect(reportItem).toBeEnabled();
-  await reportItem.fill('LLN0$RP$urEvents01');
-  await page
-    .locator('.ant-select-dropdown:visible .ant-select-item-option-content')
-    .getByText('LLN0$RP$urEvents01', { exact: true })
-    .click();
-  if (process.env.NG_IEC61850_NAMED_TYPE_PYTHON) {
-    const typeResponse = page.waitForResponse(
-      (response) =>
-        response
-          .url()
-          .endsWith(
-            '/capabilities/ng%3Asouthward%3Aiec61850%3Amms%3Avariable-type',
-          ) && response.request().method() === 'POST',
-    );
-    await onlineDialog
-      .getByRole('button', { name: online.type, exact: true })
-      .click();
-    const actualTypeResponse = await typeResponse;
-    expect(actualTypeResponse.status()).toBe(200);
-    for (const scope of ['vmd', 'domain', 'association']) {
-      const definitionResponse = page.waitForResponse(
-        (response) =>
-          response
-            .url()
-            .endsWith(
-              '/capabilities/ng%3Asouthward%3Aiec61850%3Amms%3Anamed-type',
-            ) && response.request().method() === 'POST',
-      );
-      await onlineDialog
-        .getByRole('button', { name: online.readNamedType, exact: true })
-        .click();
-      const definition = await definitionResponse;
-      expect(definition.status(), await definition.text()).toBe(200);
-      expect(definition.request().postDataJSON().kind).toBe(scope);
-      await expect(
-        onlineDialog.getByRole('textbox', {
-          name: online.rawResult,
-          exact: true,
-        }),
-      ).toHaveValue(/namedType/);
-    }
-    await expect(
-      onlineDialog.getByRole('button', {
-        name: online.readNamedType,
-        exact: true,
-      }),
-    ).toHaveCount(0);
-    await onlineDialog
-      .getByRole('textbox', { name: online.rawResult, exact: true })
-      .scrollIntoViewIfNeeded();
-    await page.screenshot({
-      path: test.info().outputPath('named-types.png'),
-      fullPage: true,
-    });
-  }
-  await expect(
-    onlineDialog.getByRole('button', {
-      name: online.reportRead,
-      exact: true,
-    }),
-  ).toBeVisible();
-  await expect(
-    onlineDialog.getByRole('button', { name: online.read, exact: true }),
-  ).toBeDisabled();
-  const rcbResponse = page.waitForResponse(
-    (response) =>
-      response
-        .url()
-        .endsWith(
-          '/capabilities/ng%3Asouthward%3Aiec61850%3Amms%3Areport-control-read',
-        ) && response.request().method() === 'POST',
+  const base = await api(
+    request,
+    gateway,
+    token,
+    'GET',
+    `/channel/detail/${channelId}`,
   );
-  await onlineDialog
-    .getByRole('button', { name: online.reportRead, exact: true })
-    .click();
-  const rcbReply = await rcbResponse;
-  expect(rcbReply.status()).toBe(200);
-  const rcbObserved = await rcbReply.json();
-  expect(rcbObserved.result.kind).toBe('read');
-  expect(rcbObserved.result.results).toHaveLength(1);
-  expect(rcbObserved.result.results[0].value.values).toContainEqual({
-    kind: 'visibleString',
-    value: 'ArrayEvents',
+  expect(base.configuration).toMatchObject({
+    state: 'disabled',
+    applied_revision: baseRevision,
+    desired_revision: baseRevision,
   });
-  await expect(
-    onlineDialog.getByRole('textbox', {
-      name: online.rawResult,
-      exact: true,
-    }),
-  ).toHaveValue(/ArrayEvents/);
-  await expect(onlineDialog).toContainText(online.reportObservationHint);
-  await expect(page.locator('.ant-select-dropdown:visible')).toHaveCount(0);
-  await onlineDialog
-    .getByRole('textbox', { name: online.rawResult, exact: true })
-    .scrollIntoViewIfNeeded();
-  await page.screenshot({
-    path: test.info().outputPath('online-rcb.png'),
-    fullPage: true,
-  });
-
-  const directorySelect = onlineDialog.getByRole('combobox', {
-    name: online.directory,
-    exact: true,
-  });
-  await expect(directorySelect).toBeEnabled();
-  await directorySelect.focus();
-  await directorySelect.press('ArrowDown');
-  await directorySelect.press('Enter');
-  const changedDirectoryResult = onlineDialog.getByRole('textbox', {
-    name: online.rawResult,
-    exact: true,
-  });
-  await expect(changedDirectoryResult).toHaveValue(/"kind": "directory"/);
-  await expect(changedDirectoryResult).not.toHaveValue(/ArrayEvents/);
-  await expect(
-    onlineDialog.getByRole('button', { name: online.members, exact: true }),
-  ).toBeVisible();
-
-  const itemSelect = onlineDialog.getByRole('combobox', {
-    name: online.item,
-    exact: true,
-  });
-  await expect(itemSelect).toBeEnabled();
-  await itemSelect.focus();
-  await itemSelect.press('ArrowDown');
-  await itemSelect.press('Enter');
-  await onlineDialog
-    .getByRole('button', { name: online.members, exact: true })
-    .click();
-  const actual = onlineDialog.getByRole('region', {
-    name: online.result,
-    exact: true,
-  });
-  await expect(actual).toContainText('dataSetMembers');
-  const transcript = actual.getByRole('textbox', {
-    name: online.rawResult,
-    exact: true,
-  });
-  await expect(transcript).toHaveValue(/alternate_access/);
-  await expect(transcript).toHaveValue(/"index": 0/);
-  await expect(transcript).toHaveValue(/"index": 1/);
-  await expect(onlineDialog).toContainText(online.unknown);
-  await transcript.scrollIntoViewIfNeeded();
-  await expect(page.locator('.ant-select-dropdown:visible')).toHaveCount(0);
-  await page.screenshot({
-    path: test.info().outputPath('online-data-set.png'),
-    fullPage: true,
-  });
-  const captureResponse = page.waitForResponse(
-    (response) =>
-      response.url().endsWith('/snapshots') &&
-      response.request().method() === 'POST',
+  const port = base.driver_config.transport.port;
+  const item = (id: string) => page.getByTestId(id);
+  await page.goto(
+    `${gateway.origin}/#/southward/commissioning?channel_id=${channelId}`,
   );
-  await onlineDialog
-    .getByRole('button', { name: online.capture, exact: true })
-    .click();
-  const capture = await captureResponse;
-  expect(capture.status(), await capture.text()).toBe(201);
-  const captureBody = await capture.json();
-  const captured = captureBody.data;
+  await expect(item('protocol-iec61850')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await item('create-draft').click();
+  await item('connect').click();
+  await item('find-services').click();
+  const directory = item('candidate-table');
+  await expect(directory).toContainText('GetNameList');
+  await directory.getByText('PlantDomain', { exact: true }).click();
+  await item('capture-domain').click();
+  const capturedDialog = item('iec-engineering');
+  await expect(capturedDialog).toBeVisible({ timeout: 30_000 });
+  await item('stop-task').click();
+  await expect(item('stop-task')).toHaveCount(0);
+  const link = new URLSearchParams(new URL(page.url()).hash.split('?')[1]);
+  const draft = await api(
+    request,
+    gateway,
+    token,
+    'GET',
+    `/commissioning/drafts/${link.get('draft')}`,
+  );
+  const mms = draft.sources.find(
+    (fact: { kind: string }) => fact.kind === 'mms',
+  );
+  expect(mms).toMatchObject({
+    complete: true,
+    gaps: 0,
+    asset_digest: link.get('asset'),
+  });
+  const captured = await api(
+    request,
+    gateway,
+    token,
+    'GET',
+    `${root}/assets/${mms.asset_digest}`,
+  );
   expect(captured.source.kind).toBe('mms');
   expect(captured.source.configuration_revision).toBe(baseRevision);
   expect(captured.source.channel_id).toBe(Number(channelId));
@@ -1438,7 +1291,37 @@ async function observedPublicationJourney({
       .update(await archive.body())
       .digest('hex'),
   ).toBe(captured.digest);
+  // The sealed response, never a second live capability call, supplies the raw directory evidence.
   const rawCapture = await archive.json();
+  const members = rawCapture.records.find(
+    (r: { operation: { item: string; kind: string } }) =>
+      r.operation.kind === 'dataSetMembers' &&
+      r.operation.item === 'LLN0$Events',
+  );
+  expect(members.response.result.kind).toBe('dataSetMembers');
+  const memberText = JSON.stringify(members.response.result);
+  expect(memberText).toContain('alternate_access');
+  expect(memberText).toContain('"index":0');
+  expect(memberText).toContain('"index":1');
+  const report = rawCapture.records.find(
+    (r: { operation: { item: string; kind: string } }) =>
+      r.operation.kind === 'reportRead' &&
+      r.operation.item === 'LLN0$RP$urEvents01',
+  );
+  expect(report.response.result.kind).toBe('read');
+  expect(report.response.result.results).toHaveLength(1);
+  expect(report.response.result.results[0].value.values).toContainEqual({
+    kind: 'visibleString',
+    value: 'ArrayEvents',
+  });
+  for (const event of rawCapture.records) {
+    expect(event.response.config_epoch).toBe(
+      captured.source.configuration_epoch,
+    );
+    expect(event.response.session_epoch).toBe(
+      captured.source.association_epoch,
+    );
+  }
   if (captureContract === null) {
     expect(rawCapture.declarations).toEqual({ kind: 'unrecorded' });
     expect(captured.source.declarations).toEqual({ kind: 'unrecorded' });
@@ -1513,7 +1396,6 @@ async function observedPublicationJourney({
     test.info().outputPath('captured-source.json'),
     JSON.stringify(rawCapture, null, 2),
   );
-  const capturedDialog = page.getByRole('dialog');
   await expect(
     capturedDialog.locator(`[title="${captured.digest}"]`),
   ).toBeVisible();
@@ -1752,18 +1634,8 @@ async function observedPublicationJourney({
     path: test.info().outputPath('captured-rcb-binding.png'),
     fullPage: true,
   });
-  const previewResponse = page.waitForResponse(
-    (response) =>
-      response.url().endsWith('/publication-preview') &&
-      response.request().method() === 'POST',
-  );
-  await capturedEditor
-    .getByRole('button', { name: mapping.preview, exact: true })
-    .click();
-  const previewReply = await previewResponse;
-  expect(previewReply.status(), await previewReply.text()).toBe(200);
-  const capturedPreviewBody = await previewReply.json();
-  const capturedPreview = capturedPreviewBody.data;
+  const { review: capturedPreview, proposal: deployment } =
+    await stageWorksheet(page, capturedEditor);
   expect(capturedPreview.mapping.acquisition.access_point).toBeNull();
   expect(capturedPreview.mapping.devices[0].declared_instance).toBeNull();
   expect(capturedPreview.mapping.acquisition.reports[0].conf_rev).toBe(7);
@@ -1773,23 +1645,19 @@ async function observedPublicationJourney({
   expect(
     capturedPreview.mapping.points[1].driver_config.configuration.valuePath,
   ).toEqual(nestedArrays ? ['mag', 1, 1, 'f'] : ['mag', 1, 'f']);
-  const publicationResponse = page.waitForResponse(
-    (response) =>
-      response.url().endsWith('/publish') &&
-      response.request().method() === 'POST',
+  // Capture the second generation's exact declarations before the first production activation.
+  const capturedReceipt = await publishWorksheet(
+    page,
+    capturedEditor,
+    request,
+    gateway,
+    token,
   );
-  await capturedEditor
-    .getByRole('button', { name: mapping.publish, exact: true })
-    .click();
-  const capturedPublication = await publicationResponse;
-  expect(capturedPublication.status(), await capturedPublication.text()).toBe(
-    202,
-  );
-  const capturedPublicationBody = await capturedPublication.json();
-  const capturedReceipt = capturedPublicationBody.data;
-  expect(capturedReceipt.configuration.desired_revision).toBe(nextRevision);
-  expect(capturedReceipt.configuration.applied_revision).toBe(nextRevision);
-  expect(capturedReceipt.configuration.state).toBe('active');
+  expect(capturedReceipt.configuration).toMatchObject({
+    desired_revision: nextRevision,
+    applied_revision: nextRevision,
+    state: 'disabled',
+  });
   const committedContract = await api(
     request,
     gateway,
@@ -1798,23 +1666,14 @@ async function observedPublicationJourney({
     `${root}/channels/${channelId}/contract`,
   );
   expect(committedContract.contract).toEqual(capturedReceipt.contract);
-  const documentaryCaptureResponse = await request.post(
-    `${gateway.origin}/api${root}/snapshots`,
-    {
-      headers,
-      data: {
-        channel_id: Number(channelId),
-        configuration_revision: nextRevision,
-        domains: ['PlantDomain'],
-      },
-    },
+  const { asset: documentaryCapture } = await acquireMms(
+    request,
+    gateway,
+    token,
+    port,
+    { channel_id: channelId },
+    ['PlantDomain'],
   );
-  expect(
-    documentaryCaptureResponse.status(),
-    await documentaryCaptureResponse.text(),
-  ).toBe(201);
-  const documentaryCaptureBody = await documentaryCaptureResponse.json();
-  const documentaryCapture = documentaryCaptureBody.data;
   expect(documentaryCapture.source.configuration_revision).toBe(nextRevision);
   expect(documentaryCapture.source.declarations.kind).toBe('published');
   const documentaryOriginal = await request.get(
@@ -1845,6 +1704,49 @@ async function observedPublicationJourney({
       2,
     ),
   );
+  const final = await reviewIec(
+    request,
+    gateway,
+    token,
+    documentaryCapture.digest,
+    {
+      ...deployment,
+      target: {
+        kind: 'extend',
+        channel_id: channelId,
+        base_revision: nextRevision,
+      },
+      channel: { ...deployment.channel, status: 0 },
+    },
+    { channel_id: channelId },
+  );
+  expect(final.review).toMatchObject({
+    can_publish: true,
+    activation: 'start',
+    removed: 0,
+  });
+  const activated = await submitIec(
+    request,
+    gateway,
+    token,
+    final.confirmation,
+  );
+  expect(activated.configuration).toMatchObject({
+    state: 'active',
+    desired_revision: '3',
+    applied_revision: '3',
+  });
+  const activeContract = await api(
+    request,
+    gateway,
+    token,
+    'GET',
+    `${root}/channels/${channelId}/contract`,
+  );
+  expect(activeContract.contract).toEqual(committedContract.contract);
+  expect(activeContract.publication.source_digest).toBe(
+    documentaryCapture.digest,
+  );
   await gateway.restart();
   const restartedContract = await api(
     request,
@@ -1853,7 +1755,7 @@ async function observedPublicationJourney({
     'GET',
     `${root}/channels/${channelId}/contract`,
   );
-  expect(restartedContract).toEqual(committedContract);
+  expect(restartedContract).toEqual(activeContract);
   const documentaryReplayed = await request.get(
     `${gateway.origin}/api${root}/assets/${documentaryCapture.digest}/original`,
     { headers },
@@ -1924,7 +1826,7 @@ async function observedPublicationJourney({
     `/channel/detail/${channelId}`,
   );
   expect(restartedChannel.engineering_publication.source_digest).toBe(
-    captured.digest,
+    documentaryCapture.digest,
   );
   const replayedComparison = await api(
     request,
@@ -2204,12 +2106,7 @@ async function gooseSourceOperatorJourney({
     test.info().outputPath('goose-source-plan.json'),
     JSON.stringify(compiled, null, 2),
   );
-  await page.goto(`${gateway.origin}/#/southward/channel`);
-  await page.getByRole('button', { name: labels.title, exact: true }).click();
-  const engineering = page.getByRole('dialog', {
-    name: labels.title,
-    exact: true,
-  });
+  const engineering = await openIecDraft(page, gateway);
   await engineering
     .getByRole('textbox', { name: labels.digestInput, exact: true })
     .fill(digest);
@@ -3223,104 +3120,134 @@ async function comparisonOperatorJourney({
   };
 }
 
-test('Chromium selects both anonymous array axes, publishes reports and recovers their exact values after restart', async ({
-  gateway,
-  request,
-  page,
-}) => {
-  test.skip(
-    !process.env.NG_IEC61850_ENGINEERING_PEER_BIN ||
-      !process.env.NG_IEC61850_NAMED_TYPE_PYTHON,
-    'Requires fixed reference publisher and independent nested BER peer',
-  );
-  test.setTimeout(120_000);
-  const port = await reservePort();
-  const peer = await startPeer(port, true);
-  try {
-    const { token, password } = await initializeAdmin(request, gateway);
-    await installNativeArtifact(
-      request,
-      gateway,
-      token,
-      'driver',
-      'ng_driver_iec61850',
-    );
-    const digest = await upload(
-      request,
-      gateway,
-      token,
-      await readFile(fixturePath),
-    );
-    const drivers = await api(request, gateway, token, 'GET', '/driver/list');
-    const draft = proposal(port);
-    draft.channel.driver_id = drivers[0].id;
-    draft.acquisition.mapping.points = readPoints().slice(0, 1);
-    draft.channel.status = 0;
-    const preview = await api(
-      request,
-      gateway,
-      token,
-      'POST',
-      `${root}/assets/${digest}/publication-preview`,
-      draft,
-    );
-    const accepted = await request.post(
-      `${gateway.origin}/api${root}/assets/${digest}/publish`,
-      {
-        headers: {
-          'X-Gateway-Contract': 'boot',
-          Authorization: `Bearer ${token}`,
-        },
-        data: { proposal: draft, preview_digest: preview.preview_digest },
-      },
-    );
-    expect(accepted.status(), await accepted.text()).toBe(202);
-    const receiptBody = await accepted.json();
-    const receipt = receiptBody.data;
-    await expect
-      .poll(async () => {
-        const state = await api(
+for (const nestedArrays of [true, false]) {
+  test(
+    nestedArrays
+      ? 'Chromium selects both anonymous array axes, publishes reports and recovers their exact values after restart'
+      : 'Chromium commissions a captured report and checks GOOSE source evidence before and after activation',
+    async ({ gateway, request, page }) => {
+      test.skip(
+        !process.env.NG_IEC61850_ENGINEERING_PEER_BIN ||
+          !process.env.NG_IEC61850_NAMED_TYPE_PYTHON,
+        'Requires fixed reference publisher and independent nested BER peer',
+      );
+      test.setTimeout(120_000);
+      const port = await reservePort();
+      const peer = await startPeer(port, nestedArrays);
+      try {
+        await installMmsRoute(gateway, port);
+        const { token, password } = await initializeAdmin(request, gateway);
+        await installNativeArtifact(
+          request,
+          gateway,
+          token,
+          'driver',
+          'ng_driver_iec61850',
+        );
+        const digest = await upload(
+          request,
+          gateway,
+          token,
+          await readFile(fixturePath),
+        );
+        const drivers = await api(
           request,
           gateway,
           token,
           'GET',
-          `/channel/detail/${receipt.publication.channel_id}`,
+          '/driver/list',
         );
-        return [
-          state.configuration.state,
-          state.configuration.applied_revision,
-        ];
-      })
-      .toEqual(['active', '1']);
-    const locales = JSON.parse(
-      await readFile(
-        resolve(import.meta.dirname, '../../src/locales/langs/zh-CN/page.json'),
-        'utf8',
-      ),
-    );
-    await page.goto(`${gateway.origin}/#/auth/login`);
-    await page
-      .getByPlaceholder('请输入用户名', { exact: true })
-      .fill('system_admin');
-    await page.getByPlaceholder('密码', { exact: true }).fill(password);
-    await page.getByRole('button', { name: 'login', exact: true }).click();
-    await expect(page).toHaveURL(/\/home/);
-    await page.goto(`${gateway.origin}/#/southward/channel`);
-    await observedPublicationJourney({
-      gateway,
-      request,
-      page,
-      token,
-      locales,
-      channelId: Number(receipt.publication.channel_id),
-      baseRevision: '1',
-      nextRevision: '2',
-      nestedArrays: true,
-    });
-  } finally {
-    await stopPeer(peer);
-  }
-});
+        const draft = proposal(port);
+        draft.channel.driver_id = drivers[0].id;
+        draft.acquisition.mapping.points = readPoints().slice(0, 1);
+        draft.channel.status = 1;
+        if (!nestedArrays) {
+          const declaration = Buffer.from(
+            'Fixture IED documentation, simulation only. ACSI IEC 61850-7-2:2010+A1:2020, semantics Ed2.0 and MMS mapping Ed2.0.',
+          );
+          const uploaded = await request.post(
+            `${gateway.origin}/api${root}/documents`,
+            {
+              headers: {
+                'X-Gateway-Contract': 'boot',
+                Authorization: `Bearer ${token}`,
+              },
+              multipart: {
+                file: {
+                  name: 'fixture-scope.txt',
+                  mimeType: 'text/plain',
+                  buffer: declaration,
+                },
+              },
+            },
+          );
+          expect(uploaded.status(), await uploaded.text()).toBe(201);
+          const original = createHash('sha256')
+            .update(declaration)
+            .digest('hex');
+          const uploadBody = await uploaded.json();
+          expect(uploadBody.data.digest).toBe(original);
+          draft.acquisition.contract.documents.push({
+            digest: original,
+            label: 'Fixture scope',
+            roles: ['vendorDocumentation'],
+            locator: 'Fixture IED declaration',
+          });
+          for (const part of ['semantics71', 'acsi72', 'mapping81'] as const)
+            draft.acquisition.contract.parts.push({
+              part,
+              edition: { major: 2, amendment: part === 'acsi72' ? 1 : 0 },
+              sources: [original],
+              publication:
+                part === 'acsi72'
+                  ? 'IEC 61850-7-2:2010+A1:2020'
+                  : 'Explicit simulation-scoped Ed2.0 declaration',
+            });
+        }
+        const first = await reviewIec(request, gateway, token, digest, draft);
+        const receipt = await submitIec(
+          request,
+          gateway,
+          token,
+          first.confirmation,
+        );
+        expect(receipt.configuration).toMatchObject({
+          state: 'disabled',
+          applied_revision: '1',
+        });
+        const locales = JSON.parse(
+          await readFile(
+            resolve(
+              import.meta.dirname,
+              '../../src/locales/langs/zh-CN/page.json',
+            ),
+            'utf8',
+          ),
+        );
+        await page.goto(`${gateway.origin}/#/auth/login`);
+        await page
+          .getByPlaceholder('请输入用户名', { exact: true })
+          .fill('system_admin');
+        await page.getByPlaceholder('密码', { exact: true }).fill(password);
+        await page.getByRole('button', { name: 'login', exact: true }).click();
+        await expect(page).toHaveURL(/\/home/);
+        await observedPublicationJourney({
+          gateway,
+          request,
+          page,
+          token,
+          locales,
+          channelId: Number(receipt.publication.channel_id),
+          baseRevision: '1',
+          nextRevision: '2',
+          nestedArrays,
+        });
+      } finally {
+        await stopPeer(peer);
+      }
+    },
+  );
+}
 
 /** Fixed public peer modes exercise actual role-specific reads through the owned capture worker. */
 for (const scenario of [
@@ -3355,6 +3282,7 @@ for (const scenario of [
     });
     try {
       await expect.poll(() => output, { timeout: 5000 }).toContain('READY');
+      await installMmsRoute(gateway, port);
       const { token, password } = await initializeAdmin(request, gateway);
       await installNativeArtifact(
         request,
@@ -3372,7 +3300,7 @@ for (const scenario of [
       const drivers = await api(request, gateway, token, 'GET', '/driver/list');
       const draft = proposal(port);
       draft.channel.driver_id = drivers[0].id;
-      draft.channel.status = 0;
+      draft.channel.status = 1;
       if (scenario.mode === 'control-profile') {
         const evidence = await request.post(
           `${gateway.origin}/api${root}/documents`,
@@ -3410,46 +3338,30 @@ for (const scenario of [
           })),
         );
       }
-      const preview = await api(
-        request,
-        gateway,
-        token,
-        'POST',
-        `${root}/assets/${digest}/publication-preview`,
-        draft,
-      );
       const headers = {
         'X-Gateway-Contract': 'boot',
         Authorization: `Bearer ${token}`,
       };
-      const committed = await request.post(
-        `${gateway.origin}/api${root}/assets/${digest}/publish`,
-        {
-          headers,
-          data: { proposal: draft, preview_digest: preview.preview_digest },
-        },
+      const staged = await reviewIec(request, gateway, token, digest, draft);
+      const receipt = await submitIec(
+        request,
+        gateway,
+        token,
+        staged.confirmation,
       );
-      expect(committed.status(), await committed.text()).toBe(202);
-      const committedBody = await committed.json();
-      const receipt = committedBody.data;
-      expect(receipt.configuration.state).toBe('active');
-      const reply = await request.post(
-        `${gateway.origin}/api${root}/snapshots`,
-        {
-          headers,
-          data: {
-            channel_id: receipt.publication.channel_id,
-            configuration_revision: receipt.publication.desired_revision,
-            domains:
-              scenario.mode === 'hierarchy'
-                ? ['PlantDomain', 'ParentDomain']
-                : ['PlantDomain'],
-          },
-        },
+      expect(receipt.configuration.state).toBe('disabled');
+      const domains =
+        scenario.mode === 'hierarchy'
+          ? ['PlantDomain', 'ParentDomain']
+          : ['PlantDomain'];
+      const { asset: captured } = await acquireMms(
+        request,
+        gateway,
+        token,
+        port,
+        { channel_id: receipt.publication.channel_id },
+        domains,
       );
-      expect(reply.status(), await reply.text()).toBe(201);
-      const capturedBody = await reply.json();
-      const captured = capturedBody.data;
       const original = await request.get(
         `${gateway.origin}/api${root}/assets/${captured.digest}/original`,
         { headers },
@@ -3728,14 +3640,7 @@ for (const scenario of [
         await page.getByPlaceholder('密码', { exact: true }).fill(password);
         await page.getByRole('button', { name: 'login', exact: true }).click();
         await expect(page).toHaveURL(/\/home/);
-        await page.goto(`${gateway.origin}/#/southward/channel`);
-        await page
-          .getByRole('button', { name: labels.title, exact: true })
-          .click();
-        const engineering = page.getByRole('dialog', {
-          name: labels.title,
-          exact: true,
-        });
+        const engineering = await openIecDraft(page, gateway);
         await engineering
           .getByRole('textbox', { name: labels.digestInput, exact: true })
           .fill(diagnosticDigest);

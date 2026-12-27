@@ -5,38 +5,39 @@ import type { DeviceGridRow } from '../schemas/table-columns';
 
 import type { OnActionClickParams, VxeGridProps } from '#/adapter/vxe-table';
 
-import { nextTick, ref } from 'vue';
+import { nextTick } from 'vue';
+import { useRouter } from 'vue-router';
 
-import { confirm, Page, useVbenDrawer, useVbenModal } from '@vben/common-ui';
+import { Page, useVbenDrawer, useVbenModal } from '@vben/common-ui';
 import { FormOpenType } from '@vben/constants';
-import { useRequestHandler } from '@vben/hooks';
 import { $t } from '@vben/locales';
-import { CommonStatus, EntityType } from '@vben/types';
+import { CommonStatus } from '@vben/types';
 
 import { Button, Dropdown, Menu, message, Switch } from 'ant-design-vue';
 
 import { gridPageTotal } from '#/adapter/page-total';
 import { useVbenVxeGrid } from '#/adapter/vxe-table';
 import {
-  batchDeleteDevice,
-  changeDeviceStatus,
-  clearDeviceByChannel,
-  createDevice,
-  deleteDevice,
-  fetchDevicePage,
-  updateDevice,
-} from '#/api';
-import {
-  importChannelDevicesCommit,
-  importChannelDevicesPointsCommit,
   importChannelDevicesPointsPreview,
   importChannelDevicesPreview,
+  reviewImportChannelDevices,
+  reviewImportChannelDevicesPoints,
 } from '#/api/core/channel';
-import { useImportFlow } from '#/shared/composables/use-import-flow';
+import {
+  fetchDevicePage,
+  reviewBatchDeleteDevice,
+  reviewChangeDeviceStatus,
+  reviewClearDeviceByChannel,
+  reviewCreateDevice,
+  reviewDeleteDevice,
+  reviewUpdateDevice,
+} from '#/api/core/device';
 
+import { family, tr } from '../../../commissioning/workspace';
 import { deviceSearchFormSchema } from '../schemas/search-form';
 import { useDeviceColumns } from '../schemas/table-columns';
 import ActionManager from './action-manager.vue';
+import { useGridEdits } from './edits';
 import PointManager from './point-manager.vue';
 import SubDeviceForm from './sub-device-form.vue';
 
@@ -44,16 +45,8 @@ type ImportType = 'device' | 'device-points';
 
 defineOptions({ name: 'SubDeviceModal' });
 
-const { handleRequest } = useRequestHandler();
-
-/**
- * Current import type for the toolbar upload button.
- *
- * This ref is updated when the user selects an item from the upload
- * dropdown menu, and is consumed by the importConfig.importMethod
- * callback to decide which API should be called.
- */
-const currentImportType = ref<ImportType>('device');
+const edit = useGridEdits();
+const router = useRouter();
 
 const [FormDrawer, formDrawerApi] = useVbenDrawer({
   connectedComponent: SubDeviceForm,
@@ -67,7 +60,10 @@ const [Modal, modalApi] = useVbenModal({
     modalApi.close();
   },
   onOpenChange: async (isOpen: boolean) => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      edit.clear();
+      return;
+    }
     await nextTick();
     await gridApi.query();
   },
@@ -77,12 +73,15 @@ const gridOptions: VxeGridProps<DeviceGridRow> = {
   checkboxConfig: {
     highlight: true,
   },
-  columns: useDeviceColumns(onActionClick),
+  columns: useDeviceColumns(
+    onActionClick,
+    () => !!family(modalApi.getData<{ driverType: string }>()?.driverType),
+  ),
   exportConfig: {},
   height: 'auto', // 如果设置为 auto，则必须确保存在父节点且不允许存在相邻元素，否则会出现高度闪动问题
   keepSource: true,
   proxyConfig: {
-    autoLoad: true,
+    autoLoad: false,
     response: {
       result: 'records',
       total: 'total',
@@ -91,18 +90,22 @@ const gridOptions: VxeGridProps<DeviceGridRow> = {
     ajax: {
       query: async ({ page, sort }, formValues) => {
         const { channelId } = modalApi.getData<{ channelId: IdType }>();
-        const { total, ...result } = await fetchDevicePage({
-          page: String(page.currentPage),
-          page_size: String(page.pageSize),
-          channel_id: channelId,
-          sort_by: sort.field || undefined,
-          sort_order:
-            sort.order === 'asc' || sort.order === 'desc'
-              ? sort.order
-              : undefined,
-          device_name: formValues?.deviceName,
-          device_type: formValues?.deviceType,
-        });
+        const { total, ...result } = await edit.snapshot(
+          modalApi.getData<{ channelId: IdType }>().channelId,
+          () =>
+            fetchDevicePage({
+              page: String(page.currentPage),
+              page_size: String(page.pageSize),
+              channel_id: channelId,
+              sort_by: sort.field || undefined,
+              sort_order:
+                sort.order === 'asc' || sort.order === 'desc'
+                  ? sort.order
+                  : undefined,
+              device_name: formValues?.deviceName,
+              device_type: formValues?.deviceType,
+            }),
+        );
         const records: DeviceGridRow[] = result.records;
         return { ...result, records, total: gridPageTotal(total) };
       },
@@ -119,35 +122,6 @@ const gridOptions: VxeGridProps<DeviceGridRow> = {
     export: false,
     import: false,
   },
-  importConfig: {
-    types: ['xlsx'],
-    remote: true,
-    importMethod: async ({ file }) => {
-      const { channelId } = modalApi.getData<{ channelId: IdType }>();
-
-      const isDevicePointsImport = currentImportType.value === 'device-points';
-
-      const { runImport } = useImportFlow({
-        previewRequest: async (f: File) =>
-          isDevicePointsImport
-            ? importChannelDevicesPointsPreview(channelId, f)
-            : importChannelDevicesPreview(channelId, f),
-        commitRequest: async (f: File) =>
-          isDevicePointsImport
-            ? importChannelDevicesPointsCommit(channelId, f)
-            : importChannelDevicesCommit(channelId, f),
-      });
-
-      await runImport(file as File, {
-        title: isDevicePointsImport
-          ? ($t('page.southward.channel.importDevicePoints') as string)
-          : ($t('page.southward.device.importTitle') as string),
-        onDone: async () => {
-          await gridApi.query();
-        },
-      });
-    },
-  },
 };
 
 const [Grid, gridApi] = useVbenVxeGrid({
@@ -160,23 +134,26 @@ const [Grid, gridApi] = useVbenVxeGrid({
   gridOptions,
 });
 
-/**
- * Handle opening import dialog with specific import type.
- *
- * This function updates the import type ref and then calls the
- * underlying VXE Grid instance to open its built-in import window.
- */
-const handleOpenImport = async (type: ImportType) => {
-  currentImportType.value = type;
-
-  if (gridApi.grid?.openImport) {
-    try {
-      await gridApi.grid.openImport();
-    } catch (error) {
-      console.error('Failed to open import dialog:', error);
-    }
-  }
-};
+function handleOpenImport(type: ImportType) {
+  const { channelId } = modalApi.getData<{ channelId: IdType }>();
+  const combined = type === 'device-points';
+  edit.workbook({
+    title: combined
+      ? $t('page.southward.channel.importDevicePoints')
+      : $t('page.southward.device.importTitle'),
+    preview: (file) =>
+      combined
+        ? importChannelDevicesPointsPreview(channelId, file)
+        : importChannelDevicesPreview(channelId, file),
+    review: (query, file) =>
+      combined
+        ? reviewImportChannelDevicesPoints(query, channelId, file)
+        : reviewImportChannelDevices(query, channelId, file),
+    refresh: async () => {
+      await gridApi.query();
+    },
+  });
+}
 
 const [PointModal, pointModalApi] = useVbenModal({
   connectedComponent: PointManager,
@@ -190,6 +167,15 @@ function onActionClick({ code, row }: OnActionClickParams<DeviceGridRow>) {
   switch (code) {
     case 'actionManagement': {
       handleActionManagement(row);
+      break;
+    }
+    case 'commission': {
+      const { channelId } = modalApi.getData<{ channelId: IdType }>();
+      modalApi.close();
+      void router.push({
+        path: '/southward/commissioning',
+        query: { channel_id: String(channelId), device_id: String(row.id) },
+      });
       break;
     }
     case 'delete': {
@@ -211,6 +197,10 @@ function onActionClick({ code, row }: OnActionClickParams<DeviceGridRow>) {
 }
 
 const handleCreate = () => {
+  if (!edit.begin()) {
+    message.warning(tr('draftLost'));
+    return;
+  }
   const { channelId, driverId } = modalApi.getData<{
     channelId: IdType;
     driverId: IdType;
@@ -231,6 +221,10 @@ const handleCreate = () => {
 };
 
 const handleEdit = (row: DeviceGridRow) => {
+  if (!edit.begin()) {
+    message.warning(tr('draftLost'));
+    return;
+  }
   const { channelId, driverId } = modalApi.getData<{
     channelId: IdType;
     driverId: IdType;
@@ -253,6 +247,7 @@ const handlePointManagement = (row: DeviceGridRow) => {
   const { driverId } = modalApi.getData<{ driverId: IdType }>();
   pointModalApi
     .setData({
+      channelId: modalApi.getData<{ channelId: IdType }>().channelId,
       deviceId: row.id,
       driverId,
       deviceName: row.device_name,
@@ -267,6 +262,7 @@ const handleActionManagement = (row: DeviceGridRow) => {
   const { driverId } = modalApi.getData<{ driverId: IdType }>();
   actionModalApi
     .setData({
+      channelId: modalApi.getData<{ channelId: IdType }>().channelId,
       deviceId: row.id,
       driverId,
       deviceName: row.device_name,
@@ -278,94 +274,83 @@ const handleActionManagement = (row: DeviceGridRow) => {
 };
 
 const handleDelete = async (row: DeviceGridRow) => {
-  confirm({
-    content: $t('common.action.deleteConfirm', {
-      entityType: $t(`entity.${EntityType.DEVICE.toLowerCase()}`),
-      name: row.device_name,
-    }),
-    icon: 'warning',
-    title: $t('common.tips'),
-  })
-    .then(async () => {
-      await handleRequest(
-        () => deleteDevice(row.id),
-        async () => {
-          message.success(
-            $t('common.action.deleteSuccessWithName', {
-              name: row.device_name,
-            }),
-          );
-        },
-      );
-      await gridApi.query();
+  const original = edit.current.value;
+  if (!original) {
+    message.warning(tr('draftLost'));
+    return;
+  }
+  if (
+    await edit.stage({
+      original: [original],
+      title: tr('editRemove', { name: row.device_name }),
+      prepare: (q) => reviewDeleteDevice(q, row.id),
     })
-    .catch(() => {});
+  ) {
+    await gridApi.query();
+  }
 };
 
 const handleBatchDelete = async () => {
   const records = gridApi.getCheckboxRecords() as DeviceGridRow[];
   if (records.length === 0) {
-    message.warning($t('common.action.selectData') as string);
+    message.warning($t('common.action.selectData'));
     return;
   }
-
-  confirm({
-    content: $t('common.action.deviceBatchDeleteConfirm', {
-      count: records.length,
-    }) as string,
-    icon: 'warning',
-    title: $t('common.tips'),
-  })
-    .then(async () => {
-      const ids = records.map((item) => item.id) as IdType[];
-      await handleRequest(
-        () => batchDeleteDevice(ids),
-        async () => {
-          message.success($t('common.action.deleteSuccess') as string);
-        },
-      );
-      await gridApi.query();
+  const original = edit.current.value;
+  if (!original) {
+    message.warning(tr('draftLost'));
+    return;
+  }
+  const ids = records.map((row) => row.id);
+  if (
+    await edit.stage({
+      original: [original],
+      title: tr('editBulk', { count: ids.length }),
+      prepare: (q) => reviewBatchDeleteDevice(q, ids),
     })
-    .catch(() => {});
+  )
+    await gridApi.query();
 };
 
 const handleClear = async () => {
-  const { channelId, channelName } = modalApi.getData<{
-    channelId: IdType;
-    channelName?: string;
-    driverId: IdType;
-  }>();
-  confirm({
-    content: $t('common.action.deviceClearConfirm', {
-      name: channelName ?? channelId,
-    }) as string,
-    icon: 'warning',
-    title: $t('common.tips'),
-  })
-    .then(async () => {
-      await handleRequest(
-        () => clearDeviceByChannel(channelId),
-        async () => {
-          message.success($t('common.action.deleteSuccess') as string);
-        },
-      );
-      await gridApi.query();
+  const original = edit.current.value;
+  if (!original) {
+    message.warning(tr('draftLost'));
+    return;
+  }
+  const info = modalApi.getData<{ channelId: IdType; channelName?: string }>();
+  const title = tr('editClear', {
+    name: info.channelName ?? String(info.channelId),
+    kind: tr('editEntity.devices'),
+  });
+  if (
+    await edit.stage({
+      original: [original],
+      title,
+      prepare: (q) => reviewClearDeviceByChannel(q, info.channelId),
     })
-    .catch(() => {});
+  )
+    await gridApi.query();
 };
 
 const toggleStatus = async (row: DeviceGridRow) => {
+  const original = edit.current.value;
+  if (!original) {
+    message.warning(tr('draftLost'));
+    return;
+  }
   const status =
     row.status === CommonStatus.ENABLED
       ? CommonStatus.DISABLED
       : CommonStatus.ENABLED;
-  await handleRequest(
-    () => changeDeviceStatus(row.id, status),
-    async () => {
-      message.success($t('common.action.changeStatusSuccess') as string);
-      await gridApi.query();
-    },
-  );
+  if (
+    await edit.stage({
+      original: [original],
+      title: tr('editToggle', { name: row.device_name }),
+      prepare: (q) => reviewChangeDeviceStatus(q, row.id, status),
+    })
+  )
+    await gridApi.query();
 };
 
 const handleFormSubmit = async (
@@ -380,27 +365,26 @@ const handleFormSubmit = async (
     device_type: input.deviceType,
     driver_config: input.driverConfig,
   };
-  await (type === FormOpenType.CREATE
-    ? handleRequest(
-        () => createDevice(payload),
-        async () => {
-          formDrawerApi.close();
-          message.success($t('common.action.createSuccess') as string);
-          await gridApi.query();
-        },
-      )
-    : handleRequest(
-        () =>
-          updateDevice({
-            id: Number(id),
-            ...payload,
-          }),
-        async () => {
-          formDrawerApi.close();
-          message.success($t('common.action.updateSuccess') as string);
-          await gridApi.query();
-        },
-      ));
+  const original = edit.editing.value;
+  if (!original) {
+    message.warning(tr('draftLost'));
+    return;
+  }
+  const create = type === FormOpenType.CREATE;
+  const result = await edit.stage({
+    original: [original],
+    title: tr(create ? 'editAdd' : 'editReplace', {
+      name: payload.device_name,
+    }),
+    prepare: (q) =>
+      create
+        ? reviewCreateDevice(q, payload)
+        : reviewUpdateDevice(q, { ...payload, id: Number(id) }),
+  });
+  if (result) {
+    formDrawerApi.close();
+    await gridApi.query();
+  }
 };
 </script>
 
@@ -417,7 +401,12 @@ const handleFormSubmit = async (
         <template #toolbar-tools>
           <Dropdown trigger="click">
             <!-- Keep spacing visually close to built-in VXE toolbar buttons -->
-            <Button shape="circle">
+            <Button
+              data-testid="import-device-list"
+              :loading="edit.importing.value"
+              :aria-label="tr('uploadWorkbook')"
+              shape="circle"
+            >
               <i class="vxe-icon-upload"></i>
             </Button>
             <template #overlay>

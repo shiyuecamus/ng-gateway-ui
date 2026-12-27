@@ -1,7 +1,6 @@
 import type {
   ChannelInfo,
   ChannelLogLevelView,
-  CommitResult,
   CommonStatus,
   IdType,
   ImportPreview,
@@ -17,6 +16,8 @@ import type { ChannelPageRequest } from '#/api/generated/channel-page-request';
 import type { ChannelPageView } from '#/api/generated/channel-page-view';
 import type { ChannelUpdateRequest } from '#/api/generated/channel-update-request';
 import type { ChannelUpdateView } from '#/api/generated/channel-update-view';
+import type { CommissioningEditRequest } from '#/api/generated/commissioning-edit-request';
+import type { CommissioningEditView } from '#/api/generated/commissioning-edit-view';
 import type { DeviceListRequest } from '#/api/generated/device-list-request';
 import type { DeviceListView } from '#/api/generated/device-list-view';
 
@@ -32,12 +33,12 @@ export namespace ChannelApi {
   export const subDevices = (id: IdType) => `${base}/${id}/sub-devices`;
   export const importDevicePreview = (id: IdType) =>
     `${base}/${id}/import-device-preview`;
-  export const importDeviceCommit = (id: IdType) =>
-    `${base}/${id}/import-device-commit`;
+  export const importDeviceReview = (id: IdType) =>
+    `${base}/${id}/import-device-review`;
   export const importDevicePointsPreview = (id: IdType) =>
     `${base}/${id}/import-device-points-preview`;
-  export const importDevicePointsCommit = (id: IdType) =>
-    `${base}/${id}/import-device-points-commit`;
+  export const importDevicePointsReview = (id: IdType) =>
+    `${base}/${id}/import-device-points-review`;
   export const logLevel = (id: IdType) => `${base}/${id}/log-level`;
 }
 
@@ -84,31 +85,35 @@ export async function fetchChannelList(
   });
 }
 
-/**
- * create channel
- * @param data - Channel data
- * @returns Promise with create channel response
- */
-export async function createChannel(data: ChannelCreateRequest) {
-  return requestClient.post<ChannelCreateView>(ChannelApi.base, data);
+/** Stage a version-bound proposal. Confirmation uses the shared publication endpoint. */
+export async function reviewCreateChannel(
+  params: CommissioningEditRequest,
+  data: ChannelCreateRequest,
+) {
+  return requestClient.post<ChannelCreateView>(ChannelApi.base, data, {
+    params,
+  });
 }
 
-/**
- * update channel
- * @param data - Channel data
- * @returns Promise with update channel response
- */
-export async function updateChannel(data: ChannelUpdateRequest) {
-  return requestClient.put<ChannelUpdateView>(ChannelApi.base, data);
+/** Stage a version-bound proposal. Confirmation uses the shared publication endpoint. */
+export async function reviewUpdateChannel(
+  params: CommissioningEditRequest,
+  data: ChannelUpdateRequest,
+) {
+  return requestClient.put<ChannelUpdateView>(ChannelApi.base, data, {
+    params,
+  });
 }
 
-/**
- * delete channel
- * @param id - Channel ID
- * @returns Promise with delete response
- */
-export async function deleteChannel(id: IdType) {
-  return requestClient.delete(ChannelApi.deleteChannel(id));
+/** Stage a version-bound proposal. Confirmation uses the shared publication endpoint. */
+export async function reviewDeleteChannel(
+  params: CommissioningEditRequest,
+  id: IdType,
+) {
+  return requestClient.delete<CommissioningEditView>(
+    ChannelApi.deleteChannel(id),
+    { params },
+  );
 }
 
 /**
@@ -122,20 +127,20 @@ export async function getChannelById(id: IdType, signal?: AbortSignal) {
   });
 }
 
-/**
- * change channel status
- * @param id - Channel ID
- * @param status - Channel status
- * @returns Promise with change status response
- */
-export async function changeChannelStatus(
+/** Stage a version-bound proposal. Confirmation uses the shared publication endpoint. */
+export async function reviewChangeChannelStatus(
+  params: CommissioningEditRequest,
   id: IdType,
   status: (typeof CommonStatus)[keyof typeof CommonStatus],
 ) {
-  return requestClient.put(ChannelApi.changeStatus, {
-    id,
-    status,
-  });
+  return requestClient.put<CommissioningEditView>(
+    ChannelApi.changeStatus,
+    {
+      id,
+      status,
+    },
+    { params },
+  );
 }
 
 /**
@@ -146,9 +151,11 @@ export async function changeChannelStatus(
 export async function getSubDevicesById(
   id: IdType,
   params?: DeviceListRequest,
+  signal?: AbortSignal,
 ) {
   return requestClient.get<DeviceListView>(ChannelApi.subDevices(id), {
     params,
+    signal,
   });
 }
 
@@ -167,18 +174,18 @@ export async function importChannelDevicesPreview(id: IdType, file: File) {
   );
 }
 
-/**
- * Commit sub-device import for a channel.
- * @param id - Channel ID
- * @param file - Upload file (xlsx)
- */
-export async function importChannelDevicesCommit(id: IdType, file: File) {
+/** Stage a version-bound proposal. Confirmation uses the shared publication endpoint. */
+export async function reviewImportChannelDevices(
+  params: CommissioningEditRequest,
+  id: IdType,
+  file: File,
+) {
   const fd = new FormData();
   fd.append('file', file);
-  return requestClient.post<CommitResult>(
-    ChannelApi.importDeviceCommit(id),
+  return requestClient.post<CommissioningEditView>(
+    ChannelApi.importDeviceReview(id),
     fd,
-    { headers: { 'Content-Type': 'multipart/form-data' } },
+    { params, headers: { 'Content-Type': 'multipart/form-data' } },
   );
 }
 
@@ -200,18 +207,18 @@ export async function importChannelDevicesPointsPreview(
   );
 }
 
-/**
- * Commit device with points import for a channel.
- * @param id - Channel ID
- * @param file - Upload file (xlsx)
- */
-export async function importChannelDevicesPointsCommit(id: IdType, file: File) {
+/** Stage a version-bound proposal. Confirmation uses the shared publication endpoint. */
+export async function reviewImportChannelDevicesPoints(
+  params: CommissioningEditRequest,
+  id: IdType,
+  file: File,
+) {
   const fd = new FormData();
   fd.append('file', file);
-  return requestClient.post<CommitResult>(
-    ChannelApi.importDevicePointsCommit(id),
+  return requestClient.post<CommissioningEditView>(
+    ChannelApi.importDevicePointsReview(id),
     fd,
-    { headers: { 'Content-Type': 'multipart/form-data' } },
+    { params, headers: { 'Content-Type': 'multipart/form-data' } },
   );
 }
 

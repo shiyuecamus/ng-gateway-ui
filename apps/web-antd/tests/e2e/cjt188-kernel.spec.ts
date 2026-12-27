@@ -9,7 +9,15 @@ import { expect } from '@playwright/test';
 
 import { actionCreateRequest } from '../../src/api/core/action-configuration';
 import { channelCreateRequest } from '../../src/api/core/channel-update';
-import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
+import {
+  api,
+  currentProposal,
+  initializeAdmin,
+  installNativeArtifact,
+  newChannelProposal,
+  publishFixture,
+  test,
+} from './gateway';
 import { startReference } from './reference-peer';
 
 const peerPath = process.env.NG_CJT188_REFERENCE_PEER;
@@ -76,7 +84,7 @@ for (const profile of [
         'X-Gateway-Contract': 'boot',
         Authorization: `Bearer ${token}`,
       };
-      const old = await request.post(`${gateway.origin}/api/channel`, {
+      const old = await request.post(newChannelProposal(gateway), {
         headers,
         data: channelCreateRequest({
           name: 'retired-cjt188-config',
@@ -98,7 +106,7 @@ for (const profile of [
       });
       expect(old.status(), await old.text()).toBe(422);
       const name = `cjt188-${profile}-native`;
-      await api(
+      await publishFixture(
         request,
         gateway,
         token,
@@ -137,7 +145,7 @@ for (const profile of [
         (entry: { name: string }) => entry.name === name,
       );
       expect(channel).toBeTruthy();
-      await api(request, gateway, token, 'POST', '/device', {
+      await publishFixture(request, gateway, token, 'POST', '/device', {
         channel_id: channel.id,
         device_name: 'Independent CJ/T188 meter',
         device_type: 'independent-peer',
@@ -177,16 +185,23 @@ for (const profile of [
           access_mode: 0,
         },
       ]) {
-        await api(request, gateway, token, 'POST', '/point', {
+        await publishFixture(request, gateway, token, 'POST', '/point', {
           ...base,
           ...point,
           driver_config: { di: '901F', fieldKey: 'current_flow' },
         });
       }
-      await api(request, gateway, token, 'PUT', '/channel/change-status', {
-        id: channel.id,
-        status: 0,
-      });
+      await publishFixture(
+        request,
+        gateway,
+        token,
+        'PUT',
+        '/channel/change-status',
+        {
+          id: channel.id,
+          status: 0,
+        },
+      );
       await expect
         .poll(
           async () => {
@@ -308,31 +323,40 @@ for (const profile of [
           evidence: { profile, port },
         },
       );
-      const denied = await request.post(`${gateway.origin}/api/point/write`, {
-        headers,
-        data: {
-          expectedChannelId: channel.id,
-          expectedDeviceId: device.id,
-          expectedConfigurationRevision: active.configuration.applied_revision,
-          timeoutMs: 3000,
-          pointId: point.id,
-          value: 20,
-          idempotencyKey: randomUUID(),
+      const denied = await request.post(
+        `${gateway.origin}/api/control/operations`,
+        {
+          headers,
+          data: {
+            operation: 'point_write',
+            expected_channel_id: channel.id,
+            expected_device_id: device.id,
+            expected_configuration_revision:
+              active.configuration.applied_revision,
+            timeout_ms: 3000,
+            target_id: point.id,
+            input: 20,
+            idempotency_key: randomUUID(),
+          },
         },
-      });
+      );
       expect(denied.status(), await denied.text()).toBe(422);
       expect(await denied.text()).toContain(
         'CJ/T188 downlink is not implemented',
       );
-      const action = await request.post(`${gateway.origin}/api/action`, {
-        headers,
-        data: actionCreateRequest({
-          deviceId: device.id,
-          name: 'Unsupported native downlink',
-          command: 'unqualified-control',
-          inputs: [],
-        }),
-      });
+      const action = await request.post(
+        await currentProposal(request, gateway, token, 'action', channel.id),
+        {
+          headers,
+          data: actionCreateRequest({
+            target: { kind: 'parameters' },
+            deviceId: device.id,
+            name: 'Unsupported native downlink',
+            command: 'unqualified-control',
+            inputs: [],
+          }),
+        },
+      );
       expect(action.status(), await action.text()).toBe(422);
       await writeFile(
         testInfo.outputPath('cjt188-readonly-denials.json'),
@@ -346,10 +370,17 @@ for (const profile of [
         ),
       );
       await expect(row).toContainText('24.68');
-      await api(request, gateway, token, 'PUT', '/channel/change-status', {
-        id: channel.id,
-        status: 1,
-      });
+      await publishFixture(
+        request,
+        gateway,
+        token,
+        'PUT',
+        '/channel/change-status',
+        {
+          id: channel.id,
+          status: 1,
+        },
+      );
       await expect
         .poll(async () => {
           const detail = await api(

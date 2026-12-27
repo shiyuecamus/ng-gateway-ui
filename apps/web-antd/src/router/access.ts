@@ -67,7 +67,18 @@ async function generateAccess(options: GenerateMenuAndRoutesOptions) {
         content: `${$t('common.loadingMenu')}...`,
         duration: 1.5,
       });
-      return await getAccessableMenus();
+      const routes = await getAccessableMenus();
+      // Step changes must preserve the owner of the single temporary session.
+      const pending = [...routes];
+      while (pending.length > 0) {
+        const item = pending.pop();
+        if (!item) break;
+        if (item.path === '/southward/commissioning' && item.meta) {
+          item.meta.fullPathKey = false;
+        }
+        if (item.children) pending.push(...item.children);
+      }
+      return routes;
     },
     // 可以指定没有权限跳转403页面
     forbiddenComponent,

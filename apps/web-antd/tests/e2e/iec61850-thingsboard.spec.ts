@@ -18,7 +18,13 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { expect } from '@playwright/test';
 
 import { channelCreateRequest } from '../../src/api/core/channel-update';
-import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
+import {
+  api,
+  initializeAdmin,
+  installNativeArtifact,
+  publishFixture,
+  test,
+} from './gateway';
 import { Mosquitto } from './mosquitto';
 import { probeReference } from './reference-peer';
 
@@ -112,7 +118,7 @@ async function probeAnonymousOpcUa(
   endpoint: string,
   namespaceUri: string,
   nodePath: string,
-  mode: 'absent' | 'present' | 'write',
+  mode: 'absent' | 'present' | 'ungranted' | 'write',
 ): Promise<void> {
   if (!opcuaPython) throw new Error('Missing independent FreeOpcUa client');
   const result = await probeReference(
@@ -133,13 +139,14 @@ async function probeAnonymousOpcUa(
   // The independent probe reports the UInt32 values from OPC Foundation StatusCode.csv.
   const badNodeIdUnknown = 2_150_891_520;
   const badUserAccessDenied = 2_149_515_264;
-  const status = mode === 'absent' ? badNodeIdUnknown : badUserAccessDenied;
+  const hidden = mode === 'absent' || mode === 'ungranted';
+  const status = hidden ? badNodeIdUnknown : badUserAccessDenied;
   expect(facts.statuses).toEqual(Array.from({ length: 4 }, () => status));
   expect(facts.browse).toEqual([
     'NG-Gateway',
     'tb-iec-loopback',
     'TB IEC IED',
-    ...(mode === 'absent' ? [] : ['trip']),
+    ...(hidden ? [] : ['trip']),
   ]);
 }
 
@@ -300,7 +307,7 @@ controlPeerTest(
       expect(plugin).toBeTruthy();
       expect(opcuaPlugin).toBeTruthy();
       expect(
-        await api(
+        await publishFixture(
           request,
           gateway,
           token,
@@ -331,7 +338,7 @@ controlPeerTest(
             },
           }),
         ),
-      ).toBe(true);
+      ).toHaveProperty('change_id');
       const channels = await api(
         request,
         gateway,
@@ -344,13 +351,13 @@ controlPeerTest(
       );
       expect(channel).toBeTruthy();
       expect(
-        await api(request, gateway, token, 'POST', '/device', {
+        await publishFixture(request, gateway, token, 'POST', '/device', {
           channel_id: channel.id,
           device_name: 'TB IEC IED',
           device_type: 'independent-peer',
           driver_config: { logicalDevice: 'simpleIOGenericIO' },
         }),
-      ).toBe(true);
+      ).toHaveProperty('change_id');
       const devices = await api(
         request,
         gateway,
@@ -363,7 +370,7 @@ controlPeerTest(
       );
       expect(device).toBeTruthy();
       expect(
-        await api(request, gateway, token, 'POST', '/point', {
+        await publishFixture(request, gateway, token, 'POST', '/point', {
           device_id: device.id,
           name: 'Enhanced control',
           key: 'trip',
@@ -393,7 +400,7 @@ controlPeerTest(
             },
           },
         }),
-      ).toBe(true);
+      ).toHaveProperty('change_id');
       await expect
         .poll(
           async () => {
@@ -522,6 +529,39 @@ controlPeerTest(
         });
       }
 
+      const points = await api(request, gateway, token, 'GET', '/point/list');
+      const trip = points.find((p: { key: string }) => p.key === 'trip');
+      const inspectAccess = () =>
+        api(
+          request,
+          gateway,
+          token,
+          'GET',
+          `/commissioning/control-access?channel_id=${channel.id}&device_id=${device.id}&operation=point_write&target_id=${trip.id}`,
+        );
+      const grant = async (applications: number[]) => {
+        const exposure = await inspectAccess();
+        return api(
+          request,
+          gateway,
+          token,
+          'PUT',
+          '/commissioning/control-access',
+          {
+            channel_id: channel.id,
+            device_id: device.id,
+            operation: 'point_write',
+            target_id: trip.id,
+            expected_digest: exposure.digest,
+            applications: applications.toSorted((a, b) => a - b),
+            reason: 'Owned IEC control fixture only',
+          },
+        );
+      };
+      const ungranted = await invoke(10, randomUUID(), true);
+      expect(ungranted.data.accepted).toBe(false);
+      expect(effects()).toHaveLength(0);
+      await grant([app.id]);
       const businessKey = randomUUID();
       const first = await invoke(11, businessKey, true);
       expect(first.data.accepted).toBe(true);
@@ -689,6 +729,7 @@ controlPeerTest(
       }
 
       const nodePath = 'tb-iec-loopback/TB IEC IED/trip';
+      await grant([app.id, opcuaApp.id]);
       await expect
         .poll(
           async () => {
@@ -762,6 +803,24 @@ controlPeerTest(
           priority: 0,
         }),
       ).toBe(true);
+      // Recreating a data subscription never restores the old write grant.
+      const reattached = await inspectAccess();
+      expect(reattached.applications).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: app.id, granted: true }),
+          expect.objectContaining({ id: opcuaApp.id, granted: false }),
+        ]),
+      );
+      const restricted = await exportedNodes();
+      expect(restricted).not.toContain(nodePath);
+      await probeAnonymousOpcUa(
+        `opc.tcp://127.0.0.1:${opcuaPort}/`,
+        'urn:ng:iec:points',
+        nodePath,
+        'ungranted',
+      );
+      expect(effects()).toEqual([applied, denied, applied]);
+      await grant([app.id, opcuaApp.id]);
       await expect
         .poll(
           async () => {

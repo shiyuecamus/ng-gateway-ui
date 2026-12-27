@@ -73,6 +73,7 @@ function sidebar(): DefaultTheme.SidebarItem[] {
       text: '南向',
       items: [
         { link: '/southward/overview', text: '南向总览' },
+        { link: '/southward/commissioning', text: '设备接入' },
         {
           link: '/southward/data-types-transform',
           text: '数据类型 与 Transform',
@@ -321,7 +322,7 @@ function sidebar(): DefaultTheme.SidebarItem[] {
       items: [
         { link: '/ops/data-monitor', text: '数据监控' },
         { link: '/ops/observability', text: '可观测性' },
-        { link: '/ops/action-debug', text: 'Action 调试' },
+        { link: '/ops/device-operations', text: '设备操作' },
         { link: '/ops/net-debug', text: '网络调试' },
         { link: '/ops/branding', text: '白标' },
         { link: '/ops/configuration', text: '配置管理' },

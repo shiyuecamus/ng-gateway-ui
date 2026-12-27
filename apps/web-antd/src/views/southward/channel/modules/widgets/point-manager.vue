@@ -4,37 +4,38 @@ import type { IdType, PointInfo } from '@vben/types';
 import type { PointGridRow } from '../schemas/table-columns';
 
 import type { OnActionClickParams, VxeGridProps } from '#/adapter/vxe-table';
+import type { PointDetailView } from '#/api/generated/point-detail-view';
+import type { PointUpdateRequest } from '#/api/generated/point-update-request';
 
 import { nextTick } from 'vue';
 
-import { confirm, Page, useVbenDrawer, useVbenModal } from '@vben/common-ui';
+import { Page, useVbenDrawer, useVbenModal } from '@vben/common-ui';
 import { FormOpenType } from '@vben/constants';
-import { useRequestHandler } from '@vben/hooks';
 import { $t } from '@vben/locales';
-import { EntityType } from '@vben/types';
 
 import { Button, message } from 'ant-design-vue';
 
 import { gridPageTotal } from '#/adapter/page-total';
 import { useVbenVxeGrid } from '#/adapter/vxe-table';
+import { importPointPreview, reviewImportPoint } from '#/api/core/device';
 import {
-  batchDeletePoint,
-  clearPointByDevice,
-  createPoint,
-  deletePoint,
   fetchPointPage,
-  updatePoint,
-} from '#/api/core';
-import { importPointCommit, importPointPreview } from '#/api/core/device';
-import { useImportFlow } from '#/shared/composables/use-import-flow';
+  reviewBatchDeletePoint,
+  reviewClearPointByDevice,
+  reviewCreatePoint,
+  reviewDeletePoint,
+  reviewUpdatePoint,
+} from '#/api/core/point';
 
+import { tr } from '../../../commissioning/workspace';
 import { pointSearchFormSchema } from '../schemas/search-form';
 import { usePointColumns } from '../schemas/table-columns';
+import { useGridEdits } from './edits';
 import PointForm from './point-form.vue';
 
 defineOptions({ name: 'PointManager' });
 
-const { handleRequest } = useRequestHandler();
+const edit = useGridEdits();
 
 const [FormDrawer, formDrawerApi] = useVbenDrawer({
   connectedComponent: PointForm,
@@ -48,7 +49,10 @@ const [Modal, modalApi] = useVbenModal({
     modalApi.close();
   },
   onOpenChange: async (isOpen: boolean) => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      edit.clear();
+      return;
+    }
     await nextTick();
     await gridApi.query();
   },
@@ -63,7 +67,7 @@ const gridOptions: VxeGridProps<PointGridRow> = {
   height: 'auto',
   keepSource: true,
   proxyConfig: {
-    autoLoad: true,
+    autoLoad: false,
     response: {
       result: 'records',
       total: 'total',
@@ -72,21 +76,25 @@ const gridOptions: VxeGridProps<PointGridRow> = {
     ajax: {
       query: async ({ page, sort }, formValues) => {
         const { deviceId } = modalApi.getData<{ deviceId: IdType }>();
-        const { total, ...result } = await fetchPointPage({
-          page: String(page.currentPage),
-          page_size: String(page.pageSize),
-          device_id: deviceId,
-          sort_by: sort.field || undefined,
-          sort_order:
-            sort.order === 'asc' || sort.order === 'desc'
-              ? sort.order
-              : undefined,
-          name: formValues?.name,
-          key: formValues?.key,
-          type: formValues?.type,
-          data_type: formValues?.dataType,
-          access_mode: formValues?.accessMode,
-        });
+        const { total, ...result } = await edit.snapshot(
+          modalApi.getData<{ channelId: IdType }>().channelId,
+          () =>
+            fetchPointPage({
+              page: String(page.currentPage),
+              page_size: String(page.pageSize),
+              device_id: deviceId,
+              sort_by: sort.field || undefined,
+              sort_order:
+                sort.order === 'asc' || sort.order === 'desc'
+                  ? sort.order
+                  : undefined,
+              name: formValues?.name,
+              key: formValues?.key,
+              type: formValues?.type,
+              data_type: formValues?.dataType,
+              access_mode: formValues?.accessMode,
+            }),
+        );
         const records: PointGridRow[] = result.records;
         return { ...result, records, total: gridPageTotal(total) };
       },
@@ -99,26 +107,9 @@ const gridOptions: VxeGridProps<PointGridRow> = {
   toolbarConfig: {
     custom: true,
     export: false,
-    import: true,
+    import: false,
     refresh: true,
     zoom: true,
-  },
-  importConfig: {
-    types: ['xlsx'],
-    remote: true,
-    importMethod: async ({ file }) => {
-      const { deviceId } = modalApi.getData<{ deviceId: IdType }>();
-      const { runImport } = useImportFlow({
-        previewRequest: async (f: File) => importPointPreview(deviceId, f),
-        commitRequest: async (f: File) => importPointCommit(deviceId, f),
-      });
-      await runImport(file as File, {
-        title: $t('page.southward.point.importTitle') as string,
-        onDone: async () => {
-          await gridApi.query();
-        },
-      });
-    },
   },
 };
 
@@ -149,6 +140,10 @@ function onActionClick({ code, row }: OnActionClickParams<PointGridRow>) {
 }
 
 const handleCreate = () => {
+  if (!edit.begin()) {
+    message.warning(tr('draftLost'));
+    return;
+  }
   const { deviceId, driverId, deviceName } = modalApi.getData<{
     deviceId: IdType;
     deviceName: string;
@@ -170,6 +165,10 @@ const handleCreate = () => {
 };
 
 const handleEdit = (row: PointGridRow) => {
+  if (!edit.begin()) {
+    message.warning(tr('draftLost'));
+    return;
+  }
   const { deviceId, driverId } = modalApi.getData<{
     deviceId: IdType;
     driverId: IdType;
@@ -189,82 +188,70 @@ const handleEdit = (row: PointGridRow) => {
 };
 
 const handleDelete = async (row: PointGridRow) => {
-  confirm({
-    content: $t('common.action.deleteConfirm', {
-      entityType: $t(`entity.${EntityType.POINT.toLowerCase()}`),
-      name: row.name,
-    }),
-    icon: 'warning',
-    title: $t('common.tips'),
-  })
-    .then(async () => {
-      await handleRequest(
-        () => deletePoint(row.id),
-        async () => {
-          message.success(
-            $t('common.action.deleteSuccessWithName', { name: row.name }),
-          );
-        },
-      );
-      await gridApi.query();
+  const original = edit.current.value;
+  if (!original) {
+    message.warning(tr('draftLost'));
+    return;
+  }
+  if (
+    await edit.stage({
+      original: [original],
+      title: tr('editRemove', { name: row.name }),
+      prepare: (q) => reviewDeletePoint(q, row.id),
     })
-    .catch(() => {});
+  ) {
+    await gridApi.query();
+  }
 };
 
 const handleBatchDelete = async () => {
   const records = gridApi.getCheckboxRecords() as PointGridRow[];
   if (records.length === 0) {
-    message.warning($t('common.action.selectData') as string);
+    message.warning($t('common.action.selectData'));
     return;
   }
-  confirm({
-    content: $t('common.action.pointBatchDeleteConfirm', {
-      count: records.length,
-    }) as string,
-    icon: 'warning',
-    title: $t('common.tips'),
-  })
-    .then(async () => {
-      const ids = records.map((item) => item.id) as IdType[];
-      await handleRequest(
-        () => batchDeletePoint(ids),
-        async () => {
-          message.success($t('common.action.deleteSuccess') as string);
-        },
-      );
-      await gridApi.query();
+  const original = edit.current.value;
+  if (!original) {
+    message.warning(tr('draftLost'));
+    return;
+  }
+  const ids = records.map((row) => row.id);
+  if (
+    await edit.stage({
+      original: [original],
+      title: tr('editBulk', { count: ids.length }),
+      prepare: (q) => reviewBatchDeletePoint(q, ids),
     })
-    .catch(() => {});
+  )
+    await gridApi.query();
 };
 
 const handleClear = async () => {
-  const { deviceId, deviceName } = modalApi.getData<{
-    deviceId: IdType;
-    deviceName: string;
-  }>();
-  confirm({
-    content: $t('common.action.pointClearConfirm', {
-      name: deviceName,
-    }) as string,
-    icon: 'warning',
-    title: $t('common.tips'),
-  })
-    .then(async () => {
-      await handleRequest(
-        () => clearPointByDevice(deviceId),
-        async () => {
-          message.success($t('common.action.deleteSuccess') as string);
-        },
-      );
-      await gridApi.query();
+  const original = edit.current.value;
+  if (!original) {
+    message.warning(tr('draftLost'));
+    return;
+  }
+  const info = modalApi.getData<{ deviceId: IdType; deviceName?: string }>();
+  const title = tr('editClear', {
+    name: info.deviceName ?? String(info.deviceId),
+    kind: tr('editEntity.points'),
+  });
+  if (
+    await edit.stage({
+      original: [original],
+      title,
+      prepare: (q) => reviewClearPointByDevice(q, info.deviceId),
     })
-    .catch(() => {});
+  )
+    await gridApi.query();
 };
 
 const handleFormSubmit = async (
   type: FormOpenType,
   id: IdType,
   values: PointInfo,
+  loaded?: PointDetailView,
 ) => {
   const payload = {
     device_id: Number(values.deviceId),
@@ -282,30 +269,101 @@ const handleFormSubmit = async (
     transform_negate: values.transformNegate ?? false,
     driver_config: values.driverConfig,
   };
-  await (type === FormOpenType.CREATE
-    ? handleRequest(
-        () => createPoint(payload),
-        async () => {
-          formDrawerApi.close();
-          message.success($t('common.action.createSuccess'));
-          await gridApi.query();
-        },
-      )
-    : handleRequest(
-        () => updatePoint({ id: Number(id), ...payload }),
-        async () => {
-          formDrawerApi.close();
-          message.success($t('common.action.updateSuccess'));
-          await gridApi.query();
-        },
-      ));
+  const original = edit.editing.value;
+  if (!original) {
+    message.warning(tr('draftLost'));
+    return;
+  }
+  const create = type === FormOpenType.CREATE;
+  if (!create && loaded?.id !== Number(id)) {
+    message.warning(tr('draftLost'));
+    return;
+  }
+  const proposed: Exclude<PointUpdateRequest, unknown[]> = {
+    ...payload,
+    id: Number(id),
+  };
+  const fields: Array<{ after: string; before: string; name: string }> = [];
+  if (loaded && !create) {
+    const optional = {
+      unit: 'unit',
+      min_value: 'minValue',
+      max_value: 'maxValue',
+      transform_data_type: 'logicalDataType',
+      transform_scale: 'scale',
+      transform_offset: 'transformOffset',
+    } as const;
+    const display = (v: unknown) =>
+      v === null || v === undefined ? tr('notSet') : String(v);
+    for (const key of Object.keys(optional) as Array<keyof typeof optional>) {
+      if (Object.is(loaded[key], proposed[key])) {
+        delete proposed[key];
+      } else {
+        fields.push({
+          name: $t(`page.southward.point.${optional[key]}`),
+          before: display(loaded[key]),
+          after: display(proposed[key]),
+        });
+      }
+    }
+    const fixed = {
+      name: 'name',
+      key: 'key',
+      data_type: 'dataType',
+      type: 'type',
+      access_mode: 'accessMode',
+      transform_negate: 'transformNegate',
+    } as const;
+    for (const key of Object.keys(fixed) as Array<keyof typeof fixed>) {
+      if (!Object.is(loaded[key], proposed[key])) {
+        fields.push({
+          name: $t(`page.southward.point.${fixed[key]}`),
+          before: display(loaded[key]),
+          after: display(proposed[key]),
+        });
+      }
+    }
+  }
+  const result = await edit.stage({
+    original: [original],
+    fields,
+    title: tr(create ? 'editAdd' : 'editReplace', { name: payload.name }),
+    prepare: (q) =>
+      create ? reviewCreatePoint(q, payload) : reviewUpdatePoint(q, proposed),
+  });
+  if (result) {
+    formDrawerApi.close();
+    await gridApi.query();
+  }
 };
+function selectWorkbook() {
+  const { deviceId } = modalApi.getData<{ deviceId: IdType }>();
+  edit.workbook({
+    title: $t('page.southward.point.importTitle'),
+    preview: (file) => importPointPreview(deviceId, file),
+    review: (query, file) => reviewImportPoint(query, deviceId, file),
+    refresh: async () => {
+      await gridApi.query();
+    },
+  });
+}
 </script>
 
 <template>
   <Modal>
     <Page auto-content-height>
       <Grid>
+        <template #toolbar-tools>
+          <Button
+            data-testid="import-point-list"
+            :loading="edit.importing.value"
+            :aria-label="$t('page.southward.point.importTitle')"
+            @click="selectWorkbook"
+          >
+            <i class="vxe-icon-upload" aria-hidden="true"></i>
+            {{ $t('page.southward.point.importTitle') }}
+          </Button>
+        </template>
         <template #toolbar-actions>
           <Button class="mr-2" type="primary" @click="handleCreate">
             <span>{{

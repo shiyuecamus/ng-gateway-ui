@@ -1,10 +1,7 @@
-import type {
-  CommitResult,
-  CommonStatus,
-  IdType,
-  ImportPreview,
-} from '@vben/types';
+import type { CommonStatus, IdType, ImportPreview } from '@vben/types';
 
+import type { CommissioningEditRequest } from '#/api/generated/commissioning-edit-request';
+import type { CommissioningEditView } from '#/api/generated/commissioning-edit-view';
 import type { DeviceCreateRequest } from '#/api/generated/device-create-request';
 import type { DeviceCreateView } from '#/api/generated/device-create-view';
 import type { DeviceDetailView } from '#/api/generated/device-detail-view';
@@ -26,12 +23,12 @@ export namespace DeviceApi {
   export const clearByChannel = `${base}/clear`;
   export const importPointPreview = (id: IdType) =>
     `${base}/${id}/import-point-preview`;
-  export const importPointCommit = (id: IdType) =>
-    `${base}/${id}/import-point-commit`;
+  export const importPointReview = (id: IdType) =>
+    `${base}/${id}/import-point-review`;
   export const importActionPreview = (id: IdType) =>
     `${base}/${id}/import-action-preview`;
-  export const importActionCommit = (id: IdType) =>
-    `${base}/${id}/import-action-commit`;
+  export const importActionReview = (id: IdType) =>
+    `${base}/${id}/import-action-review`;
 }
 
 /**
@@ -43,31 +40,31 @@ export async function fetchDevicePage(params: DevicePageRequest) {
   return requestClient.get<DevicePageView>(DeviceApi.page, { params });
 }
 
-/**
- * create device
- * @param data - Device data
- * @returns Promise with create device response
- */
-export async function createDevice(data: DeviceCreateRequest) {
-  return requestClient.post<DeviceCreateView>(DeviceApi.base, data);
+/** Stage a version-bound proposal. Confirmation uses the shared publication endpoint. */
+export async function reviewCreateDevice(
+  params: CommissioningEditRequest,
+  data: DeviceCreateRequest,
+) {
+  return requestClient.post<DeviceCreateView>(DeviceApi.base, data, { params });
 }
 
-/**
- * update device
- * @param data - Device data
- * @returns Promise with update device response
- */
-export async function updateDevice(data: DeviceUpdateRequest) {
-  return requestClient.put<DeviceUpdateView>(DeviceApi.base, data);
+/** Stage a version-bound proposal. Confirmation uses the shared publication endpoint. */
+export async function reviewUpdateDevice(
+  params: CommissioningEditRequest,
+  data: DeviceUpdateRequest,
+) {
+  return requestClient.put<DeviceUpdateView>(DeviceApi.base, data, { params });
 }
 
-/**
- * delete device
- * @param id - Device ID
- * @returns Promise with delete response
- */
-export async function deleteDevice(id: IdType) {
-  return requestClient.delete(DeviceApi.deleteDevice(id));
+/** Stage a version-bound proposal. Confirmation uses the shared publication endpoint. */
+export async function reviewDeleteDevice(
+  params: CommissioningEditRequest,
+  id: IdType,
+) {
+  return requestClient.delete<CommissioningEditView>(
+    DeviceApi.deleteDevice(id),
+    { params },
+  );
 }
 
 /**
@@ -79,38 +76,46 @@ export async function getDeviceById(id: IdType) {
   return requestClient.get<DeviceDetailView>(DeviceApi.getById(id));
 }
 
-/**
- * change device status
- * @param id - Device ID
- * @param status - Device status
- * @returns Promise with change status response
- */
-export async function changeDeviceStatus(
+/** Stage a version-bound proposal. Confirmation uses the shared publication endpoint. */
+export async function reviewChangeDeviceStatus(
+  params: CommissioningEditRequest,
   id: IdType,
   status: (typeof CommonStatus)[keyof typeof CommonStatus],
 ) {
-  return requestClient.put(DeviceApi.changeStatus, {
-    id,
-    status,
-  });
+  return requestClient.put<CommissioningEditView>(
+    DeviceApi.changeStatus,
+    {
+      id,
+      status,
+    },
+    { params },
+  );
 }
 
-/**
- * Batch delete devices by IDs
- * @param ids - Device ID list
- */
-export async function batchDeleteDevice(ids: IdType[]) {
-  return requestClient.post(DeviceApi.batchDelete, { ids });
+/** Stage a version-bound proposal. Confirmation uses the shared publication endpoint. */
+export async function reviewBatchDeleteDevice(
+  params: CommissioningEditRequest,
+  ids: IdType[],
+) {
+  return requestClient.post<CommissioningEditView>(
+    DeviceApi.batchDelete,
+    { ids },
+    { params },
+  );
 }
 
-/**
- * Clear all devices under a channel
- * @param channelId - Channel ID
- */
-export async function clearDeviceByChannel(channelId: IdType) {
-  return requestClient.post(DeviceApi.clearByChannel, {
-    channel_id: channelId,
-  });
+/** Stage a version-bound proposal. Confirmation uses the shared publication endpoint. */
+export async function reviewClearDeviceByChannel(
+  params: CommissioningEditRequest,
+  channelId: IdType,
+) {
+  return requestClient.post<CommissioningEditView>(
+    DeviceApi.clearByChannel,
+    {
+      channel_id: channelId,
+    },
+    { params },
+  );
 }
 
 /**
@@ -128,17 +133,22 @@ export async function importPointPreview(id: IdType, file: File) {
   );
 }
 
-/**
- * Commit device point import.
- * @param id - Device ID
- * @param file - Upload file (xlsx)
- */
-export async function importPointCommit(id: IdType, file: File) {
+/** Stage a version-bound proposal. Confirmation uses the shared publication endpoint. */
+export async function reviewImportPoint(
+  params: CommissioningEditRequest,
+  id: IdType,
+  file: File,
+) {
   const fd = new FormData();
   fd.append('file', file);
-  return requestClient.post<CommitResult>(DeviceApi.importPointCommit(id), fd, {
-    headers: { 'Content-Type': 'multipart/form-data' },
-  });
+  return requestClient.post<CommissioningEditView>(
+    DeviceApi.importPointReview(id),
+    fd,
+    {
+      params,
+      headers: { 'Content-Type': 'multipart/form-data' },
+    },
+  );
 }
 
 /**
@@ -156,17 +166,17 @@ export async function importActionPreview(id: IdType, file: File) {
   );
 }
 
-/**
- * Commit device action import.
- * @param id - Device ID
- * @param file - Upload file (xlsx)
- */
-export async function importActionCommit(id: IdType, file: File) {
+/** Stage a version-bound proposal. Confirmation uses the shared publication endpoint. */
+export async function reviewImportAction(
+  params: CommissioningEditRequest,
+  id: IdType,
+  file: File,
+) {
   const fd = new FormData();
   fd.append('file', file);
-  return requestClient.post<CommitResult>(
-    DeviceApi.importActionCommit(id),
+  return requestClient.post<CommissioningEditView>(
+    DeviceApi.importActionReview(id),
     fd,
-    { headers: { 'Content-Type': 'multipart/form-data' } },
+    { params, headers: { 'Content-Type': 'multipart/form-data' } },
   );
 }

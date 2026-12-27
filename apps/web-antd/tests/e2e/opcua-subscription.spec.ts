@@ -11,7 +11,14 @@ import { expect } from '@playwright/test';
 
 import { actionCreateRequest } from '../../src/api/core/action-configuration';
 import { channelCreateRequest } from '../../src/api/core/channel-update';
-import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
+import {
+  api,
+  initializeAdmin,
+  installNativeArtifact,
+  newChannelProposal,
+  publishFixture,
+  test,
+} from './gateway';
 import { startReference } from './reference-peer';
 
 for (const mode of [
@@ -107,11 +114,19 @@ for (const mode of [
           securityPolicy: 0,
           securityMode: 1,
           subscribeBatchSize: 2,
+          ...(mode === 'healthy'
+            ? {
+                samplingIntervalMs: 75,
+                publishingIntervalMs: 250,
+                monitoredQueueSize: 4,
+                discardOldest: true,
+              }
+            : {}),
           sessionTimeout: 10_000,
           keepAliveInterval: 1000,
         },
       };
-      const legacy = await request.post(`${gateway.origin}/api/channel`, {
+      const legacy = await request.post(newChannelProposal(gateway), {
         headers: {
           'X-Gateway-Contract': 'boot',
           Authorization: `Bearer ${token}`,
@@ -125,7 +140,7 @@ for (const mode of [
       expect(
         await api(request, gateway, token, 'GET', '/channel/list'),
       ).toEqual([]);
-      await api(
+      await publishFixture(
         request,
         gateway,
         token,
@@ -141,7 +156,7 @@ for (const mode of [
         '/channel/list',
       );
       channelId = channel.id;
-      await api(request, gateway, token, 'POST', '/device', {
+      await publishFixture(request, gateway, token, 'POST', '/device', {
         channel_id: channel.id,
         device_name: 'Independent OPC UA memory',
         device_type: 'FreeOpcUa 1.1.5',
@@ -155,7 +170,7 @@ for (const mode of [
         `/channel/${channel.id}/sub-devices`,
       );
       for (const name of ['First', 'Second'])
-        await api(request, gateway, token, 'POST', '/point', {
+        await publishFixture(request, gateway, token, 'POST', '/point', {
           device_id: device.id,
           name,
           key: name.toLowerCase(),
@@ -179,7 +194,7 @@ for (const mode of [
           ['Unsigned', 8],
           ['Extended', 14],
         ] as const)
-          await api(request, gateway, token, 'POST', '/point', {
+          await publishFixture(request, gateway, token, 'POST', '/point', {
             device_id: device.id,
             name,
             key: name.toLowerCase(),
@@ -191,7 +206,7 @@ for (const mode of [
               nodeId: `nsu=urn:ng:a4:physical-device;s=${name}`,
             },
           });
-        await api(request, gateway, token, 'POST', '/point', {
+        await publishFixture(request, gateway, token, 'POST', '/point', {
           device_id: device.id,
           name: 'First alias',
           key: 'alias',
@@ -203,13 +218,14 @@ for (const mode of [
           transform_scale: 3,
           driver_config: { nodeId: 'nsu=urn:ng:a4:physical-device;s=First' },
         });
-        await api(
+        await publishFixture(
           request,
           gateway,
           token,
           'POST',
           '/action',
           actionCreateRequest({
+            target: { kind: 'parameters' },
             deviceId: device.id,
             name: 'Set independent native scalars',
             command: 'set-scalars',
@@ -231,10 +247,17 @@ for (const mode of [
           }),
         );
       }
-      await api(request, gateway, token, 'PUT', '/channel/change-status', {
-        id: channel.id,
-        status: 0,
-      });
+      await publishFixture(
+        request,
+        gateway,
+        token,
+        'PUT',
+        '/channel/change-status',
+        {
+          id: channel.id,
+          status: 0,
+        },
+      );
       if (mode === 'malformedAckResults') {
         await expect
           .poll(
@@ -445,10 +468,11 @@ for (const mode of [
           `/action/by-device/${device.id}`,
         );
         const expected = {
-          expectedChannelId: channel.id,
-          expectedDeviceId: device.id,
-          expectedConfigurationRevision: detail.configuration.applied_revision,
-          timeoutMs: 2000,
+          expected_channel_id: channel.id,
+          expected_device_id: device.id,
+          expected_configuration_revision:
+            detail.configuration.applied_revision,
+          timeout_ms: 2000,
         };
         const controls: unknown[] = [];
         const completed = async (
@@ -483,24 +507,73 @@ for (const mode of [
           controls.push(result);
           return result;
         };
+        const draft = await api(
+          request,
+          gateway,
+          token,
+          'POST',
+          '/commissioning/drafts',
+          {
+            request_id: randomUUID(),
+            protocol: 'opcua',
+            channel_id: channel.id,
+            device_id: device.id,
+            devices: [
+              {
+                local_ref: 'observed',
+                device_id: device.id,
+                name: device.device_name,
+                device_type: device.device_type,
+                driver_config: {},
+              },
+            ],
+          },
+        );
+        const commissioning = `/commissioning/drafts/${draft.draft_id}`;
+        const peerEvents = (event: string) =>
+          records().filter((r) => r.event === event).length;
+        const prior = [
+          peerEvents('browse'),
+          peerEvents('createItems'),
+          peerEvents('ready'),
+        ];
+        const task = await api(
+          request,
+          gateway,
+          token,
+          'POST',
+          `${commissioning}/tasks`,
+          {
+            expected_draft_rev: '1',
+            mode: 'observe',
+            duration_secs: 30,
+          },
+        );
+        const taskUrl = `/commissioning/tasks/${task.task_id}`;
+        const progress = () => api(request, gateway, token, 'GET', taskUrl);
+        await expect
+          .poll(progress)
+          .toMatchObject({ phase: 'observing', gaps: 0 });
         const exact = points.find(
           (point: { key: string }) => point.key === 'exact',
         );
         await completed(
-          await api(request, gateway, token, 'POST', '/point/write', {
+          await api(request, gateway, token, 'POST', '/control/operations', {
+            operation: 'point_write',
             ...expected,
-            pointId: exact.id,
-            value: '9223372036854775807',
-            idempotencyKey: randomUUID(),
+            target_id: exact.id,
+            input: '9223372036854775807',
+            idempotency_key: randomUUID(),
           }),
         );
         await expect(valueCell('exact')).toHaveText('9223372036854775807');
         await completed(
-          await api(request, gateway, token, 'POST', '/point/write', {
+          await api(request, gateway, token, 'POST', '/control/operations', {
+            operation: 'point_write',
             ...expected,
-            pointId: first.id,
-            value: 28,
-            idempotencyKey: randomUUID(),
+            target_id: first.id,
+            input: 28,
+            idempotency_key: randomUUID(),
           }),
         );
         await expect(valueCell('first')).toHaveText('28');
@@ -509,31 +582,82 @@ for (const mode of [
           (point: { key: string }) => point.key === 'second',
         );
         await completed(
-          await api(request, gateway, token, 'POST', '/point/write', {
+          await api(request, gateway, token, 'POST', '/control/operations', {
+            operation: 'point_write',
             ...expected,
-            pointId: second.id,
-            value: 12,
-            idempotencyKey: randomUUID(),
+            target_id: second.id,
+            input: 12,
+            idempotency_key: randomUUID(),
           }),
           'protocolRejected',
         );
         await expect(valueCell('second')).toHaveText('7');
         const original = await completed(
-          await api(
-            request,
-            gateway,
-            token,
-            'POST',
-            `/action/${action.id}/debug`,
-            {
-              ...expected,
-              params: { value: 36 },
-              idempotencyKey: randomUUID(),
-            },
-          ),
+          await api(request, gateway, token, 'POST', '/control/operations', {
+            operation: 'action',
+            target_id: action.id,
+            ...expected,
+            input: { value: 36 },
+            idempotency_key: randomUUID(),
+          }),
         );
         await expect(valueCell('first')).toHaveText('36');
         await expect(valueCell('alias')).toHaveText('54');
+        await expect
+          .poll(progress)
+          .toMatchObject({ entries: mode === 'healthy' ? 3 : 6, gaps: 0 });
+        await api(request, gateway, token, 'POST', `${taskUrl}/stop`);
+        await expect
+          .poll(progress)
+          .toMatchObject({ phase: 'completed', draft_rev: '2', gaps: 0 });
+        const stopped = await progress();
+        const frozen = await api(
+          request,
+          gateway,
+          token,
+          'GET',
+          `${commissioning}/entries?draft_rev=2&source_id=${stopped.source_id}`,
+        );
+        const row = (key: string) =>
+          frozen.entries.find((e: { key: string }) => e.key === key);
+        expect(row('first')).toMatchObject({
+          native_id: 'nsu=urn:ng:a4:physical-device;s=First',
+          sample: { value: 36 },
+          writable: false,
+          configuration: {
+            installedDeviceId: device.id,
+            installedPointId: first.id,
+          },
+        });
+        expect(row('alias')).toMatchObject({
+          native_id: 'nsu=urn:ng:a4:physical-device;s=First',
+          sample: { value: 54 },
+          writable: false,
+        });
+        expect(row('exact').sample.value).toBe('9223372036854775807');
+        expect([
+          peerEvents('browse'),
+          peerEvents('createItems'),
+          peerEvents('ready'),
+        ]).toEqual(prior);
+        expect(row('first').configuration).not.toHaveProperty('sampling');
+        if (mode === 'polling') {
+          expect(row('first').sample.acquisition).toEqual({
+            kind: 'opcua_read',
+          });
+        } else {
+          expect(row('first').sample.acquisition).toEqual({
+            kind: 'opcua_subscription',
+            requested_sampling_ms: 75,
+            requested_publishing_ms: 250,
+            requested_queue_size: 4,
+            revised_sampling_ms: 250,
+            revised_publishing_ms: 250,
+            revised_queue_size: 4,
+            discard_oldest: true,
+          });
+          expect(peerEvents('readValues')).toBe(0);
+        }
         if (mode === 'healthy') {
           const created = records().filter(
             (record) => record.event === 'createItems',
@@ -580,29 +704,25 @@ for (const mode of [
         expect(restored.events).toEqual(original.events);
         expect(writes()).toBe(writesBeforeReindex);
         await completed(
-          await api(request, gateway, token, 'POST', '/point/write', {
+          await api(request, gateway, token, 'POST', '/control/operations', {
+            operation: 'point_write',
             ...expected,
-            pointId: first.id,
-            value: 40,
-            idempotencyKey: randomUUID(),
+            target_id: first.id,
+            input: 40,
+            idempotency_key: randomUUID(),
           }),
         );
         await monitor();
         await expect(valueCell('first')).toHaveText('40');
         await expect(valueCell('alias')).toHaveText('60');
         await completed(
-          await api(
-            request,
-            gateway,
-            token,
-            'POST',
-            `/action/${action.id}/debug`,
-            {
-              ...expected,
-              params: { value: 44 },
-              idempotencyKey: randomUUID(),
-            },
-          ),
+          await api(request, gateway, token, 'POST', '/control/operations', {
+            operation: 'action',
+            target_id: action.id,
+            ...expected,
+            input: { value: 44 },
+            idempotency_key: randomUUID(),
+          }),
         );
         await expect(valueCell('first')).toHaveText('44');
         await expect(valueCell('alias')).toHaveText('66');
@@ -694,10 +814,17 @@ for (const mode of [
       if (mode === 'rejected') expect(output).toContain('2150891520');
     } finally {
       if (admin && channelId)
-        await api(request, gateway, admin, 'PUT', '/channel/change-status', {
-          id: channelId,
-          status: 1,
-        });
+        await publishFixture(
+          request,
+          gateway,
+          admin,
+          'PUT',
+          '/channel/change-status',
+          {
+            id: channelId,
+            status: 1,
+          },
+        );
       await writeFile(testInfo.outputPath('independent-peer.log'), output);
       if (peer.exitCode === null && peer.signalCode === null) {
         const exited = once(peer, 'exit');

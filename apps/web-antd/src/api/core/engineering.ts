@@ -4,14 +4,15 @@ import type { MmsAlternateAccess, MmsName } from './capability';
 
 import type { EngineeringBrowseRequest } from '#/api/generated/engineering-browse-request';
 import type { EngineeringBrowseView } from '#/api/generated/engineering-browse-view';
-import type { EngineeringCaptureRequest } from '#/api/generated/engineering-capture-request';
-import type { EngineeringCaptureView } from '#/api/generated/engineering-capture-view';
 import type { EngineeringCommitRequest } from '#/api/generated/engineering-commit-request';
 import type { EngineeringCommitView } from '#/api/generated/engineering-commit-view';
 import type { EngineeringCompareRequest } from '#/api/generated/engineering-compare-request';
 import type { EngineeringCompareView } from '#/api/generated/engineering-compare-view';
 import type { EngineeringContractRequest } from '#/api/generated/engineering-contract-request';
-import type { EngineeringContractView } from '#/api/generated/engineering-contract-view';
+import type {
+  IedContract as DocumentContract,
+  EngineeringContractView,
+} from '#/api/generated/engineering-contract-view';
 import type { EngineeringPreviewRequest } from '#/api/generated/engineering-preview-request';
 import type { EngineeringPreviewView } from '#/api/generated/engineering-preview-view';
 import type {
@@ -27,11 +28,8 @@ import type {
   ReportMapping as WireReport,
 } from '#/api/generated/engineering-publication-request';
 import type { EngineeringPublicationView } from '#/api/generated/engineering-publication-view';
-import type { EngineeringPublishRequest } from '#/api/generated/engineering-publish-request';
-import type {
-  IedContract as DocumentContract,
-  EngineeringPublishView,
-} from '#/api/generated/engineering-publish-view';
+import type { EngineeringWorksheetRequest } from '#/api/generated/engineering-worksheet-request';
+import type { EngineeringWorksheetView } from '#/api/generated/engineering-worksheet-view';
 
 import { requestClient } from '#/api/request';
 
@@ -546,20 +544,6 @@ export function getEngineeringAsset(digest: string, signal: AbortSignal) {
   return requestClient.get<AssetInfo>(source(digest), { signal });
 }
 
-export function captureEngineeringSnapshot(
-  request: EngineeringCaptureRequest,
-  signal: AbortSignal,
-) {
-  return requestClient.post<EngineeringCaptureView>(
-    `${root}/snapshots`,
-    request,
-    {
-      signal,
-      timeout: 300_000,
-    },
-  );
-}
-
 export function previewEngineeringAsset(
   digest: string,
   offset: number,
@@ -613,7 +597,14 @@ export type MappingPurpose =
       quality: FieldTarget | null;
       source_time: FieldTarget | null;
       value: FieldTarget;
-    });
+    })
+  | {
+      kind: 'read_write';
+      quality: FieldTarget | null;
+      source_time: FieldTarget | null;
+      value: FieldTarget;
+      write: FieldTarget;
+    };
 export type PointMapping = Omit<Named<WirePoint>, 'purpose'> & {
   purpose: MappingPurpose;
 };
@@ -632,7 +623,6 @@ export type GoosePublicationPoint = Omit<
 
 export type PublicationRequest = Named<EngineeringPublicationRequest>;
 export type PublicationPreview = EngineeringPublicationView;
-export type PublicationReceipt = EngineeringPublishView;
 export type IedContract = DocumentContract;
 export type StandardPart = IedContract['parts'][number]['part'];
 export type DocumentRole = IedContract['documents'][number]['roles'][number];
@@ -670,30 +660,34 @@ export function getIedContract(
     { signal },
   );
 }
-export function previewPublication(
+export function stageEngineering(
   digest: string,
+  draft: string,
+  revision: string,
   proposal: PublicationRequest,
   signal: AbortSignal,
 ) {
   return requestClient.post<PublicationPreview>(
-    `${source(digest)}/publication-preview`,
+    `${source(digest)}/drafts/${encodeURIComponent(draft)}/revisions/${encodeURIComponent(revision)}`,
     proposal,
-    { signal, timeout: 25_000 },
+    { signal, timeout: 60_000 },
   );
 }
-export function publishEngineering(
-  digest: string,
-  proposal: PublicationRequest,
-  previewDigest: string,
+
+export function getWorksheet(
+  draft: string,
+  revision: string,
+  params: EngineeringWorksheetRequest,
   signal: AbortSignal,
 ) {
-  const request: EngineeringPublishRequest = {
-    proposal,
-    preview_digest: previewDigest,
-  };
-  return requestClient.post<PublicationReceipt>(
-    `${source(digest)}/publish`,
-    request,
-    { signal, timeout: 45_000 },
+  return requestClient.get<EngineeringWorksheetView>(
+    `${root}/drafts/${encodeURIComponent(draft)}/revisions/${encodeURIComponent(revision)}/mapping`,
+    { params, signal, timeout: 60_000 },
+  );
+}
+
+export function detachEngineering(draft: string, revision: string) {
+  return requestClient.delete(
+    `${root}/drafts/${encodeURIComponent(draft)}/revisions/${encodeURIComponent(revision)}/mapping`,
   );
 }

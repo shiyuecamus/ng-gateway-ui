@@ -1,6 +1,8 @@
 import type { ChannelCreateRequest } from '../../src/api/generated/channel-create-request';
 import type { ChannelCreateView } from '../../src/api/generated/channel-create-view';
 
+import { reviewed } from './commissioning-edit';
+
 export const input: ChannelCreateRequest = {
   name: 'Remote',
   driver_id: 3,
@@ -11,4 +13,4 @@ export const input: ChannelCreateRequest = {
   connection_policy: { connect_timeout_ms: '500' },
   driver_config: { byteOrder: 1 },
 };
-export const created: ChannelCreateView = true;
+export const created: ChannelCreateView = reviewed;

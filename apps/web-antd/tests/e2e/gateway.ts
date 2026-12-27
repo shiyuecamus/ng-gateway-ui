@@ -1,6 +1,9 @@
 import type { APIRequestContext } from '@playwright/test';
 import type { ChildProcess } from 'node:child_process';
 
+import type { CommissioningChangeView } from '../../src/api/generated/commissioning-change-view';
+import type { CommissioningEditView } from '../../src/api/generated/commissioning-edit-view';
+
 import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
@@ -20,6 +23,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { basename, resolve } from 'node:path';
 import process from 'node:process';
+import { DatabaseSync } from 'node:sqlite';
 import { finished } from 'node:stream/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
@@ -49,6 +53,65 @@ export interface Gateway {
     inspectStopped?: () => void,
   ) => Promise<void>;
   restartAfterCrash: () => Promise<void>;
+}
+
+/** Grow only the inert history in a stopped, otherwise fresh private test installation.
+ * The public HTTP operations under test have no direct access to this helper. */
+export async function seedPublishedSources(
+  gateway: Gateway,
+  previous: number,
+  count: number,
+) {
+  if (previous < 0 || previous >= count || count > 50_000)
+    throw new Error('Invalid historical source range');
+  const dbFile = resolve(gateway.directory, 'data/ng-gateway.db');
+  const earlier = '00000000-0000-4000-8200-';
+  await gateway.restart(undefined, () => {
+    const db = new DatabaseSync(dbFile);
+    try {
+      db.exec('BEGIN IMMEDIATE');
+      const start = previous + 1;
+      db.prepare(
+        `WITH RECURSIVE ids(n) AS (SELECT ? UNION ALL SELECT n+1 FROM ids WHERE n<?)
+          INSERT INTO commissioning_draft(draft_id,installation_id,owner,request_id,request_digest,protocol,revision,state,target,created_ms,expires_ms)
+          SELECT printf('00000000-0000-4000-8200-%012d',n),installation_id,98201,
+                 printf('00000000-0000-4000-8200-%012d',n),zeroblob(32),'iec104',1,'published',json_object(),1,2
+            FROM gateway_boot,ids`,
+      ).run(start, count);
+      const lower = earlier + String(start).padStart(12, '0');
+      const upper = earlier + String(count).padStart(12, '0');
+      const source = db
+        .prepare(
+          `INSERT INTO commissioning_source(source_id,draft_id,draft_revision,sealed,kind,label,digest,scope,
+          entries,charged_bytes,complete,gaps,created_ms)
+          SELECT draft_id,draft_id,1,1,'manual','x',zeroblob(32),json_object(),1,512,1,0,1
+            FROM commissioning_draft WHERE draft_id BETWEEN ? AND ?`,
+        )
+        .run(lower, upper);
+      expect(source.changes).toBe(count - previous);
+      const rows = db
+        .prepare(
+          `INSERT INTO commissioning_candidate(source_id,ordinal,parent,native_id,purpose,bulk_read,label,descriptor)
+          SELECT source_id,1,'s','k','point',1,'x',json_object('x',printf('%0112d',1))
+            FROM commissioning_source WHERE source_id BETWEEN ? AND ?`,
+        )
+        .run(lower, upper);
+      expect(rows.changes).toBe(count - previous);
+      expect(
+        db
+          .prepare(
+            'SELECT min(charge) lo,max(charge) hi FROM commissioning_candidate',
+          )
+          .get(),
+      ).toEqual({ lo: 253, hi: 253 });
+      expect(
+        db.prepare('SELECT used FROM commissioning_storage').get(),
+      ).toEqual({ used: count * (258 + 512) });
+      db.exec('COMMIT');
+    } finally {
+      db.close();
+    }
+  });
 }
 
 interface BrokerTrustEnvironment {
@@ -425,4 +488,180 @@ export async function api(
   expect(status, diagnostic).toBe(200);
   const body = await response.json();
   return body.data;
+}
+
+/** Real negative requests must reach the intended model or safety guard. */
+export function newChannelProposal(gateway: Gateway) {
+  return `${gateway.origin}/api/channel?request_id=${randomUUID()}&expected=new`;
+}
+
+export async function currentProposal(
+  request: APIRequestContext,
+  gateway: Gateway,
+  token: string,
+  resource: 'action' | 'channel' | 'device' | 'point',
+  channel: number,
+) {
+  const baseline = await fixtureBasis(
+    request,
+    gateway,
+    token,
+    'PUT',
+    '/channel',
+    { id: channel },
+  );
+  return `${gateway.origin}/api/${resource}?${new URLSearchParams({
+    request_id: randomUUID(),
+    expected: baseline,
+  })}`;
+}
+
+/** Submit a correctly confirmed stop to the physical occupancy fence of this isolated channel. */
+export async function stopDuringUncertainControl(
+  request: APIRequestContext,
+  gateway: Gateway,
+  token: string,
+  channel: number,
+) {
+  const data = { id: channel, status: 1 };
+  const path = '/channel/change-status';
+  const expected = await fixtureBasis(
+    request,
+    gateway,
+    token,
+    'PUT',
+    path,
+    data,
+  );
+  const headers = {
+    'X-Gateway-Contract': 'boot',
+    Authorization: `Bearer ${token}`,
+    Origin: gateway.origin,
+  };
+  const proposal = await request.put(
+    `${gateway.origin}/api${path}?${new URLSearchParams({
+      request_id: randomUUID(),
+      expected,
+    })}`,
+    { headers, data },
+  );
+  if (proposal.status() === 409) return proposal;
+  expect(proposal.status(), await proposal.text()).toBe(200);
+  const { data: review }: { data: CommissioningEditView } =
+    await proposal.json();
+  expect(review.reconnect_channels).toEqual([channel]);
+  expect(review.channels).toMatchObject([
+    { channel_id: channel, activation: 'disabled' },
+  ]);
+  return request.post(`${gateway.origin}/api/commissioning/changes`, {
+    headers,
+    data: {
+      change_id: randomUUID(),
+      draft_id: review.draft_id,
+      draft_rev: review.draft_rev,
+      preview_id: review.preview_id,
+      preview_digest: review.preview_digest,
+      confirmed_reconnect_channels: [channel],
+    },
+  });
+}
+
+/** Assemble a fresh, isolated fixture. Concurrent-editor cases pass the original snapshot explicitly. */
+export async function fixtureBasis(
+  request: APIRequestContext,
+  gateway: Gateway,
+  token: string,
+  method: string,
+  path: string,
+  data: unknown,
+): Promise<string> {
+  if (method === 'POST' && path === '/channel') return 'new';
+  const body = data as Record<string, number>;
+  let channel: number | undefined;
+  if (path.startsWith('/channel')) channel = body.id;
+  else if (path === '/device') channel = body.channel_id;
+  else if (path === '/point' || path === '/action') {
+    const device = await api(
+      request,
+      gateway,
+      token,
+      'GET',
+      `/device/detail/${body.device_id}`,
+    );
+    channel = device.channel_id;
+  }
+  if (!channel) throw new Error(`Unknown setup edit ${method} ${path}`);
+  const detail = await api(
+    request,
+    gateway,
+    token,
+    'GET',
+    `/channel/detail/${channel}`,
+  );
+  expect(detail.id).toBe(channel);
+  expect(detail.configuration.desired_revision).toMatch(/^[1-9]\d*$/);
+  return `${channel}@${detail.configuration.desired_revision}`;
+}
+
+/** Publish a reviewed test installation, verifying durable identity and activation at each step. */
+export async function publishFixture(
+  request: APIRequestContext,
+  gateway: Gateway,
+  token: string,
+  method: string,
+  path: string,
+  data: unknown,
+  original?: string,
+): Promise<CommissioningChangeView> {
+  const expected =
+    original ??
+    (await fixtureBasis(request, gateway, token, method, path, data));
+  const query = new URLSearchParams({ expected, request_id: randomUUID() });
+  const preview: CommissioningEditView = await api(
+    request,
+    gateway,
+    token,
+    method,
+    `${path}?${query}`,
+    data,
+  );
+  expect(preview.channels).toHaveLength(1);
+  const target = preview.channels[0];
+  if (!target) throw new Error('Missing reviewed channel');
+  expect(
+    target.expected === null
+      ? 'new'
+      : `${target.channel_id}@${target.expected}`,
+  ).toBe(expected);
+  const change_id = randomUUID();
+  const result: CommissioningChangeView = await api(
+    request,
+    gateway,
+    token,
+    'POST',
+    '/commissioning/changes',
+    {
+      change_id,
+      draft_id: preview.draft_id,
+      draft_rev: preview.draft_rev,
+      preview_id: preview.preview_id,
+      preview_digest: preview.preview_digest,
+      confirmed_reconnect_channels: preview.reconnect_channels,
+    },
+  );
+  const deletion =
+    method === 'DELETE' && path === `/channel/${target.channel_id}`;
+  expect(target.activation === 'removed').toBe(deletion);
+  expect(result).toMatchObject({
+    change_id,
+    channels: [
+      {
+        channel_id: target.channel_id,
+        target_revision: target.target,
+        desired: deletion ? null : target.target,
+        ...(deletion ? { applied: null, state: null } : {}),
+      },
+    ],
+  });
+  return result;
 }

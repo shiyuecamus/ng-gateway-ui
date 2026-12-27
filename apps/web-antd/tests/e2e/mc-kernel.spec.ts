@@ -11,7 +11,13 @@ import { expect } from '@playwright/test';
 
 import { actionCreateRequest } from '../../src/api/core/action-configuration';
 import { channelCreateRequest } from '../../src/api/core/channel-update';
-import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
+import {
+  api,
+  initializeAdmin,
+  installNativeArtifact,
+  publishFixture,
+  test,
+} from './gateway';
 import { startReference } from './reference-peer';
 
 const peerBinary = process.env.NG_MC_REFERENCE_PEER;
@@ -79,7 +85,7 @@ for (const [series, frame] of [
         (entry: { driverType: string }) => entry.driverType === 'mc',
       );
       expect(driver).toBeTruthy();
-      await api(
+      await publishFixture(
         request,
         gateway,
         token,
@@ -119,7 +125,7 @@ for (const [series, frame] of [
         (entry: { name: string }) => entry.name === 'mc-kernel-native',
       );
       expect(channel).toBeTruthy();
-      await api(request, gateway, token, 'POST', '/device', {
+      await publishFixture(request, gateway, token, 'POST', '/device', {
         channel_id: channel.id,
         device_name: 'Independent MC test station',
         device_type: 'independent-peer',
@@ -192,17 +198,18 @@ for (const [series, frame] of [
           driver_config: { address: 'D9999' },
         },
       ])
-        await api(request, gateway, token, 'POST', '/point', {
+        await publishFixture(request, gateway, token, 'POST', '/point', {
           ...base,
           ...point,
         });
-      await api(
+      await publishFixture(
         request,
         gateway,
         token,
         'POST',
         '/action',
         actionCreateRequest({
+          target: { kind: 'parameters' },
           deviceId: device.id,
           name: 'MC exact scaled Action',
           command: 'write-scaled-word',
@@ -224,10 +231,17 @@ for (const [series, frame] of [
           ],
         }),
       );
-      await api(request, gateway, token, 'PUT', '/channel/change-status', {
-        id: channel.id,
-        status: 0,
-      });
+      await publishFixture(
+        request,
+        gateway,
+        token,
+        'PUT',
+        '/channel/change-status',
+        {
+          id: channel.id,
+          status: 0,
+        },
+      );
       await expect
         .poll(
           async () => {
@@ -381,19 +395,20 @@ for (const [series, frame] of [
         },
       );
       const expectation = {
-        expectedChannelId: channel.id,
-        expectedDeviceId: device.id,
-        expectedConfigurationRevision: active.configuration.applied_revision,
-        timeoutMs: 3000,
+        expected_channel_id: channel.id,
+        expected_device_id: device.id,
+        expected_configuration_revision: active.configuration.applied_revision,
+        timeout_ms: 3000,
       };
       const pointIntent = {
+        operation: 'point_write',
         ...expectation,
-        pointId: point.id,
-        value: 20,
-        idempotencyKey: randomUUID(),
+        target_id: point.id,
+        input: 20,
+        idempotency_key: randomUUID(),
       };
       const writeResponse = await request.post(
-        `${gateway.origin}/api/point/write`,
+        `${gateway.origin}/api/control/operations`,
         {
           headers: {
             'X-Gateway-Contract': 'boot',
@@ -424,20 +439,27 @@ for (const [series, frame] of [
         gateway,
         token,
         'POST',
-        `/action/${actions[0].id}/debug`,
-        { ...expectation, params: { word: 30 }, idempotencyKey: randomUUID() },
+        '/control/operations',
+        {
+          operation: 'action',
+          target_id: actions[0].id,
+          ...expectation,
+          input: { word: 30 },
+          idempotency_key: randomUUID(),
+        },
       );
       const rejected = await api(
         request,
         gateway,
         token,
         'POST',
-        '/point/write',
+        '/control/operations',
         {
+          operation: 'point_write',
           ...expectation,
-          pointId: rejectedPoint.id,
-          value: 1,
-          idempotencyKey: randomUUID(),
+          target_id: rejectedPoint.id,
+          input: 1,
+          idempotency_key: randomUUID(),
         },
       );
       const records = [];
@@ -473,24 +495,25 @@ for (const [series, frame] of [
         gateway,
         token,
         'POST',
-        '/point/write',
+        '/control/operations',
         pointIntent,
       );
       expect(duplicate.operation_id).toBe(written.operation_id);
       await expect(wordRow).toContainText('30');
       await expect.poll(() => recordedWrites().length).toBe(3);
       const fractional = await request.post(
-        `${gateway.origin}/api/point/write`,
+        `${gateway.origin}/api/control/operations`,
         {
           headers: {
             'X-Gateway-Contract': 'boot',
             Authorization: `Bearer ${token}`,
           },
           data: {
+            operation: 'point_write',
             ...expectation,
-            pointId: point.id,
-            value: 14.5,
-            idempotencyKey: randomUUID(),
+            target_id: point.id,
+            input: 14.5,
+            idempotency_key: randomUUID(),
           },
         },
       );
@@ -500,7 +523,7 @@ for (const [series, frame] of [
         testInfo.outputPath('mc-governed-operations.json'),
         JSON.stringify(records, null, 2),
       );
-      await page.goto(`${gateway.origin}/#/maintenance/action-debug`);
+      await page.goto(`${gateway.origin}/#/maintenance/device-operations`);
       await page.getByPlaceholder('操作 ID').fill(action.operation_id);
       await page.getByRole('button', { name: '查询操作', exact: true }).click();
       await expect(
@@ -511,10 +534,17 @@ for (const [series, frame] of [
         fullPage: true,
       });
       expect(errors).toEqual([]);
-      await api(request, gateway, token, 'PUT', '/channel/change-status', {
-        id: channel.id,
-        status: 1,
-      });
+      await publishFixture(
+        request,
+        gateway,
+        token,
+        'PUT',
+        '/channel/change-status',
+        {
+          id: channel.id,
+          status: 1,
+        },
+      );
       await expect
         .poll(async () => {
           const detail = await api(

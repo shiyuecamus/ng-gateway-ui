@@ -1,4 +1,3 @@
-export type * from './action';
 export type * from './app';
 export * from './app';
 export type * from './base';

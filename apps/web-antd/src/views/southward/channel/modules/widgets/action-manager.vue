@@ -1,41 +1,41 @@
 <script lang="ts" setup>
-import type { ActionInfo, IdType } from '@vben/types';
+import type { IdType } from '@vben/types';
 
 import type { ActionGridRow } from '../schemas/table-columns';
 
 import type { OnActionClickParams, VxeGridProps } from '#/adapter/vxe-table';
+import type { ActionInfo } from '#/api/core/action-configuration';
 
 import { nextTick } from 'vue';
 
-import { confirm, Page, useVbenDrawer, useVbenModal } from '@vben/common-ui';
+import { Page, useVbenDrawer, useVbenModal } from '@vben/common-ui';
 import { FormOpenType } from '@vben/constants';
-import { useRequestHandler } from '@vben/hooks';
 import { $t } from '@vben/locales';
-import { EntityType } from '@vben/types';
 
 import { Button, message } from 'ant-design-vue';
 
 import { gridPageTotal } from '#/adapter/page-total';
 import { useVbenVxeGrid } from '#/adapter/vxe-table';
 import {
-  batchDeleteAction,
-  clearActionByDevice,
-  createAction,
-  deleteAction,
   fetchActionPage,
-  updateAction,
-} from '#/api/core';
+  reviewBatchDeleteAction,
+  reviewClearActionByDevice,
+  reviewCreateAction,
+  reviewDeleteAction,
+  reviewUpdateAction,
+} from '#/api/core/action';
 import { actionCreateRequest } from '#/api/core/action-configuration';
-import { importActionCommit, importActionPreview } from '#/api/core/device';
-import { useImportFlow } from '#/shared/composables/use-import-flow';
+import { importActionPreview, reviewImportAction } from '#/api/core/device';
 
+import { tr } from '../../../commissioning/workspace';
 import { actionSearchFormSchema } from '../schemas/search-form';
 import { useActionColumns } from '../schemas/table-columns';
 import ActionForm from './action-form.vue';
+import { useGridEdits } from './edits';
 
 defineOptions({ name: 'ActionManager' });
 
-const { handleRequest } = useRequestHandler();
+const edit = useGridEdits();
 
 const [FormDrawer, formDrawerApi] = useVbenDrawer({
   connectedComponent: ActionForm,
@@ -49,7 +49,10 @@ const [Modal, modalApi] = useVbenModal({
     modalApi.close();
   },
   onOpenChange: async (isOpen: boolean) => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      edit.clear();
+      return;
+    }
     await nextTick();
     await gridApi.query();
   },
@@ -64,7 +67,7 @@ const gridOptions: VxeGridProps<ActionGridRow> = {
   height: 'auto',
   keepSource: true,
   proxyConfig: {
-    autoLoad: true,
+    autoLoad: false,
     response: {
       result: 'records',
       total: 'total',
@@ -73,18 +76,22 @@ const gridOptions: VxeGridProps<ActionGridRow> = {
     ajax: {
       query: async ({ page, sort }, formValues) => {
         const { deviceId } = modalApi.getData<{ deviceId: IdType }>();
-        const { total, ...result } = await fetchActionPage({
-          page: String(page.currentPage),
-          page_size: String(page.pageSize),
-          device_id: deviceId,
-          sort_by: sort.field || undefined,
-          sort_order:
-            sort.order === 'asc' || sort.order === 'desc'
-              ? sort.order
-              : undefined,
-          name: formValues?.name,
-          command: formValues?.command,
-        });
+        const { total, ...result } = await edit.snapshot(
+          modalApi.getData<{ channelId: IdType }>().channelId,
+          () =>
+            fetchActionPage({
+              page: String(page.currentPage),
+              page_size: String(page.pageSize),
+              device_id: deviceId,
+              sort_by: sort.field || undefined,
+              sort_order:
+                sort.order === 'asc' || sort.order === 'desc'
+                  ? sort.order
+                  : undefined,
+              name: formValues?.name,
+              command: formValues?.command,
+            }),
+        );
         const records = result.records.map(({ id, name, command, inputs }) => ({
           id,
           name,
@@ -102,26 +109,9 @@ const gridOptions: VxeGridProps<ActionGridRow> = {
   toolbarConfig: {
     custom: true,
     export: false,
-    import: true,
+    import: false,
     refresh: true,
     zoom: true,
-  },
-  importConfig: {
-    types: ['xlsx'],
-    remote: true,
-    importMethod: async ({ file }) => {
-      const { deviceId } = modalApi.getData<{ deviceId: IdType }>();
-      const { runImport } = useImportFlow({
-        previewRequest: async (f: File) => importActionPreview(deviceId, f),
-        commitRequest: async (f: File) => importActionCommit(deviceId, f),
-      });
-      await runImport(file as File, {
-        title: $t('page.southward.action.importTitle') as string,
-        onDone: async () => {
-          await gridApi.query();
-        },
-      });
-    },
   },
 };
 
@@ -152,6 +142,10 @@ function onActionClick({ code, row }: OnActionClickParams<ActionGridRow>) {
 }
 
 const handleCreate = () => {
+  if (!edit.begin()) {
+    message.warning(tr('draftLost'));
+    return;
+  }
   const { deviceId, driverId, deviceName } = modalApi.getData<{
     deviceId: IdType;
     deviceName: string;
@@ -173,6 +167,10 @@ const handleCreate = () => {
 };
 
 const handleEdit = (row: ActionGridRow) => {
+  if (!edit.begin()) {
+    message.warning(tr('draftLost'));
+    return;
+  }
   const { deviceId, driverId } = modalApi.getData<{
     deviceId: IdType;
     driverId: IdType;
@@ -192,77 +190,63 @@ const handleEdit = (row: ActionGridRow) => {
 };
 
 const handleDelete = async (row: ActionGridRow) => {
-  confirm({
-    content: $t('common.action.deleteConfirm', {
-      entityType: $t(`entity.${EntityType.ACTION.toLowerCase()}`),
-      name: row.name,
-    }),
-    icon: 'warning',
-    title: $t('common.tips'),
-  })
-    .then(async () => {
-      await handleRequest(
-        () => deleteAction(row.id),
-        async () => {
-          message.success(
-            $t('common.action.deleteSuccessWithName', { name: row.name }),
-          );
-        },
-      );
-      await gridApi.query();
+  const original = edit.current.value;
+  if (!original) {
+    message.warning(tr('draftLost'));
+    return;
+  }
+  if (
+    await edit.stage({
+      original: [original],
+      title: tr('editRemove', { name: row.name }),
+      prepare: (q) => reviewDeleteAction(q, row.id),
     })
-    .catch(() => {});
+  ) {
+    await gridApi.query();
+  }
 };
 
 const handleBatchDelete = async () => {
   const records = gridApi.getCheckboxRecords() as ActionGridRow[];
   if (records.length === 0) {
-    message.warning($t('common.action.selectData') as string);
+    message.warning($t('common.action.selectData'));
     return;
   }
-  confirm({
-    content: $t('common.action.actionBatchDeleteConfirm', {
-      count: records.length,
-    }) as string,
-    icon: 'warning',
-    title: $t('common.tips'),
-  })
-    .then(async () => {
-      const ids = records.map((item) => item.id) as IdType[];
-      await handleRequest(
-        () => batchDeleteAction(ids),
-        async () => {
-          message.success($t('common.action.deleteSuccess') as string);
-        },
-      );
-      await gridApi.query();
+  const original = edit.current.value;
+  if (!original) {
+    message.warning(tr('draftLost'));
+    return;
+  }
+  const ids = records.map((row) => row.id);
+  if (
+    await edit.stage({
+      original: [original],
+      title: tr('editBulk', { count: ids.length }),
+      prepare: (q) => reviewBatchDeleteAction(q, ids),
     })
-    .catch(() => {});
+  )
+    await gridApi.query();
 };
 
 const handleClear = async () => {
-  const { deviceId, deviceName } = modalApi.getData<{
-    deviceId: IdType;
-    deviceName: string;
-  }>();
-
-  confirm({
-    content: $t('common.action.actionClearConfirm', {
-      name: deviceName,
-    }) as string,
-    icon: 'warning',
-    title: $t('common.tips'),
-  })
-    .then(async () => {
-      await handleRequest(
-        () => clearActionByDevice(deviceId),
-        async () => {
-          message.success($t('common.action.deleteSuccess') as string);
-        },
-      );
-      await gridApi.query();
+  const original = edit.current.value;
+  if (!original) {
+    message.warning(tr('draftLost'));
+    return;
+  }
+  const info = modalApi.getData<{ deviceId: IdType; deviceName?: string }>();
+  const title = tr('editClear', {
+    name: info.deviceName ?? String(info.deviceId),
+    kind: tr('editEntity.actions'),
+  });
+  if (
+    await edit.stage({
+      original: [original],
+      title,
+      prepare: (q) => reviewClearActionByDevice(q, info.deviceId),
     })
-    .catch(() => {});
+  )
+    await gridApi.query();
 };
 
 const handleFormSubmit = async (
@@ -271,30 +255,53 @@ const handleFormSubmit = async (
   values: ActionInfo,
 ) => {
   const payload = actionCreateRequest(values);
-  await (type === FormOpenType.CREATE
-    ? handleRequest(
-        () => createAction(payload),
-        async () => {
-          formDrawerApi.close();
-          message.success($t('common.action.createSuccess'));
-          await gridApi.query();
-        },
-      )
-    : handleRequest(
-        () => updateAction({ ...payload, id: Number(id) }),
-        async () => {
-          formDrawerApi.close();
-          message.success($t('common.action.updateSuccess'));
-          await gridApi.query();
-        },
-      ));
+  const original = edit.editing.value;
+  if (!original) {
+    message.warning(tr('draftLost'));
+    return;
+  }
+  const create = type === FormOpenType.CREATE;
+  const result = await edit.stage({
+    original: [original],
+    title: tr(create ? 'editAdd' : 'editReplace', { name: payload.name }),
+    prepare: (q) =>
+      create
+        ? reviewCreateAction(q, payload)
+        : reviewUpdateAction(q, { ...payload, id: Number(id) }),
+  });
+  if (result) {
+    formDrawerApi.close();
+    await gridApi.query();
+  }
 };
+function selectWorkbook() {
+  const { deviceId } = modalApi.getData<{ deviceId: IdType }>();
+  edit.workbook({
+    title: $t('page.southward.action.importTitle'),
+    preview: (file) => importActionPreview(deviceId, file),
+    review: (query, file) => reviewImportAction(query, deviceId, file),
+    refresh: async () => {
+      await gridApi.query();
+    },
+  });
+}
 </script>
 
 <template>
   <Modal>
     <Page auto-content-height>
       <Grid>
+        <template #toolbar-tools>
+          <Button
+            data-testid="import-action-list"
+            :loading="edit.importing.value"
+            :aria-label="$t('page.southward.action.importTitle')"
+            @click="selectWorkbook"
+          >
+            <i class="vxe-icon-upload" aria-hidden="true"></i>
+            {{ $t('page.southward.action.importTitle') }}
+          </Button>
+        </template>
         <template #toolbar-actions>
           <Button class="mr-2" type="primary" @click="handleCreate">
             <span>{{

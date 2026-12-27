@@ -1,10 +1,13 @@
 import type { ActionCreateRequest } from '../../src/api/generated/action-create-request';
 import type { ActionCreateView } from '../../src/api/generated/action-create-view';
 
+import { reviewed } from './commissioning-edit';
+
 export const input: ActionCreateRequest = {
   device_id: 7,
   name: 'Switch',
   command: 'switch',
+  target: { kind: 'parameters' },
   inputs: [
     {
       name: 'Enabled',
@@ -15,4 +18,4 @@ export const input: ActionCreateRequest = {
     },
   ],
 };
-export const written: ActionCreateView = true;
+export const written: ActionCreateView = reviewed;

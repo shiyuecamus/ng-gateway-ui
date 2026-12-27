@@ -1,5 +1,5 @@
 /**
- * Types for import preview and commit results.
+ * Validation diagnostics from the workbook preview.
  * These should mirror backend WebResponse.data payloads.
  */
 export type ImportPreviewError = {
@@ -22,9 +22,4 @@ export type ImportPreview = {
   valid: number;
   /** Rows with warnings that may still be importable */
   warn: number;
-};
-
-export type CommitResult = ImportPreview & {
-  /** Actually inserted rows after commit */
-  inserted: number;
 };

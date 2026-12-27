@@ -8,7 +8,13 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { expect } from '@playwright/test';
 
 import { channelCreateRequest } from '../../src/api/core/channel-update';
-import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
+import {
+  api,
+  initializeAdmin,
+  installNativeArtifact,
+  publishFixture,
+  test,
+} from './gateway';
 
 const peerBinary = process.env.NG_IEC61850_PEER_BIN;
 const peerSource = process.env.NG_IEC61850_PEER_SOURCE;
@@ -79,7 +85,7 @@ test('IEC parameter Write uses durable control authority and appears in operator
     expect(driver).toBeTruthy();
 
     expect(
-      await api(
+      await publishFixture(
         request,
         gateway,
         token,
@@ -110,7 +116,7 @@ test('IEC parameter Write uses durable control authority and appears in operator
           },
         }),
       ),
-    ).toBe(true);
+    ).toHaveProperty('change_id');
     const channels = await api(request, gateway, token, 'GET', '/channel/list');
     const channel = channels.find(
       (candidate: { name: string }) =>
@@ -118,13 +124,13 @@ test('IEC parameter Write uses durable control authority and appears in operator
     );
     expect(channel).toBeTruthy();
     expect(
-      await api(request, gateway, token, 'POST', '/device', {
+      await publishFixture(request, gateway, token, 'POST', '/device', {
         channel_id: channel.id,
         device_name: 'IEC parameter IED',
         device_type: 'independent-peer',
         driver_config: { logicalDevice: 'SampleIEDDevice1' },
       }),
-    ).toBe(true);
+    ).toHaveProperty('change_id');
     const devices = await api(
       request,
       gateway,
@@ -149,7 +155,7 @@ test('IEC parameter Write uses durable control authority and appears in operator
       transform_negate: false,
     };
     expect(
-      await api(request, gateway, token, 'POST', '/point', {
+      await publishFixture(request, gateway, token, 'POST', '/point', {
         ...pointBase,
         name: 'Setpoint observation',
         key: 'setpoint-read',
@@ -164,9 +170,9 @@ test('IEC parameter Write uses durable control authority and appears in operator
           },
         },
       }),
-    ).toBe(true);
+    ).toHaveProperty('change_id');
     expect(
-      await api(request, gateway, token, 'POST', '/point', {
+      await publishFixture(request, gateway, token, 'POST', '/point', {
         ...pointBase,
         name: 'Setpoint write',
         key: 'setpoint-write',
@@ -180,7 +186,7 @@ test('IEC parameter Write uses durable control authority and appears in operator
           },
         },
       }),
-    ).toBe(true);
+    ).toHaveProperty('change_id');
     const points = await api(request, gateway, token, 'GET', '/point/list');
     const point = points.find(
       (candidate: { key: string }) => candidate.key === 'setpoint-write',
@@ -263,20 +269,21 @@ test('IEC parameter Write uses durable control authority and appears in operator
 
     const key = randomUUID();
     const intent = {
-      expectedChannelId: channel.id,
-      expectedDeviceId: device.id,
-      expectedConfigurationRevision: active.configuration.applied_revision,
-      pointId: point.id,
-      value: 123,
-      idempotencyKey: key,
-      timeoutMs: 3000,
+      operation: 'point_write',
+      expected_channel_id: channel.id,
+      expected_device_id: device.id,
+      expected_configuration_revision: active.configuration.applied_revision,
+      target_id: point.id,
+      input: 123,
+      idempotency_key: key,
+      timeout_ms: 3000,
     };
     const accepted = await api(
       request,
       gateway,
       token,
       'POST',
-      '/point/write',
+      '/control/operations',
       intent,
     );
     await expect
@@ -299,17 +306,20 @@ test('IEC parameter Write uses durable control authority and appears in operator
       gateway,
       token,
       'POST',
-      '/point/write',
+      '/control/operations',
       intent,
     );
     expect(retry.operation_id).toBe(accepted.operation_id);
-    const conflict = await request.post(`${gateway.origin}/api/point/write`, {
-      headers: {
-        'X-Gateway-Contract': 'boot',
-        Authorization: `Bearer ${token}`,
+    const conflict = await request.post(
+      `${gateway.origin}/api/control/operations`,
+      {
+        headers: {
+          'X-Gateway-Contract': 'boot',
+          Authorization: `Bearer ${token}`,
+        },
+        data: { ...intent, input: 124 },
       },
-      data: { ...intent, value: 124 },
-    });
+    );
     expect(conflict.status()).toBe(409);
     const history = await api(
       request,
@@ -332,7 +342,7 @@ test('IEC parameter Write uses durable control authority and appears in operator
     await page.getByPlaceholder('密码', { exact: true }).fill(password);
     await page.getByRole('button', { name: 'login', exact: true }).click();
     await expect(page).toHaveURL(/\/home/);
-    await page.goto(`${gateway.origin}/#/maintenance/action-debug`);
+    await page.goto(`${gateway.origin}/#/maintenance/device-operations`);
     await expect(page.getByText('操作历史与未决记录')).toBeVisible();
   } finally {
     if (peer.exitCode === null && peer.signalCode === null) {

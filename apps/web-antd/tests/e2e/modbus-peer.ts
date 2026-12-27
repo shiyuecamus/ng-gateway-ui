@@ -60,16 +60,21 @@ export function startNativePeer(binary: string) {
   };
 }
 
-/** Relay every request unchanged. Only a complete libmodbus FC06 reply can trigger a fault. */
+/** Relay every request unchanged. Intervene only on the selected complete
+ * FC06 reply or on a separately armed single-word FC03 retirement barrier. */
 export async function withholdWriteAcknowledgement(
   peerPort: number,
   policy: 'hold' | { address: number; value: number },
 ) {
   const sockets = new Set<Socket>();
   let withheld = 0;
+  let holding = false;
+  let heldReads = 0;
+  let connections = 0;
   let recoveredWord: number | undefined;
   let failure: Error | undefined;
   const server = createServer((client) => {
+    connections++;
     const upstream = createConnection(peerPort, '127.0.0.1');
     sockets.add(client);
     sockets.add(upstream);
@@ -98,6 +103,17 @@ export async function withholdWriteAcknowledgement(
         if (pending.length < length) return;
         const frame = pending.subarray(0, length);
         pending = pending.subarray(length);
+        if (
+          holding &&
+          frame.length === 11 &&
+          frame[6] === 1 &&
+          frame[7] === 3 &&
+          frame[8] === 2
+        ) {
+          holding = false;
+          heldReads++;
+          continue;
+        }
         // The actual native library has completed its register mutation here.
         if (frame[7] === 6 && frame.length === 12 && frame[6] === 1) {
           if (policy === 'hold') {
@@ -135,6 +151,12 @@ export async function withholdWriteAcknowledgement(
   return {
     port: bound.port,
     withheld: () => withheld,
+    connections: () => connections,
+    holdRead() {
+      if (holding) throw new Error('An original read is already pending');
+      holding = true;
+    },
+    heldReads: () => heldReads,
     recoveredWord: () => recoveredWord,
     async stop() {
       const closed = once(server, 'close');

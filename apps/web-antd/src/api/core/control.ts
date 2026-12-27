@@ -9,8 +9,17 @@ import type {
   JsonValue,
 } from '#/api/generated/control-reconcile-request';
 import type { ControlReconcileView } from '#/api/generated/control-reconcile-view';
+import type { ControlSubmitRequest } from '#/api/generated/control-submit-request';
+import type { ControlSubmitView } from '#/api/generated/control-submit-view';
 
 import { requestClient } from '#/api/request';
+
+/** Explicit operator commands keep the original idempotency and target revision. */
+export function submitControl(command: ControlSubmitRequest) {
+  return requestClient.post<ControlSubmitView>('/control/operations', command, {
+    timeout: Math.max(20_000, (command.timeout_ms ?? 5000) + 5000),
+  });
+}
 
 export function cancelControl(
   operationId: string,

@@ -29,41 +29,17 @@ These fields participate in UA's application description and certificate/trust c
 
 :::
 
-#### 2.1.3 `auth.kind` (Authentication Mode)
+#### 2.1.3 User authentication
 
-- **anonymous**: Anonymous (Most common)
-- **userPassword**: Username and Password
-- **issuedToken**: Issued Token (Token string)
-- **certificate**: Certificate mode (`privateKey` + `certificate`)
+Anonymous access carries no credential. For username/password, issued tokens and user certificates choose the appropriate `auth.kind` and a provisioned `auth.credentialRef`. [Local credential preparation and trust checks](./security) describes the protected file, deployment permissions and certificate roles.
 
-::: warning Note
+#### 2.1.4 Endpoint security
 
-Certificate content is usually stored as PEM string.
+Check the exact URL, server URI and pinned server certificate. User credentials require SignAndEncrypt.
 
-:::
+#### 2.1.5 Collection mode
 
-#### 2.1.4 Security Policy & Security Mode
-
-- **`securityPolicy`**: e.g., None / Basic256Sha256 / Aes256Sha256RsaPss ...
-- **`securityMode`**: None / Sign / SignAndEncrypt
-
-::: tip Best Practice
-
-- Production environment recommends at least `Sign`, preferably `SignAndEncrypt`.
-- If Server only opens certain policy/mode combinations, please align with Server's endpoint configuration.
-
-:::
-
-#### 2.1.5 Collection Mode: `readMode`
-
-- **Subscribe**: Driver creates Subscription + MonitoredItems, Server pushes changes (Recommended).
-- **Read**: Active Read by collection period (Suitable for few points or Server does not support subscription/limits subscription).
-
-::: warning Note
-
-Subscribe mode is more "Event Driven", more efficient for high-frequency changing points, but pay attention to subscription batch and keep-alive parameters.
-
-:::
+Select reporting for monitored items or polling to read on the channel period. The configured sampling interval, publishing interval and monitored queue depth are requests. Check the revised values and overflow evidence under load.
 
 #### 2.1.6 Session & Keep-Alive Parameters
 

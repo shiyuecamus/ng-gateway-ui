@@ -3,7 +3,8 @@ import type { APIRequestContext, Page } from '@playwright/test';
 import type { Gateway } from './gateway';
 
 import { Buffer } from 'node:buffer';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { appendFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import process from 'node:process';
@@ -16,8 +17,22 @@ import {
   channelFormPolicy,
   channelUpdateRequest,
 } from '../../src/api/core/channel-update';
-import { api, initializeAdmin, installNativeArtifact, test } from './gateway';
+import { openIecDraft } from './commissioning-workspace';
+import {
+  api,
+  currentProposal,
+  initializeAdmin,
+  installNativeArtifact,
+  publishFixture,
+  test,
+} from './gateway';
 import { tlsFixture, tlsMmsPeer } from './iec61850-tls-peer';
+import {
+  acquireMms,
+  reviewIec,
+  stageWorksheet,
+  submitIec,
+} from './mms-association';
 
 const engineering = '/engineering/iec61850';
 const fixturePath = resolve(
@@ -108,6 +123,31 @@ test('MMS mutual TLS preserves real MMS, public identity, immutable rotation, re
   const pki = await tlsFixture(gateway.directory);
   const peer = await tlsMmsPeer(pki.root);
   try {
+    const security = await pki.security('client', 'tls13');
+    const reference = (f: { path: string; sha256: string }) =>
+      `{path=${JSON.stringify(f.path)},sha256="${f.sha256}"}`;
+    await gateway.restart(undefined, () =>
+      appendFileSync(
+        resolve(gateway.directory, 'gateway.toml'),
+        `
+[[general.commissioning.isolated_targets]]
+protocol="iec61850"
+endpoint="127.0.0.1:${peer.port}"
+source_ip="127.0.0.1"
+interface="${process.platform === 'darwin' ? 'lo0' : 'lo'}"
+[general.commissioning.isolated_targets.mms_tls]
+serverName="${security.serverName}"
+clientCertificate=${reference(security.clientCertificate)}
+privateKey=${reference(security.privateKey)}
+trustAnchors=[${security.trustAnchors.map((item) => reference(item)).join(',')}]
+revocationLists=[${security.revocationLists.map((item) => reference(item)).join(',')}]
+revocationIssuers=[${security.revocationIssuers.map((item) => reference(item)).join(',')}]
+versions=["tls13"]
+materialCheckIntervalMs=${security.materialCheckIntervalMs}
+materialTimeoutMs=${security.materialTimeoutMs}
+`,
+      ),
+    );
     const { token, password } = await initializeAdmin(request, gateway);
     await installNativeArtifact(
       request,
@@ -137,7 +177,6 @@ test('MMS mutual TLS preserves real MMS, public identity, immutable rotation, re
     expect(upload.status(), await upload.text()).toBe(201);
     const uploadBody = await upload.json();
     const digest = uploadBody.data.digest;
-    const security = await pki.security('client', 'tls13');
     const target = (attribute: string) => ({
       domain: 'PlantDomain',
       logical_node: 'GGIO1',
@@ -202,8 +241,16 @@ test('MMS mutual TLS preserves real MMS, public identity, immutable rotation, re
     const invalidDraft = structuredClone(draft);
     invalidDraft.channel.connection_config.transport.security.privateKey.sha256 =
       '0'.repeat(64);
+    const untrusted = await api(
+      request,
+      gateway,
+      token,
+      'POST',
+      '/commissioning/drafts',
+      { protocol: 'iec61850', request_id: randomUUID() },
+    );
     const invalidPreview = await request.post(
-      `${gateway.origin}/api${engineering}/assets/${digest}/publication-preview`,
+      `${gateway.origin}/api${engineering}/assets/${digest}/drafts/${untrusted.draft_id}/revisions/1`,
       {
         headers: {
           'X-Gateway-Contract': 'boot',
@@ -215,27 +262,75 @@ test('MMS mutual TLS preserves real MMS, public identity, immutable rotation, re
     expect(invalidPreview.status()).toBe(422);
     expect(await invalidPreview.text()).toMatch(/original bytes changed/i);
     expect(peer.authenticated).toHaveLength(0);
-    const preview = await api(
+    const temporary = channelCreateRequest({
+      name: 'Authorized TLS draft',
+      driverId: drivers[0].id,
+      status: 1,
+      collectionType: 1,
+      period: 1000,
+      reportType: 0,
+      connectionPolicy,
+      driverConfig: draft.channel.connection_config,
+    });
+    const otherProfile = {
+      ...temporary,
+      driver_config: {
+        ...draft.channel.connection_config,
+        transport: {
+          ...draft.channel.connection_config.transport,
+          security: { ...security, versions: ['tls12'] },
+        },
+      },
+    };
+    const different = await api(
       request,
       gateway,
       token,
       'POST',
-      `${engineering}/assets/${digest}/publication-preview`,
-      draft,
+      '/commissioning/drafts',
+      { protocol: 'iec61850', request_id: randomUUID(), channel: otherProfile },
     );
-    const published = await request.post(
-      `${gateway.origin}/api${engineering}/assets/${digest}/publish`,
+    const denied = await request.post(
+      `${gateway.origin}/api/commissioning/drafts/${different.draft_id}/tasks`,
       {
         headers: {
           'X-Gateway-Contract': 'boot',
           Authorization: `Bearer ${token}`,
+          Origin: gateway.origin,
         },
-        data: { proposal: draft, preview_digest: preview.preview_digest },
+        data: {
+          expected_draft_rev: '1',
+          mode: 'connect',
+          endpoint: `127.0.0.1:${peer.port}`,
+          duration_secs: 60,
+        },
       },
     );
-    expect(published.status(), await published.text()).toBe(202);
-    const publishedBody = await published.json();
-    const receipt = publishedBody.data;
+    expect(denied.status(), await denied.text()).toBe(403);
+    expect(peer.authenticated).toHaveLength(0);
+    const { asset } = await acquireMms(
+      request,
+      gateway,
+      token,
+      peer.port,
+      { channel: temporary },
+      ['PlantDomain'],
+    );
+    expect(asset.source.kind).toBe('draft_mms');
+    expect(peer.authenticated).toHaveLength(1);
+    const reviewedDraft = await reviewIec(
+      request,
+      gateway,
+      token,
+      digest,
+      draft,
+    );
+    const receipt = await submitIec(
+      request,
+      gateway,
+      token,
+      reviewedDraft.confirmation,
+    );
     expect(receipt.configuration.state).toBe('active');
     const id = receipt.publication.channel_id;
     const detail = () =>
@@ -256,17 +351,20 @@ test('MMS mutual TLS preserves real MMS, public identity, immutable rotation, re
       return current.configuration?.state;
     };
     await expect.poll(phase).toBe('Connected');
-    const directory = await capability(
-      request,
-      gateway,
-      token,
-      id,
-      '1',
-      'ng:southward:iec61850:mms:directory',
-      { class: 'domains' },
-    );
-    expect(directory.result.kind).toBe('directory');
-    expect(directory.result.names).toContain('PlantDomain');
+    await expect
+      .poll(() =>
+        api(
+          request,
+          gateway,
+          token,
+          'GET',
+          `/commissioning/changes/${receipt.change.change_id}`,
+        ),
+      )
+      .toMatchObject({
+        channels: [{ verification: { qualified: 1, revision: '1' } }],
+      });
+    expect(peer.authenticated).toHaveLength(2);
     const originalDer = await pki.clientDer('client');
     const originalHash = createHash('sha256').update(originalDer).digest('hex');
     expect(peer.authenticated).toContainEqual({
@@ -329,8 +427,7 @@ test('MMS mutual TLS preserves real MMS, public identity, immutable rotation, re
     );
     const labels = locales.southward.channel.engineering;
     const mapping = labels.mapping;
-    await page.getByRole('button', { name: labels.title, exact: true }).click();
-    const engineeringModal = page.getByRole('dialog');
+    const engineeringModal = await openIecDraft(page, gateway, id);
     await engineeringModal
       .locator('input[type=file][accept*=".scd"]')
       .setInputFiles({
@@ -383,13 +480,9 @@ test('MMS mutual TLS preserves real MMS, public identity, immutable rotation, re
     await editor
       .getByRole('tab', { name: mapping.channelTab, exact: true })
       .click();
-    await editor
-      .getByRole('combobox', { name: mapping.target, exact: true })
-      .press('ArrowDown');
-    await page
-      .locator('.ant-select-dropdown:visible')
-      .getByText('mms-mtls', { exact: true })
-      .click();
+    await expect(
+      editor.getByRole('combobox', { name: mapping.target, exact: true }),
+    ).toBeDisabled();
     const securityEditor = editor.getByLabel(mapping.tlsSecurity, {
       exact: true,
     });
@@ -397,19 +490,10 @@ test('MMS mutual TLS preserves real MMS, public identity, immutable rotation, re
     await expect
       .poll(async () => JSON.parse(await securityEditor.inputValue()))
       .toEqual(security);
-    const reviewedResponse = page.waitForResponse(
-      (response) =>
-        response.url().endsWith('/publication-preview') &&
-        response.request().method() === 'POST',
+    const reviewed = await stageWorksheet(page, editor);
+    expect(reviewed.proposal.channel.connection_config.transport).toEqual(
+      draft.channel.connection_config.transport,
     );
-    await editor
-      .getByRole('button', { name: mapping.preview, exact: true })
-      .click();
-    const reviewed = await reviewedResponse;
-    expect(reviewed.status(), await reviewed.text()).toBe(200);
-    expect(
-      reviewed.request().postDataJSON().channel.connection_config.transport,
-    ).toEqual(draft.channel.connection_config.transport);
     await page.screenshot({
       path: test.info().outputPath('mms-engineering-tls-preserved.png'),
       fullPage: true,
@@ -418,13 +502,14 @@ test('MMS mutual TLS preserves real MMS, public identity, immutable rotation, re
 
     const original = await detail();
     const update = async (next: typeof security) =>
-      api(
+      publishFixture(
         request,
         gateway,
         token,
         'PUT',
         '/channel',
         channelUpdateRequest(id, {
+          retainedDriverFields: [],
           name: original.name,
           driverId: original.driver_id,
           collectionType: original.collection_type,
@@ -437,30 +522,34 @@ test('MMS mutual TLS preserves real MMS, public identity, immutable rotation, re
           },
         }),
       );
-    const invalidMaterial = await request.put(`${gateway.origin}/api/channel`, {
-      headers: {
-        'X-Gateway-Contract': 'boot',
-        Authorization: `Bearer ${token}`,
-      },
-      data: channelUpdateRequest(id, {
-        name: original.name,
-        driverId: original.driver_id,
-        collectionType: original.collection_type,
-        period: original.period,
-        reportType: original.report_type,
-        connectionPolicy: channelFormPolicy(original.connection_policy),
-        driverConfig: {
-          ...original.driver_config,
-          transport: {
-            ...original.driver_config.transport,
-            security: {
-              ...security,
-              privateKey: { ...security.privateKey, sha256: '0'.repeat(64) },
+    const invalidMaterial = await request.put(
+      await currentProposal(request, gateway, token, 'channel', id),
+      {
+        headers: {
+          'X-Gateway-Contract': 'boot',
+          Authorization: `Bearer ${token}`,
+        },
+        data: channelUpdateRequest(id, {
+          retainedDriverFields: [],
+          name: original.name,
+          driverId: original.driver_id,
+          collectionType: original.collection_type,
+          period: original.period,
+          reportType: original.report_type,
+          connectionPolicy: channelFormPolicy(original.connection_policy),
+          driverConfig: {
+            ...original.driver_config,
+            transport: {
+              ...original.driver_config.transport,
+              security: {
+                ...security,
+                privateKey: { ...security.privateKey, sha256: '0'.repeat(64) },
+              },
             },
           },
-        },
-      }),
-    });
+        }),
+      },
+    );
     expect(invalidMaterial.status()).toBe(422);
     expect(await invalidMaterial.text()).toMatch(/original bytes changed/i);
     await expect.poll(activeRevision).toEqual(['1', 'Connected']);
@@ -508,24 +597,28 @@ test('MMS mutual TLS preserves real MMS, public identity, immutable rotation, re
     expect(revoked.configuration.applied_revision).toBe('3');
     expect(revoked.configuration.last_error).toMatch(/revok|TLS|certificate/i);
     const acceptedBeforeRollback = peer.authenticated.length;
-    const rollback = await request.put(`${gateway.origin}/api/channel`, {
-      headers: {
-        'X-Gateway-Contract': 'boot',
-        Authorization: `Bearer ${token}`,
-      },
-      data: channelUpdateRequest(id, {
-        name: original.name,
-        driverId: original.driver_id,
-        collectionType: original.collection_type,
-        period: original.period,
-        reportType: original.report_type,
-        connectionPolicy: channelFormPolicy(original.connection_policy),
-        driverConfig: {
-          ...original.driver_config,
-          transport: { ...original.driver_config.transport, security },
+    const rollback = await request.put(
+      await currentProposal(request, gateway, token, 'channel', id),
+      {
+        headers: {
+          'X-Gateway-Contract': 'boot',
+          Authorization: `Bearer ${token}`,
         },
-      }),
-    });
+        data: channelUpdateRequest(id, {
+          retainedDriverFields: [],
+          name: original.name,
+          driverId: original.driver_id,
+          collectionType: original.collection_type,
+          period: original.period,
+          reportType: original.report_type,
+          connectionPolicy: channelFormPolicy(original.connection_policy),
+          driverConfig: {
+            ...original.driver_config,
+            transport: { ...original.driver_config.transport, security },
+          },
+        }),
+      },
+    );
     expect(rollback.status()).toBe(422);
     expect(await rollback.json()).toMatchObject({
       error: 'Unprocessable Entity',
@@ -550,20 +643,64 @@ test('MMS mutual TLS preserves real MMS, public identity, immutable rotation, re
     );
     expect(peer.authenticated).toHaveLength(acceptedBeforeRollback);
     await peer.rotateServer();
-    await update(currentRevocation);
-    await expect.poll(activeRevision).toEqual(['5', 'Connected']);
+    // Only the peer changed. A second identical edit cannot manufacture a revision.
+    const duplicate = await request.put(
+      await currentProposal(request, gateway, token, 'channel', id),
+      {
+        headers: {
+          'X-Gateway-Contract': 'boot',
+          Authorization: `Bearer ${token}`,
+        },
+        data: channelUpdateRequest(id, {
+          retainedDriverFields: [],
+          name: refusedAfterRestart.name,
+          driverId: refusedAfterRestart.driver_id,
+          collectionType: refusedAfterRestart.collection_type,
+          period: refusedAfterRestart.period,
+          reportType: refusedAfterRestart.report_type,
+          connectionPolicy: channelFormPolicy(
+            refusedAfterRestart.connection_policy,
+          ),
+          driverConfig: refusedAfterRestart.driver_config,
+        }),
+      },
+    );
+    expect(duplicate.status()).toBe(409);
+    expect(await duplicate.json()).toMatchObject({
+      error: 'ConfigurationUnchanged',
+    });
+    expect(peer.authenticated).toHaveLength(acceptedBeforeRollback);
+    await api(request, gateway, token, 'POST', `/channel/${id}/activate`, {
+      expectedRevision: '4',
+    });
+    await expect.poll(activeRevision).toEqual(['4', 'Connected']);
     await gateway.restart();
-    await expect.poll(activeRevision).toEqual(['5', 'Connected']);
+    await expect.poll(activeRevision).toEqual(['4', 'Connected']);
     const resumed = await capability(
       request,
       gateway,
       token,
       id,
-      '5',
-      'ng:southward:iec61850:mms:directory',
-      { class: 'domains' },
+      '4',
+      'ng:southward:iec61850:tls-identity:boot',
+      null,
     );
-    expect(resumed.result.names).toContain('PlantDomain');
+    expect(resumed.mode).toBe('tls');
+    // Revision three restored the original client before the server was rotated.
+    expect(resumed.client_certificate_sha256).toBe(originalHash);
+    expect(resumed.client_certificate_sha256).not.toBe(rotatedHash);
+    expect(peer.authenticated.at(-1)).toEqual({
+      fingerprint: originalHash,
+      protocol: 'TLSv1.3',
+    });
+    const saved = await api(
+      request,
+      gateway,
+      token,
+      'GET',
+      `${engineering}/assets/${asset.digest}/preview?limit=1`,
+    );
+    expect(saved.servers[0].logical_device_count).toBeGreaterThan(0);
     const restarted = await detail();
     expect(restarted.driver_config.transport.kind).toBe('tls');
     await writeFile(
@@ -719,27 +856,19 @@ test('MMS TLS report GI becomes Current and a newer durable CRL retires the acti
         },
       },
     };
-    const preview = await api(
+    const reviewedDraft = await reviewIec(
       request,
       gateway,
       token,
-      'POST',
-      `${engineering}/assets/${digest}/publication-preview`,
+      digest,
       draft,
     );
-    const published = await request.post(
-      `${gateway.origin}/api${engineering}/assets/${digest}/publish`,
-      {
-        headers: {
-          'X-Gateway-Contract': 'boot',
-          Authorization: `Bearer ${token}`,
-        },
-        data: { proposal: draft, preview_digest: preview.preview_digest },
-      },
+    const receipt = await submitIec(
+      request,
+      gateway,
+      token,
+      reviewedDraft.confirmation,
     );
-    expect(published.status(), await published.text()).toBe(202);
-    const publishedBody = await published.json();
-    const receipt = publishedBody.data;
     expect(receipt.configuration.state).toBe('active');
     const id = receipt.publication.channel_id;
     const devices = await api(
@@ -917,7 +1046,7 @@ test('MMS TLS report GI becomes Current and a newer durable CRL retires the acti
       association,
       transport: { kind: 'tls', host: '127.0.0.1', port: peer.port, security },
     };
-    await api(
+    await publishFixture(
       request,
       gateway,
       token,
@@ -945,23 +1074,31 @@ test('MMS TLS report GI becomes Current and a newer durable CRL retires the acti
         channel.name === 'revocation-witness',
     );
     expect(witness).toBeTruthy();
-    await api(request, gateway, token, 'PUT', '/channel/change-status', {
-      id: witness.id,
-      status: 1,
-    });
+    await publishFixture(
+      request,
+      gateway,
+      token,
+      'PUT',
+      '/channel/change-status',
+      {
+        id: witness.id,
+        status: 1,
+      },
+    );
     await pki.revokeServer();
     const currentRevocation = await pki.security(
       'rotated-client',
       'tls13',
       'revoked.crl',
     );
-    await api(
+    await publishFixture(
       request,
       gateway,
       token,
       'PUT',
       '/channel',
       channelUpdateRequest(witness.id, {
+        retainedDriverFields: [],
         name: 'revocation-witness',
         driverId: drivers[0].id,
         collectionType: 1,
@@ -1005,10 +1142,17 @@ test('MMS TLS report GI becomes Current and a newer durable CRL retires the acti
       }),
     ).toBeVisible();
     // Connecting now journals the signed generation despite the peer's certificate rejection.
-    await api(request, gateway, token, 'PUT', '/channel/change-status', {
-      id: witness.id,
-      status: 0,
-    });
+    await publishFixture(
+      request,
+      gateway,
+      token,
+      'PUT',
+      '/channel/change-status',
+      {
+        id: witness.id,
+        status: 0,
+      },
+    );
     await expect
       .poll(async () => {
         const current = await api(

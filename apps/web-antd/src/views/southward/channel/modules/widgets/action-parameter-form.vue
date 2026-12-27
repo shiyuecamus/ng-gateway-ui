@@ -1,9 +1,10 @@
 <script lang="ts" setup>
-import type { ActionInfo, Recordable } from '@vben/types';
+import type { Recordable } from '@vben/types';
 
 import type { VbenFormSchema } from '#/adapter/form';
+import type { ActionInfo } from '#/api/core/action-configuration';
 
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, ref, shallowRef, watch } from 'vue';
 
 import { useVbenDrawer } from '@vben/common-ui';
 import { FormOpenType } from '@vben/constants';
@@ -32,8 +33,8 @@ const emit = defineEmits<{
 
 const formType = ref<FormOpenType>(FormOpenType.CREATE);
 const editingIndex = ref<null | number>(null);
-const driverSchemasRef = ref<VbenFormSchema[]>([]);
-const parameterRef = ref<ActionParameter | null>(null);
+const driverSchemasRef = shallowRef<VbenFormSchema[]>([]);
+const parameterRef = shallowRef<ActionParameter | null>(null);
 
 const hasDriverSchema = computed(() => driverSchemasRef.value.length > 0);
 

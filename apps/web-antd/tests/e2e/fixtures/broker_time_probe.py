@@ -1,6 +1,7 @@
 """Read real broker records with independently implemented, pinned clients."""
 
 import argparse
+import hashlib
 import importlib.metadata
 import json
 import logging
@@ -30,6 +31,7 @@ def main():
     parser.add_argument("url")
     parser.add_argument("freshness", choices=("current", "stale"))
     parser.add_argument("topics", nargs="+")
+    parser.add_argument("--commissioning-after-ms", type=int)
     args = parser.parse_args()
     if not sys.flags.isolated or not sys.dont_write_bytecode or sys.prefix == sys.base_prefix:
         raise RuntimeError("The independent peer requires an isolated -I -B virtual environment")
@@ -55,11 +57,19 @@ def main():
         if len(records) >= 512 or byte_count > 2 * 1024 * 1024:
             raise RuntimeError("Independent consumer exceeded its evidence budget")
         body = json.loads(payload)
+        if args.commissioning_after_ms is not None:
+            extra["payloadSha256"] = hashlib.sha256(payload).hexdigest()
         records.append(dict(topic=topic, body=body, properties=properties,
                             key=key, brokerTimeMs=timestamp,
                             observedAtMs=time.time_ns() // 1_000_000, **extra))
+        if args.commissioning_after_ms is not None:
+            point = "setpoint"
+            if timestamp < args.commissioning_after_ms:
+                return
+        else:
+            point = "steady-value"
         if any(sample.get("freshness") == args.freshness
-               and sample.get("pointKey") == "steady-value"
+               and sample.get("pointKey") == point
                for sample in samples(body)):
             matched.add(topic)
 

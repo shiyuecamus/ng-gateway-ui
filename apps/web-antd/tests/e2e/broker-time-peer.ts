@@ -17,6 +17,84 @@ import { expect, test } from '@playwright/test';
 import { api, installNativeArtifact } from './gateway';
 import { probeReference } from './reference-peer';
 
+/** Runtime and aggregate meters taken on the same disposable installation.
+ * Keep this independent of response compression when diagnosing a refused stream. */
+async function lifecycle(
+  request: APIRequestContext,
+  gateway: Gateway,
+  token: string,
+) {
+  const response = await request.get(`${gateway.origin}/api/system/lifecycle`, {
+    headers: {
+      'X-Gateway-Contract': 'boot',
+      'Accept-Encoding': 'identity',
+      Authorization: `Bearer ${token}`,
+      Origin: gateway.origin,
+    },
+  });
+  expect(response.status()).toBe(200);
+  const { data } = await response.json();
+  return {
+    aggregate: data.managed_bytes_used,
+    aggregateLimit: data.managed_bytes_limit,
+    runtime: data.runtime_bytes_used,
+    runtimeLimit: data.runtime_bytes_limit,
+  };
+}
+
+async function admittedPlugins(
+  request: APIRequestContext,
+  gateway: Gateway,
+  token: string,
+  stage: Broker,
+) {
+  const before = await lifecycle(request, gateway, token);
+  try {
+    return await api(request, gateway, token, 'GET', '/plugin/list');
+  } catch (error) {
+    const responses = [];
+    for (const coding of ['identity', 'gzip', 'br']) {
+      try {
+        const response = await request.get(
+          `${gateway.origin}/api/plugin/list`,
+          {
+            headers: {
+              'X-Gateway-Contract': 'boot',
+              'Accept-Encoding': coding,
+              Authorization: `Bearer ${token}`,
+              Origin: gateway.origin,
+            },
+          },
+        );
+        const bytes = await response.body();
+        responses.push({
+          coding,
+          code: response.status(),
+          bytes: bytes.length,
+        });
+      } catch (error_) {
+        responses.push({
+          coding,
+          error: error_ instanceof Error ? error_.name : 'request failed',
+        });
+      }
+    }
+    const after = await lifecycle(request, gateway, token);
+    throw new Error(
+      JSON.stringify({
+        stage,
+        before,
+        responses,
+        after,
+        failure:
+          error instanceof Error
+            ? error.message.split('\n')[0]
+            : 'request failed',
+      }),
+    );
+  }
+}
+
 type Broker = 'kafka' | 'pulsar';
 type Format = 'envelope_json' | 'kv' | 'mapped_json' | 'timeseries_rows';
 type Sample = NorthwardSample & { ts_ms?: number };
@@ -28,6 +106,7 @@ interface RecordEvidence {
   messageId?: string;
   offset?: number;
   partition?: number;
+  payloadSha256?: string;
   brokerTimeMs: number;
   key: string;
   observedAtMs: number;
@@ -138,17 +217,20 @@ export class BrokerTimePeers {
   ) {}
 
   static fromEnvironment(
-    protocol: 'iec104' | 'modbus',
+    protocol: 'commissioning' | 'iec104' | 'modbus',
   ): BrokerTimePeers | undefined {
+    const topic = {
+      commissioning: process.env.NG_COMMISSIONING_TOPIC_ID,
+      modbus: process.env.NG_TIME_MODBUS_TOPIC_ID,
+      iec104: process.env.NG_TIME_IEC104_TOPIC_ID,
+    }[protocol];
     const settings = [
       process.env.NG_TIME_BROKER_PYTHON,
       process.env.NG_TIME_KAFKA_BOOTSTRAP,
       process.env.NG_TIME_KAFKA_CONTAINER,
       process.env.NG_TIME_PULSAR_URL,
       process.env.NG_TIME_PULSAR_CONTAINER,
-      protocol === 'modbus'
-        ? process.env.NG_TIME_MODBUS_TOPIC_ID
-        : process.env.NG_TIME_IEC104_TOPIC_ID,
+      topic,
       process.env.NG_TIME_BROKER_OWNER,
     ];
     if (settings.every((value) => !value)) return;
@@ -178,6 +260,74 @@ export class BrokerTimePeers {
     });
   }
 
+  /** Compare independent bytes and physical coordinates for the exact committed windows. */
+  async commissioned(
+    after: number,
+    outputs: {
+      payload_sha256: string;
+      position: {
+        message_id?: { entry: string; ledger: string };
+        offset?: string;
+        partition?: number;
+      };
+      state: string;
+      topic: string;
+    }[],
+  ) {
+    for (const broker of ['kafka', 'pulsar'] as const) {
+      const topics = this.topics[broker];
+      const result = await probeReference(
+        broker,
+        this.python,
+        resolve(import.meta.dirname, 'fixtures/broker_time_probe.py'),
+        [
+          broker,
+          this.connections[broker].url,
+          'current',
+          ...topics.keys(),
+          '--commissioning-after-ms',
+          String(after),
+        ],
+      );
+      const evidence = JSON.parse(result.stdout) as ProbeEvidence;
+      validateTransport(evidence, broker, [...topics.keys()]);
+      for (const [topic, format] of topics) {
+        const output = outputs.find((entry) => entry.topic === topic);
+        if (!output) throw new Error(`Missing confirmed output for ${topic}`);
+        const candidates = evidence.records.filter(
+          (r) => r.topic === topic && r.payloadSha256 === output.payload_sha256,
+        );
+        expect(
+          candidates,
+          `No unique original record for ${topic}`,
+        ).toHaveLength(1);
+        const original = candidates[0];
+        if (!original) throw new Error('Missing record');
+        if (broker === 'kafka') {
+          expect(String(original.offset)).toBe(output.position.offset);
+          expect(original.partition).toBe(output.position.partition);
+        } else {
+          const id = output.position.message_id;
+          if (!id) throw new Error('Missing broker-assigned message ID');
+          expect(original.messageId).toContain(`${id.ledger},${id.entry},`);
+        }
+        expect(
+          canonicalSamples(original.body).some(
+            (s) => s.value === 29 && s.freshness === 'current',
+          ),
+        ).toBe(true);
+        if (format === 'mapped_json') {
+          expect(output.state).toBe('canonical_only_mapping_unverified');
+          expect(original.body).toMatchObject({
+            mapped: { sourceTime: '1999-01-01T00:00:00Z' },
+          });
+        } else {
+          expect(output.state).toBe('encoded_sample');
+        }
+      }
+    }
+  }
+
   /** Every codec is exercised through an actual separately installed native app. */
   async install(
     request: APIRequestContext,
@@ -194,7 +344,7 @@ export class BrokerTimePeers {
         'plugin',
         `ng_plugin_${broker}`,
       );
-      const plugins = await api(request, gateway, token, 'GET', '/plugin/list');
+      const plugins = await admittedPlugins(request, gateway, token, broker);
       const plugin = plugins.find(
         (item: { pluginType: string }) => item.pluginType === broker,
       );

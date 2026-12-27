@@ -1,4 +1,4 @@
-import type { ActionDebugRequest, IdType } from '@vben/types';
+import type { IdType } from '@vben/types';
 
 import type { ActionCreateRequest } from '#/api/generated/action-create-request';
 import type { ActionCreateView } from '#/api/generated/action-create-view';
@@ -9,7 +9,8 @@ import type { ActionPageRequest } from '#/api/generated/action-page-request';
 import type { ActionPageView } from '#/api/generated/action-page-view';
 import type { ActionUpdateRequest } from '#/api/generated/action-update-request';
 import type { ActionUpdateView } from '#/api/generated/action-update-view';
-import type { ControlOperationView } from '#/api/generated/control-detail-view';
+import type { CommissioningEditRequest } from '#/api/generated/commissioning-edit-request';
+import type { CommissioningEditView } from '#/api/generated/commissioning-edit-view';
 
 import { requestClient } from '#/api/request';
 
@@ -20,36 +21,47 @@ export namespace ActionApi {
   export const page = `${base}/page`;
   export const getById = (id: IdType) => `${base}/detail/${id}`;
   export const deleteById = (id: IdType) => `${base}/${id}`;
-  export const debug = (id: IdType) => `${base}/${id}/debug`;
   export const byDevice = (deviceId: IdType) => `${base}/by-device/${deviceId}`;
   export const batchDelete = `${base}/batch-delete`;
   export const clear = `${base}/clear`;
 }
 
-export async function fetchActionPage(params: ActionPageRequest) {
-  return requestClient.get<ActionPageView>(ActionApi.page, { params });
+export async function fetchActionPage(
+  params: ActionPageRequest,
+  signal?: AbortSignal,
+) {
+  return requestClient.get<ActionPageView>(ActionApi.page, { params, signal });
 }
 
-export async function createAction(data: ActionCreateRequest) {
-  return requestClient.post<ActionCreateView>(ActionApi.base, data);
+export async function reviewCreateAction(
+  params: CommissioningEditRequest,
+  data: ActionCreateRequest,
+) {
+  return requestClient.post<ActionCreateView>(ActionApi.base, data, { params });
 }
 
-export async function updateAction(data: ActionUpdateRequest) {
-  return requestClient.put<ActionUpdateView>(ActionApi.base, data);
+export async function reviewUpdateAction(
+  params: CommissioningEditRequest,
+  data: ActionUpdateRequest,
+) {
+  return requestClient.put<ActionUpdateView>(ActionApi.base, data, { params });
 }
 
-export async function deleteAction(id: IdType) {
-  return requestClient.delete(ActionApi.deleteById(id));
+export async function reviewDeleteAction(
+  params: CommissioningEditRequest,
+  id: IdType,
+) {
+  return requestClient.delete<CommissioningEditView>(ActionApi.deleteById(id), {
+    params,
+  });
 }
 
-export async function getActionById(id: IdType) {
+export async function getActionById(id: IdType, signal?: AbortSignal) {
   return actionForm(
-    await requestClient.get<ActionDetailView>(ActionApi.getById(id)),
+    await requestClient.get<ActionDetailView>(ActionApi.getById(id), {
+      signal,
+    }),
   );
-}
-
-export async function debugAction(id: IdType, data: ActionDebugRequest) {
-  return requestClient.post<ControlOperationView>(ActionApi.debug(id), data);
 }
 
 export async function fetchActionsByDevice(
@@ -63,10 +75,24 @@ export async function fetchActionsByDevice(
   return actions.map((record) => actionForm(record));
 }
 
-export async function batchDeleteAction(ids: IdType[]) {
-  return requestClient.post(ActionApi.batchDelete, { ids });
+export async function reviewBatchDeleteAction(
+  params: CommissioningEditRequest,
+  ids: IdType[],
+) {
+  return requestClient.post<CommissioningEditView>(
+    ActionApi.batchDelete,
+    { ids },
+    { params },
+  );
 }
 
-export async function clearActionByDevice(deviceId: IdType) {
-  return requestClient.post(ActionApi.clear, { device_id: deviceId });
+export async function reviewClearActionByDevice(
+  params: CommissioningEditRequest,
+  deviceId: IdType,
+) {
+  return requestClient.post<CommissioningEditView>(
+    ActionApi.clear,
+    { device_id: deviceId },
+    { params },
+  );
 }
