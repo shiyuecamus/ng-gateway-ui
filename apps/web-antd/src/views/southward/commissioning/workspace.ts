@@ -10,6 +10,7 @@ import type { CommissioningOperationRequest } from '#/api/generated/commissionin
 import type { CommissioningOperationView } from '#/api/generated/commissioning-operation-view';
 import type { CommissioningOptionsView } from '#/api/generated/commissioning-options-view';
 import type { CommissioningReviewView } from '#/api/generated/commissioning-review-view';
+import type { PointDetailView } from '#/api/generated/point-detail-view';
 
 import { inject } from 'vue';
 
@@ -190,4 +191,11 @@ export function useSession() {
   const session = inject(sessionKey);
   if (!session) throw new Error('Missing commissioning workspace');
   return session;
+}
+
+/** Display labels may repeat. Actions always identify the actual stored point. */
+export function pointIdentity(
+  point: Pick<PointDetailView, 'id' | 'key' | 'name'>,
+) {
+  return `${point.name} · ${point.key} · #${point.id}`;
 }

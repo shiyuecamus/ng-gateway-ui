@@ -1,10 +1,10 @@
 import type { Page } from '@playwright/test';
 
+import type { WsMetricsView } from '@vben/types/generated/ws-metrics-view';
 import type {
-  MetricsServerMessage,
   MetricsSnapshotMessage,
   MetricsSubscribeMessage,
-} from '@vben/types';
+} from '@vben/types/metrics';
 
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
@@ -40,7 +40,7 @@ async function readMetrics(
           ticket.protocol,
           ticket.ticket_protocol,
         ]);
-        const subscriptions = [
+        const subscriptions: MetricsSubscribeMessage[] = [
           { type: 'subscribe', scope: 'global', request_id: 'global' },
           {
             type: 'subscribe',
@@ -55,8 +55,10 @@ async function readMetrics(
             id: channelId,
           },
           { type: 'subscribe', scope: 'app', request_id: 'app', id: appId },
-        ] satisfies MetricsSubscribeMessage[];
+        ];
         const snapshots = new Map<string, MetricsSnapshotMessage>();
+        const grants = new Map<string, string>();
+        let sequence = 0n;
         const deadline = setTimeout(() => {
           socket.close();
           reject(new Error('Timed out waiting for all scoped metrics'));
@@ -75,25 +77,75 @@ async function readMetrics(
           }
         });
         socket.addEventListener('message', (event) => {
-          const frame = JSON.parse(event.data) as
-            | MetricsServerMessage
-            | {
-                messages: MetricsServerMessage[];
-                sequence: string;
-                type: 'batch';
-              };
-          if (frame.type !== 'batch') return;
-          for (const message of frame.messages) {
-            if (
-              message.type === 'snapshot' &&
-              message.request_id === message.scope
-            ) {
-              snapshots.set(message.scope, message);
+          try {
+            const frame = JSON.parse(event.data) as
+              | WsMetricsView
+              | {
+                  messages: MetricsSnapshotMessage[];
+                  sequence: string;
+                  type: 'batch';
+                };
+            if (frame.type === 'subscribed') {
+              if (
+                !subscriptions.some(
+                  (s) =>
+                    s.request_id === frame.request_id &&
+                    s.scope === frame.scope &&
+                    (s.id ?? null) === frame.id,
+                ) ||
+                grants.has(frame.request_id)
+              )
+                throw new Error('Unknown metrics grant');
+              grants.set(frame.request_id, frame.subscription_id);
+              return;
             }
+            if (
+              frame.type !== 'batch' ||
+              frame.sequence !== String(sequence + 1n) ||
+              frame.messages.length === 0
+            )
+              throw new Error('Invalid metrics sequence');
+            const scopes = new Set<string>();
+            for (const message of frame.messages) {
+              if (
+                message.type !== 'snapshot' ||
+                message.scope !== message.request_id ||
+                !message.data ||
+                !Number.isSafeInteger(Number(message.ts)) ||
+                grants.get(message.scope) !== message.subscription_id ||
+                !message.transfer_id ||
+                scopes.has(message.scope) ||
+                !subscriptions.some(
+                  (s) =>
+                    s.scope === message.scope &&
+                    s.id === ('id' in message ? message.id : undefined),
+                )
+              ) {
+                throw new Error('Invalid metrics application');
+              }
+              scopes.add(message.scope);
+            }
+            for (const message of frame.messages)
+              snapshots.set(message.scope, message);
+            sequence++;
+            const receipts = frame.messages.map((message) => ({
+              transfer_id: message.transfer_id,
+              part: 0,
+              state: 'applied',
+            }));
+            socket.send(
+              JSON.stringify({
+                type: 'ack',
+                sequence: frame.sequence,
+                receipts,
+              }),
+            );
+          } catch (error) {
+            clearTimeout(deadline);
+            socket.close();
+            reject(error);
+            return;
           }
-          socket.send(
-            JSON.stringify({ type: 'ack', sequence: frame.sequence }),
-          );
           if (snapshots.size === subscriptions.length) {
             clearTimeout(deadline);
             socket.close();
@@ -388,6 +440,7 @@ test('operator views northward and southward public certificates from the real g
     `/channel/detail/${secure.id}`,
   );
   await api(request, gateway, admin, 'POST', `/channel/${secure.id}/activate`, {
+    recovery: 'reconnect',
     expectedRevision: configured.configuration.desired_revision,
   });
   await expect

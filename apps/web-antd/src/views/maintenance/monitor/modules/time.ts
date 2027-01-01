@@ -1,4 +1,4 @@
-import type { MonitorRow } from '@vben/types';
+import type { MonitorRow } from '@vben/types/monitor';
 
 import { $t } from '@vben/locales';
 import { formatDateTime } from '@vben/utils';

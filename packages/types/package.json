@@ -15,6 +15,18 @@
       "types": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./generated/ws-*": {
+      "types": "./src/generated/ws-*.d.ts"
+    },
+    "./monitor": {
+      "types": "./src/monitor.ts"
+    },
+    "./metrics": {
+      "types": "./src/metrics.ts"
+    },
+    "./ws": {
+      "types": "./src/ws.ts"
+    },
     "./global": {
       "types": "./global.d.ts"
     }

@@ -4,6 +4,17 @@
  * A lossless unsigned 64-bit integer on the management wire.
  */
 export type DecimalU64 = string;
+/**
+ * Activation state of a persisted configuration revision.
+ */
+export type ConfigurationStateView =
+  | 'activating'
+  | 'active'
+  | 'blocked'
+  | 'confirming'
+  | 'disabled'
+  | 'failed'
+  | 'pending';
 
 /**
  * A committed transaction and its per-channel outcomes.
@@ -57,7 +68,7 @@ export interface ChannelOutcome {
   /**
    * Activation state.
    */
-  state: null | string;
+  state: ConfigurationStateView | null;
   /**
    * A lossless unsigned 64-bit integer on the management wire.
    */

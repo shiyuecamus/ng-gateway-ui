@@ -6,7 +6,7 @@ import type { AppFormResult } from '../configuration';
 
 import type { AppPageRecord } from '#/api/generated/app-page-view';
 import type { CertificatePreviewView } from '#/api/generated/certificate-view';
-import type { PluginConfigSchemas } from '#/shared/dynamic-schema';
+import type { Node } from '#/shared/dynamic-schema';
 
 import { nextTick, ref } from 'vue';
 
@@ -14,8 +14,6 @@ import { confirm, useVbenDrawer } from '@vben/common-ui';
 import { FormOpenType } from '@vben/constants';
 import { useRequestHandler } from '@vben/hooks';
 import { $t } from '@vben/locales';
-
-import { set } from '@vben-core/shared/utils';
 
 import {
   Alert,
@@ -35,7 +33,7 @@ import { fetchAllPlugins, getAppById } from '#/api/core';
 import { previewCertificate } from '#/api/core/certificate';
 import { fetchPluginSchemasById } from '#/api/core/plugin';
 import {
-  mapPluginConfigSchemasToForm,
+  configurationForm,
   projectActiveConfig,
   sortNodes,
 } from '#/shared/dynamic-schema';
@@ -71,7 +69,7 @@ const persistedFailure = ref<null | Pick<
 >>(null);
 const submissionFeedback = ref<HTMLElement | null>(null);
 const plugins = ref<PluginInfo[]>([]);
-const pluginNodes = ref<PluginConfigSchemas>([]);
+const pluginNodes = ref<Node[]>([]);
 const opcuaSelected = ref(false);
 const certificateInput = ref<HTMLInputElement | null>(null);
 const lastCertificate = ref<CertificatePreviewView | null>(null);
@@ -332,19 +330,16 @@ async function onPluginIdChange(selection: unknown) {
   }
   await handleRequest(
     () => fetchPluginSchemasById(id as unknown as IdType),
-    async (schemas: PluginConfigSchemas) => {
+    async (schemas: Node[]) => {
       await nextTick();
       const sorted = sortNodes(schemas);
       pluginNodes.value = sorted;
-      const formSchemas = mapPluginConfigSchemasToForm(sorted);
+      const { schema: formSchemas, defaults } = configurationForm(
+        sorted,
+        type.value === FormOpenType.CREATE,
+      );
       // Update dynamic schema first, then apply defaults
       pluginConfigFormApi.setState({ schema: formSchemas });
-      const defaults: Record<string, any> = {};
-      for (const item of formSchemas) {
-        if (item && item.fieldName && item.defaultValue !== undefined) {
-          set(defaults, item.fieldName, item.defaultValue);
-        }
-      }
       await pluginConfigFormApi.resetForm({ values: defaults });
     },
   );

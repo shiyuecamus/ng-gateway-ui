@@ -23,6 +23,7 @@ vi.mock('@vben/stores', () => {
 class Socket extends EventTarget {
   static instances: Socket[] = [];
   static readonly OPEN = 1;
+  readonly protocol = 'ng-gateway-stream.v2';
   readyState = 0;
   sent: unknown[] = [];
   constructor(
@@ -49,6 +50,11 @@ class Socket extends EventTarget {
     this.sent.push(JSON.parse(text));
   }
 }
+const receipt = {
+  part: 0,
+  state: 'applied' as const,
+  transfer_id: 'f57867cf-3d4b-4df5-905f-ae5fb52c5d17',
+};
 const scopes: ReturnType<typeof effectScope>[] = [];
 function setup(
   onMessage = vi.fn<(_: { type: string }) => Promise<void> | void>(),
@@ -57,9 +63,20 @@ function setup(
   const scope = effectScope();
   scopes.push(scope);
   const api = scope.run(() =>
-    useGatewayWs<{ type: string }, { type: 'subscribe' }>({
+    useGatewayWs<
+      { label?: string; type: 'snapshot' } | { type: 'subscribed' },
+      { type: 'subscribe' }
+    >({
       endpoint: 'metrics',
-      onMessage,
+      async applyBatch(messages, current) {
+        for (const item of messages) {
+          if (!current()) return null;
+          await onMessage({ type: item.label ?? item.type });
+        }
+        return { receipts: messages.map(() => receipt), baseline: true };
+      },
+      onConnected: vi.fn(),
+      onSubscribed: vi.fn(),
       onDisconnected,
     }),
   );
@@ -83,7 +100,7 @@ beforeEach(() => {
   Socket.instances = [];
   useAccessStore().accessToken = 'fixture';
   mocks.post.mockReset().mockResolvedValue({
-    protocol: 'ng-gateway-boot',
+    protocol: 'ng-gateway-stream.v2',
     ticket_protocol: 'ng-ticket.one',
     expires_in_ms: '30000',
   });
@@ -119,7 +136,9 @@ describe('gateway stream ownership', () => {
     expect(socket.sent).toEqual([]);
     accept?.();
     await settle();
-    expect(socket.sent).toEqual([{ type: 'ack', sequence: '1' }]);
+    expect(socket.sent).toEqual([
+      { type: 'ack', sequence: '1', receipts: [receipt] },
+    ]);
     socket.receive({
       type: 'batch',
       sequence: '3',
@@ -141,7 +160,7 @@ describe('gateway stream ownership', () => {
     api.connect();
     api.disconnect();
     grant?.({
-      protocol: 'ng-gateway-boot',
+      protocol: 'ng-gateway-stream.v2',
       ticket_protocol: 'ng-ticket.late',
       expires_in_ms: '30000',
     });
@@ -151,7 +170,7 @@ describe('gateway stream ownership', () => {
     await settle();
     expect(mocks.post).toHaveBeenCalledTimes(2);
     expect(lastSocket().protocols).toEqual([
-      'ng-gateway-boot',
+      'ng-gateway-stream.v2',
       'ng-ticket.one',
     ]);
   });
@@ -188,7 +207,9 @@ describe('gateway stream ownership', () => {
       messages: [{ type: 'snapshot' }],
     });
     await settle();
-    expect(current.sent).toEqual([{ type: 'ack', sequence: '1' }]);
+    expect(current.sent).toEqual([
+      { type: 'ack', sequence: '1', receipts: [receipt] },
+    ]);
     disconnected.mockClear();
     reject?.(new Error('old consumer failed'));
     await settle();
@@ -216,7 +237,10 @@ describe('gateway stream ownership', () => {
     old.receive({
       type: 'batch',
       sequence: '1',
-      messages: [{ type: 'first' }, { type: 'obsolete' }],
+      messages: [
+        { type: 'snapshot', label: 'first' },
+        { type: 'snapshot', label: 'obsolete' },
+      ],
     });
     api.disconnect();
     api.connect();
@@ -226,7 +250,7 @@ describe('gateway stream ownership', () => {
     current.receive({
       type: 'batch',
       sequence: '1',
-      messages: [{ type: 'current' }],
+      messages: [{ type: 'snapshot', label: 'current' }],
     });
     await settle();
     accept?.();
@@ -236,7 +260,9 @@ describe('gateway stream ownership', () => {
       'current',
     ]);
     expect(old.sent).toEqual([]);
-    expect(current.sent).toEqual([{ type: 'ack', sequence: '1' }]);
+    expect(current.sent).toEqual([
+      { type: 'ack', sequence: '1', receipts: [receipt] },
+    ]);
     expect(api.isConnected.value).toBe(true);
   });
 
@@ -305,5 +331,27 @@ describe('gateway stream ownership', () => {
     expect(socket.readyState).toBe(3);
     await vi.advanceTimersByTimeAsync(60_000);
     expect(mocks.post).toHaveBeenCalledTimes(1);
+  });
+
+  it('backs off across socket opens without an applied baseline and stops on a fixed item limit', async () => {
+    const api = setup();
+    api.connect();
+    await settle();
+    for (const delay of [1000, 2000, 4000, 8000]) {
+      const sock = lastSocket();
+      sock.open();
+      const before = Socket.instances.length;
+      sock.receive({ type: 'error', code: 'snapshot_required' });
+      await vi.advanceTimersByTimeAsync(delay - 1);
+      expect(Socket.instances).toHaveLength(before);
+      await vi.advanceTimersByTimeAsync(252);
+      expect(Socket.instances).toHaveLength(before + 1);
+    }
+    const last = lastSocket();
+    last.open();
+    last.receive({ type: 'error', code: 'stream_item_too_large' });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(lastSocket()).toBe(last);
+    expect(api.lastError.value?.code).toBe('stream_item_too_large');
   });
 });

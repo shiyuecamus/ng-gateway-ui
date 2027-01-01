@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { parseExactJson, stringifyExact } from '#/shared/scalar';
 import {
   listControlIntents,
   loadControlIntent,
@@ -58,4 +59,21 @@ describe('control intent ownership', () => {
     expect(sessionStorage.length).toBe(before);
     expect(listControlIntents('')).toEqual([]);
   });
+});
+
+it('replays the exact initial wire values including the sign bit', () => {
+  const original =
+    '{"values":[-0.0,0.1,12345678901234567168,0.100000001490116119384765625]}';
+  const intent = prepareControlIntent(
+    'user:1',
+    'point:signed',
+    parseExactJson(original),
+  );
+  expect(stringifyExact(intent.request)).toBe(original);
+  expect(
+    stringifyExact(loadControlIntent('user:1', 'point:signed')?.request),
+  ).toBe(original);
+  expect(
+    stringifyExact(prepareControlIntent('user:1', 'point:signed', {}).request),
+  ).toBe(original);
 });

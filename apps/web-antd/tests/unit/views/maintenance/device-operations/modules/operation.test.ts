@@ -97,7 +97,14 @@ function details(id: string) {
         authority_id: `physical-${id}`,
         footprints: [{ kind: 'object', key: `target-${id}` }],
       },
-      target_snapshot: { name: `original-${id}` },
+      target_snapshot: {
+        format: 'resolved-control.1',
+        resolution: {
+          channelName: 'line',
+          deviceName: 'pump',
+          target: { kind: 'point', input: { pointName: `original-${id}` } },
+        },
+      },
       client_request: { value: 7 },
     },
     events: [],

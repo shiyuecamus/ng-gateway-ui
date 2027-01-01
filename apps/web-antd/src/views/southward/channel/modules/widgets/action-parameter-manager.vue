@@ -1,7 +1,7 @@
 <script lang="ts" setup>
-import type { VbenFormSchema } from '#/adapter/form';
 import type { OnActionClickParams } from '#/adapter/vxe-table';
 import type { ActionInfo } from '#/api/core/action-configuration';
+import type { Node } from '#/shared/dynamic-schema';
 
 import { watch } from 'vue';
 
@@ -22,7 +22,7 @@ type ActionParameter = ActionInfo['inputs'][number];
 defineOptions({ name: 'ActionParameterManager' });
 
 const props = defineProps<{
-  driverSchemas: VbenFormSchema[];
+  driverSchemas: Node[];
   parameters: ActionParameter[];
 }>();
 

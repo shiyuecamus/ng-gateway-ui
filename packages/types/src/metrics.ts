@@ -1,17 +1,11 @@
 import type { WsMetricsRequest } from './generated/ws-metrics-request';
 import type { WsMetricsView } from './generated/ws-metrics-view';
-import type { WsErrorMessage, WsPingMessage, WsPongMessage } from './ws';
 
 export type MetricsSubscribeMessage = Extract<
   WsMetricsRequest,
   { type: 'subscribe' }
 >;
 export type MetricsScope = MetricsSubscribeMessage['scope'];
-export type MetricsClientMessage = WsMetricsRequest | WsPingMessage;
-export type MetricsServerMessage =
-  | WsErrorMessage
-  | WsMetricsView
-  | WsPongMessage;
 export type MetricsSnapshotMessage = Extract<
   WsMetricsView,
   { type: 'snapshot' }

@@ -671,6 +671,7 @@ materialTimeoutMs=${security.materialTimeoutMs}
     });
     expect(peer.authenticated).toHaveLength(acceptedBeforeRollback);
     await api(request, gateway, token, 'POST', `/channel/${id}/activate`, {
+      recovery: 'reconnect',
       expectedRevision: '4',
     });
     await expect.poll(activeRevision).toEqual(['4', 'Connected']);
@@ -913,9 +914,12 @@ test('MMS TLS report GI becomes Current and a newer durable CRL retires the acti
     await expect(
       row.getByText(locales.monitor.realtime.quality.good, { exact: true }),
     ).toBeVisible();
-    await page
-      .getByText(locales.monitor.realtime.status.connected, { exact: true })
-      .click();
+    const stream = page.locator('[data-stream-state="synchronized"]');
+    await expect(stream).toHaveText(
+      locales.monitor.realtime.status.synchronized,
+    );
+    await expect(stream).toHaveAttribute('data-stream-version', /^[1-9]\d*$/);
+    await stream.click();
     await expect(page.locator('.ant-select-dropdown:visible')).toHaveCount(0);
     await expect(page.locator('.ant-notification-notice')).toHaveCount(0);
     await row

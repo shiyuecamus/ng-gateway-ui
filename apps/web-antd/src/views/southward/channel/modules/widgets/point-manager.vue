@@ -12,8 +12,9 @@ import { nextTick } from 'vue';
 import { Page, useVbenDrawer, useVbenModal } from '@vben/common-ui';
 import { FormOpenType } from '@vben/constants';
 import { $t } from '@vben/locales';
+import { isEqual } from '@vben/utils';
 
-import { Button, message } from 'ant-design-vue';
+import { Button, message, Popover } from 'ant-design-vue';
 
 import { gridPageTotal } from '#/adapter/page-total';
 import { useVbenVxeGrid } from '#/adapter/vxe-table';
@@ -27,13 +28,16 @@ import {
   reviewUpdatePoint,
 } from '#/api/core/point';
 
-import { tr } from '../../../commissioning/workspace';
+import { pointIdentity, tr } from '../../../commissioning/workspace';
 import { pointSearchFormSchema } from '../schemas/search-form';
 import { usePointColumns } from '../schemas/table-columns';
 import { useGridEdits } from './edits';
 import PointForm from './point-form.vue';
 
 defineOptions({ name: 'PointManager' });
+
+const bindingStyle =
+  'max-h-64 max-w-lg overflow-auto whitespace-pre-wrap break-all';
 
 const edit = useGridEdits();
 
@@ -95,7 +99,16 @@ const gridOptions: VxeGridProps<PointGridRow> = {
               access_mode: formValues?.accessMode,
             }),
         );
-        const records: PointGridRow[] = result.records;
+        const records: PointGridRow[] = result.records.map((row) => ({
+          access_mode: row.access_mode,
+          binding: JSON.stringify(row.driver_config, null, 2),
+          caption: pointIdentity(row),
+          data_type: row.data_type,
+          id: row.id,
+          key: row.key,
+          name: row.name,
+          type: row.type,
+        }));
         return { ...result, records, total: gridPageTotal(total) };
       },
     },
@@ -182,7 +195,7 @@ const handleEdit = (row: PointGridRow) => {
       driverId,
     })
     .setState({
-      title: $t('common.editWithName', { name: row.name }),
+      title: $t('common.editWithName', { name: row.caption }),
     })
     .open();
 };
@@ -196,7 +209,14 @@ const handleDelete = async (row: PointGridRow) => {
   if (
     await edit.stage({
       original: [original],
-      title: tr('editRemove', { name: row.name }),
+      title: tr('editRemove', { name: row.caption }),
+      fields: [
+        {
+          name: tr('pointBinding'),
+          before: row.binding,
+          after: tr('notSet'),
+        },
+      ],
       prepare: (q) => reviewDeletePoint(q, row.id),
     })
   ) {
@@ -220,6 +240,11 @@ const handleBatchDelete = async () => {
     await edit.stage({
       original: [original],
       title: tr('editBulk', { count: ids.length }),
+      fields: records.map((row) => ({
+        name: row.caption,
+        before: row.binding,
+        after: tr('notSet'),
+      })),
       prepare: (q) => reviewBatchDeletePoint(q, ids),
     })
   )
@@ -306,6 +331,13 @@ const handleFormSubmit = async (
         });
       }
     }
+    if (!isEqual(loaded.driver_config, proposed.driver_config)) {
+      fields.push({
+        name: tr('pointBinding'),
+        before: JSON.stringify(loaded.driver_config),
+        after: JSON.stringify(proposed.driver_config),
+      });
+    }
     const fixed = {
       name: 'name',
       key: 'key',
@@ -327,7 +359,11 @@ const handleFormSubmit = async (
   const result = await edit.stage({
     original: [original],
     fields,
-    title: tr(create ? 'editAdd' : 'editReplace', { name: payload.name }),
+    title: tr(create ? 'editAdd' : 'editReplace', {
+      name: create
+        ? [payload.name, payload.key].join(' · ')
+        : pointIdentity(proposed),
+    }),
     prepare: (q) =>
       create ? reviewCreatePoint(q, payload) : reviewUpdatePoint(q, proposed),
   });
@@ -353,6 +389,16 @@ function selectWorkbook() {
   <Modal>
     <Page auto-content-height>
       <Grid>
+        <template #pointBinding="{ row }">
+          <Popover :title="row.caption" trigger="click">
+            <template #content>
+              <pre :class="bindingStyle">{{ row.binding }}</pre>
+            </template>
+            <Button type="link" size="small" :aria-label="row.caption">
+              {{ tr('pointBinding') }} #{{ row.id }}
+            </Button>
+          </Popover>
+        </template>
         <template #toolbar-tools>
           <Button
             data-testid="import-point-list"

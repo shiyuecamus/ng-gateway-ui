@@ -59,7 +59,6 @@
         "NG_TEST_NATIVE_ARTIFACT_DIR",
         "NG_TIME_*",
         "NG_UI_ARTIFACT_*",
-        "NG__GENERAL__ENGINEERING__VALIDATOR_PATH",
         "PLAYWRIGHT_*"
       ]
     },

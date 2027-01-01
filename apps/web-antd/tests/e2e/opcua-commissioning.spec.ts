@@ -379,6 +379,7 @@ test('OPC UA commissioning from an empty gateway binds a real server, two method
       {
         point_key,
         expected,
+        basis: 'source_good',
         require_change: true,
         stable_ms,
         timeout_ms: 5000,

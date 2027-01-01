@@ -1,9 +1,14 @@
 import type { APIRequestContext, Page, WebSocketRoute } from '@playwright/test';
+import type { Socket } from 'node:net';
 
-import type { MonitorPointEntry, MonitorServerMessage } from '@vben/types';
+import type {
+  MonitorSample,
+  WsMonitorView,
+} from '@vben/types/generated/ws-monitor-view';
 
 import type { Gateway } from './gateway';
 
+import { Buffer } from 'node:buffer';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
@@ -15,18 +20,66 @@ import { expect } from '@playwright/test';
 import { channelCreateRequest } from '../../src/api/core/channel-update';
 import {
   api,
+  test as base,
   initializeAdmin,
   installNativeArtifact,
   publishFixture,
-  test,
 } from './gateway';
+
+// The channel has no configured registers. Its transport has to join before
+// correction and must never send a request to an unrelated port.
+interface IdleTransport {
+  port: number;
+  listen: () => Promise<void>;
+}
+
+const test = base.extend<{ idle: IdleTransport }>({
+  idle: async ({ gateway }, use) => {
+    expect(new URL(gateway.origin).hostname).toBe('127.0.0.1');
+    const sockets = new Set<Socket>();
+    let bytes = 0;
+    const server = createServer((socket) => {
+      sockets.add(socket);
+      socket.on('data', (data) => {
+        bytes += data.length;
+      });
+      socket.on('close', () => sockets.delete(socket));
+      socket.on('error', () => socket.destroy());
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const socket = server.address();
+    if (!socket || typeof socket === 'string')
+      throw new Error('Missing owned endpoint');
+    const { port } = socket;
+    const close = async () => {
+      const retired = once(server, 'close');
+      server.close();
+      for (const active of sockets) active.destroy();
+      await retired;
+    };
+    await close();
+    try {
+      await use({
+        port,
+        listen: async () => {
+          server.listen(port, '127.0.0.1');
+          await once(server, 'listening');
+        },
+      });
+    } finally {
+      if (server.listening) await close();
+      expect(bytes).toBe(0);
+    }
+  },
+});
 
 function makeSample(
   pointId: number,
   pointKey: string,
   value: number,
   isoTime: string,
-): MonitorPointEntry {
+): MonitorSample {
   return {
     point_id: pointId,
     point_key: pointKey,
@@ -83,7 +136,10 @@ async function setupChannelAndDevice(
   token: string,
   channelName: string,
   deviceName: string,
+  idle: IdleTransport,
+  offline: boolean,
 ) {
+  if (!offline) await idle.listen();
   await installNativeArtifact(
     request,
     gateway,
@@ -116,7 +172,7 @@ async function setupChannelAndDevice(
         writeTimeoutMs: 1000,
       },
       driverConfig: {
-        connection: { kind: 'tcp', host: '127.0.0.1', port: 502 },
+        connection: { kind: 'tcp', host: '127.0.0.1', port: idle.port },
         byteOrder: 0,
         wordOrder: 0,
       },
@@ -128,11 +184,39 @@ async function setupChannelAndDevice(
   );
   expect(channel).toBeTruthy();
 
-  await publishFixture(request, gateway, token, 'POST', '/device', {
-    channel_id: channel.id,
-    device_name: deviceName,
-    device_type: 'modbus',
-    driver_config: { slaveId: 1 },
+  const configuration = async () => {
+    const detail = await api(
+      request,
+      gateway,
+      token,
+      'GET',
+      `/channel/detail/${channel.id}`,
+    );
+    return detail.configuration;
+  };
+  if (offline) {
+    const failed = await configuration();
+    expect(failed).toMatchObject({ state: 'failed', desired_revision: '1' });
+    await idle.listen();
+  }
+  const change = await publishFixture(
+    request,
+    gateway,
+    token,
+    'POST',
+    '/device',
+    {
+      channel_id: channel.id,
+      device_name: deviceName,
+      device_type: 'modbus',
+      driver_config: { slaveId: 1 },
+    },
+  );
+  expect(change.channels[0]).toMatchObject({ state: 'active', applied: '2' });
+  expect(await configuration()).toMatchObject({
+    state: 'active',
+    desired_revision: '2',
+    applied_revision: '2',
   });
   const devices = await api(
     request,
@@ -152,6 +236,7 @@ test('real gateway monitor stream delivers initial snapshot, ACKs after apply, a
   gateway,
   page,
   request,
+  idle,
 }) => {
   const pageErrors: string[] = [];
   page.on('pageerror', (err) => pageErrors.push(err.message));
@@ -165,6 +250,8 @@ test('real gateway monitor stream delivers initial snapshot, ACKs after apply, a
     admin.token,
     channelName,
     deviceName,
+    idle,
+    true,
   );
 
   // Create a dedicated viewer user with monitor:read + channel/device read scopes.
@@ -243,6 +330,7 @@ test('real gateway monitor stream delivers initial snapshot, ACKs after apply, a
     versions: string[];
   }> = [];
   const sentAcks: string[] = [];
+  const expectedReceipts = new Map<string, unknown[]>();
   const receivedErrors: string[] = [];
   let wsClosedCount = 0;
   let wsConnectCount = 0;
@@ -255,11 +343,23 @@ test('real gateway monitor stream delivers initial snapshot, ACKs after apply, a
       if (typeof payload !== 'string') return;
       const frame = JSON.parse(payload);
       if (frame.type === 'batch') {
+        expect(Buffer.byteLength(payload)).toBeLessThanOrEqual(1_048_576);
+        expectedReceipts.set(
+          frame.sequence,
+          frame.messages.map(
+            (m: Extract<WsMonitorView, { type: 'fragment' }>) => ({
+              transfer_id: m.header.transfer_id,
+              part: m.header.part,
+              state: m.boundary === 'last' ? 'applied' : 'staged',
+            }),
+          ),
+        );
         receivedBatches.push({
           sequence: frame.sequence,
           types: frame.messages.map((m: { type: string }) => m.type),
           versions: frame.messages.map(
-            (m: { version?: string }) => m.version ?? '',
+            (m: Extract<WsMonitorView, { type: 'fragment' }>) =>
+              m.header.version,
           ),
         });
       } else if (frame.type === 'error') {
@@ -270,6 +370,7 @@ test('real gateway monitor stream delivers initial snapshot, ACKs after apply, a
       if (typeof payload !== 'string') return;
       const frame = JSON.parse(payload);
       if (frame.type === 'ack') {
+        expect(frame.receipts).toEqual(expectedReceipts.get(frame.sequence));
         sentAcks.push(frame.sequence);
       }
     });
@@ -305,7 +406,13 @@ test('real gateway monitor stream delivers initial snapshot, ACKs after apply, a
     .poll(() => receivedBatches.length, { timeout: 10_000 })
     .toBeGreaterThanOrEqual(1);
   expect(receivedBatches[0]?.sequence).toBe('1');
-  expect(receivedBatches[0]?.types).toEqual(['snapshot']);
+  expect(receivedBatches[0]?.types).toEqual(['fragment']);
+  await expect(
+    page.locator('[data-stream-state="synchronized"]'),
+  ).toHaveAttribute(
+    'data-stream-version',
+    receivedBatches[0]?.versions[0] ?? '',
+  );
   await expect.poll(() => sentAcks, { timeout: 10_000 }).toEqual(['1']);
 
   // Live permission revocation via real gateway RBAC mutation immediately disconnects the WS.
@@ -335,6 +442,7 @@ test('Playwright UI + ACK + server cursor verify v10->v11(A)->v12(B), stale subs
   gateway,
   page,
   request,
+  idle,
 }) => {
   const pageErrors: string[] = [];
   page.on('pageerror', (err) => pageErrors.push(err.message));
@@ -348,413 +456,312 @@ test('Playwright UI + ACK + server cursor verify v10->v11(A)->v12(B), stale subs
     admin.token,
     channelName,
     deviceName,
+    idle,
+    false,
   );
 
-  // Track real gateway upstream + browser ACK + authoritative server cursor per connection.
-  const connections: Array<{
-    ackedSequences: string[];
-    closedByClient: boolean;
-    id: number;
+  // This isolated protocol peer injects invalid states. The adjacent Host and IEC104
+  // tests use the live endpoint and do not synthesize application receipts.
+  type Fragment = Extract<WsMonitorView, { type: 'fragment' }>;
+  type Session = {
+    acknowledged: string[];
+    applied?: string;
+    closed: boolean;
+    pending: Map<string, Fragment>;
     requestId: string;
     route: WebSocketRoute;
-    serverAckedVersion: bigint | null;
-    serverCursorHistory: string[];
-  }> = [];
-
-  await page.routeWebSocket('**/api/ws/monitor', (ws) => {
-    const server = ws.connectToServer();
-    const connId = connections.length + 1;
-    const state = {
-      id: connId,
-      route: ws,
+    subscription: string;
+  };
+  const sessions: Session[] = [];
+  const ticketStatuses: number[] = [];
+  page.on('response', (response) => {
+    if (
+      new URL(response.url()).pathname === '/api/auth/ws-ticket' &&
+      response.request().method() === 'POST' &&
+      response.request().postDataJSON().endpoint === 'monitor'
+    ) {
+      ticketStatuses.push(response.status());
+    }
+  });
+  const iso = '2026-12-09T00:00:00Z';
+  function message(
+    session: Session,
+    version: number,
+    values: number[],
+    base?: number,
+  ): Fragment {
+    return {
+      type: 'fragment',
+      header: {
+        request_id: session.requestId,
+        subscription_id: session.subscription,
+        transfer_id: randomUUID(),
+        activation_generation: '1',
+        version: String(version),
+        part: 0,
+        offset: 0,
+        transfer:
+          base === undefined
+            ? { kind: 'snapshot' }
+            : { kind: 'delta', base_version: String(base) },
+        meta: { id: deviceId, channel_id: channelId, device_name: deviceName },
+        totals: { telemetry: values.length, client: 0, server: 0, shared: 0 },
+        last_update: iso,
+      },
+      changes: values.map((value, slot) => ({
+        op: 'upsert',
+        slot,
+        scope: 'telemetry',
+        sample: makeSample(
+          slot + 1,
+          `point${String.fromCodePoint(65 + slot)}`,
+          value,
+          iso,
+        ),
+      })),
+      boundary: 'last',
+    };
+  }
+  function send(
+    session: Session,
+    sequence: number,
+    first: Fragment,
+    ...others: unknown[]
+  ) {
+    session.pending.set(String(sequence), first);
+    session.route.send(
+      JSON.stringify({
+        type: 'batch',
+        sequence: String(sequence),
+        messages: [first, ...others],
+      }),
+    );
+  }
+  await page.routeWebSocket('**/api/ws/monitor', (route) => {
+    // Keep the actual upgrade and its ticket lifecycle. Only the application
+    // frames are synthetic. No simulated receipt is sent to the Host.
+    const upstream = route.connectToServer();
+    const index = sessions.length;
+    const session: Session = {
+      route,
       requestId: '',
-      ackedSequences: [] as string[],
-      serverAckedVersion: null as bigint | null,
-      serverCursorHistory: [] as string[],
-      closedByClient: false,
+      subscription: randomUUID(),
+      acknowledged: [],
+      pending: new Map(),
+      closed: false,
     };
-    const pendingSeqVersion = new Map<string, bigint>();
-    connections.push(state);
-
-    // Let real server accept auth/subscribe/subscribed; suppress server's empty baseline batch
-    // so our test drives exact deterministic versions (v10, v10->v12, partial fail, gap, slow).
-    server.onMessage((raw) => {
-      if (typeof raw !== 'string') {
-        ws.send(raw);
-        return;
-      }
-      const msg = JSON.parse(raw);
-      if (msg.type === 'batch') {
-        // Real gateway verified authorization and emitted its live batch; acknowledge upstream
-        // only when we drive our deterministic scenario frames below.
-        return;
-      }
-      ws.send(raw);
+    sessions.push(session);
+    route.onClose(async (code, reason) => {
+      if (session.closed) return;
+      session.closed = true;
+      await Promise.all([upstream.close(), route.close({ code, reason })]);
     });
-
-    ws.onMessage((raw) => {
-      if (typeof raw !== 'string') {
-        server.send(raw);
+    route.onMessage((raw) => {
+      const frame = JSON.parse(String(raw));
+      if (frame.type === 'ping') {
+        route.send(JSON.stringify({ type: 'pong', ts: frame.ts }));
         return;
       }
-      const msg = JSON.parse(raw);
-      if (msg.type === 'subscribe') {
-        state.requestId = msg.request_id;
-        server.send(raw);
-        switch (connId) {
-          case 1: {
-            // Connection 1: send initial Snapshot at (gen=1, v=10) with A=100, B=200, C=300.
-            const snapV10: MonitorServerMessage = {
-              type: 'snapshot',
-              request_id: state.requestId,
-              activation_generation: '1',
-              version: '10',
-              meta: {
-                id: deviceId,
+      if (frame.type === 'subscribe') {
+        expect(frame.selection).toEqual({
+          kind: 'page',
+          offset: 0,
+          limit: 20,
+          query: '',
+        });
+        session.requestId = frame.request_id;
+        route.send(
+          JSON.stringify({
+            type: 'subscribed',
+            request_id: session.requestId,
+            subscription_id: session.subscription,
+            devices: [
+              {
+                device_id: deviceId,
                 channel_id: channelId,
-                device_name: deviceName,
+                activation_generation: '1',
+                matched: 3,
+                selected: 3,
               },
-              telemetry: {
-                pointA: makeSample(1, 'pointA', 100, '2026-12-09T00:00:10Z'),
-                pointB: makeSample(2, 'pointB', 200, '2026-12-09T00:00:10Z'),
-                pointC: makeSample(3, 'pointC', 300, '2026-12-09T00:00:10Z'),
-              },
-              attributes: { client: {}, shared: {}, server: {} },
-              last_update: '2026-12-09T00:00:10Z',
-            };
-            pendingSeqVersion.set('1', 10n);
-            setTimeout(() => {
-              ws.send(
-                JSON.stringify({
-                  type: 'batch',
-                  sequence: '1',
-                  messages: [snapV10],
-                }),
-              );
-            }, 50);
-
-            break;
-          }
-          case 2: {
-            // Connection 2 (after partial-batch reject): full Snapshot recovery at v13 (A=777).
-            const snapV13: MonitorServerMessage = {
-              type: 'snapshot',
-              request_id: state.requestId,
-              activation_generation: '1',
-              version: '13',
-              meta: {
-                id: deviceId,
-                channel_id: channelId,
-                device_name: deviceName,
-              },
-              telemetry: {
-                pointA: makeSample(1, 'pointA', 777, '2026-12-09T00:00:13Z'),
-                pointB: makeSample(2, 'pointB', 222, '2026-12-09T00:00:12Z'),
-                pointC: makeSample(3, 'pointC', 300, '2026-12-09T00:00:10Z'),
-              },
-              attributes: { client: {}, shared: {}, server: {} },
-              last_update: '2026-12-09T00:00:13Z',
-            };
-            pendingSeqVersion.set('1', 13n);
-            setTimeout(() => {
-              ws.send(
-                JSON.stringify({
-                  type: 'batch',
-                  sequence: '1',
-                  messages: [snapV13],
-                }),
-              );
-            }, 50);
-
-            break;
-          }
-          case 3: {
-            // Connection 3 (after version-gap reject): full Snapshot recovery at v16 (A=1600).
-            const snapV16: MonitorServerMessage = {
-              type: 'snapshot',
-              request_id: state.requestId,
-              activation_generation: '1',
-              version: '16',
-              meta: {
-                id: deviceId,
-                channel_id: channelId,
-                device_name: deviceName,
-              },
-              telemetry: {
-                pointA: makeSample(1, 'pointA', 1600, '2026-12-09T00:00:16Z'),
-                pointB: makeSample(2, 'pointB', 222, '2026-12-09T00:00:12Z'),
-                pointC: makeSample(3, 'pointC', 300, '2026-12-09T00:00:10Z'),
-              },
-              attributes: { client: {}, shared: {}, server: {} },
-              last_update: '2026-12-09T00:00:16Z',
-            };
-            pendingSeqVersion.set('1', 16n);
-            setTimeout(() => {
-              ws.send(
-                JSON.stringify({
-                  type: 'batch',
-                  sequence: '1',
-                  messages: [snapV16],
-                }),
-              );
-            }, 50);
-
-            break;
-          }
-          case 4: {
-            // Connection 4 (after slow-connection close while server jumped v16->v19):
-            // full Snapshot recovery directly at latest v19 (A=1900).
-            const snapV19: MonitorServerMessage = {
-              type: 'snapshot',
-              request_id: state.requestId,
-              activation_generation: '1',
-              version: '19',
-              meta: {
-                id: deviceId,
-                channel_id: channelId,
-                device_name: deviceName,
-              },
-              telemetry: {
-                pointA: makeSample(1, 'pointA', 1900, '2026-12-09T00:00:19Z'),
-                pointB: makeSample(2, 'pointB', 222, '2026-12-09T00:00:12Z'),
-                pointC: makeSample(3, 'pointC', 300, '2026-12-09T00:00:10Z'),
-              },
-              attributes: { client: {}, shared: {}, server: {} },
-              last_update: '2026-12-09T00:00:19Z',
-            };
-            pendingSeqVersion.set('1', 19n);
-            setTimeout(() => {
-              ws.send(
-                JSON.stringify({
-                  type: 'batch',
-                  sequence: '1',
-                  messages: [snapV19],
-                }),
-              );
-            }, 50);
-
-            break;
-          }
-          // No default
-        }
-        return;
+            ],
+          }),
+        );
+        const version = [10, 13, 16, 19, 21, 24, 25, 27, 29][index];
+        const value = [100, 777, 1600, 1900, 2100, 2400, 2500, 2700, 2900][
+          index
+        ];
+        if (version === undefined || value === undefined)
+          throw new Error('Unexpected monitor retry');
+        send(
+          session,
+          1,
+          message(session, version, [value, index === 0 ? 200 : 222, 300]),
+        );
       }
-      if (msg.type === 'ack') {
-        state.ackedSequences.push(msg.sequence);
-        const ver = pendingSeqVersion.get(msg.sequence);
-        if (ver !== undefined) {
-          state.serverAckedVersion = ver;
-          state.serverCursorHistory.push(`v${ver}`);
-        }
-        return;
+      if (frame.type === 'ack') {
+        const delivered = session.pending.get(frame.sequence);
+        if (!delivered) throw new Error('No matching pending batch');
+        const { header } = delivered;
+        expect(frame.receipts).toEqual([
+          {
+            transfer_id: header.transfer_id,
+            part: header.part,
+            state: delivered.boundary === 'more' ? 'staged' : 'applied',
+          },
+        ]);
+        session.acknowledged.push(frame.sequence);
+        session.pending.delete(frame.sequence);
+        if (delivered.boundary === 'last') session.applied = header.version;
       }
-      server.send(raw);
     });
-
-    ws.onClose(() => {
-      state.closedByClient = true;
-    });
-
-    // Expose send helper on connection state via helper closure stored below
-    (
-      state as unknown as {
-        pushBatch: (
-          seq: string,
-          ver: bigint | null,
-          messages: unknown[],
-        ) => void;
-      }
-    ).pushBatch = (seq: string, ver: bigint | null, messages: unknown[]) => {
-      if (ver !== null) pendingSeqVersion.set(seq, ver);
-      ws.send(JSON.stringify({ type: 'batch', sequence: seq, messages }));
-    };
   });
 
   await loginInBrowser(page, gateway.origin, 'system_admin', admin.password);
   await page.goto(`${gateway.origin}/#/maintenance/monitor`);
-  await page.getByRole('combobox').nth(0).press('ArrowDown');
-  await page
-    .locator('.ant-select-dropdown:visible')
-    .getByText(channelName, { exact: true })
-    .click();
-  await page.getByRole('combobox').nth(1).press('ArrowDown');
-  await page
-    .locator('.ant-select-dropdown:visible')
-    .getByText(deviceName, { exact: true })
-    .click();
-
-  const rowA = page
-    .locator('tr')
-    .filter({ has: page.getByText('pointA', { exact: true }) });
-  const rowB = page
-    .locator('tr')
-    .filter({ has: page.getByText('pointB', { exact: true }) });
-  const rowC = page
-    .locator('tr')
-    .filter({ has: page.getByText('pointC', { exact: true }) });
-
-  // === Scenario 1: Initial Snapshot v10 -> UI applied + browser ACK("1") -> server cursor v10 ===
-  await expect(rowA).toContainText('100');
-  await expect(rowB).toContainText('200');
-  await expect(rowC).toContainText('300');
-  await expect.poll(() => connections[0]?.serverAckedVersion).toBe(10n);
-  expect(connections[0]?.ackedSequences).toEqual(['1']);
-
-  const requireConn = (idx: number) => {
-    const conn = connections[idx];
-    if (!conn) throw new Error(`Missing WS connection #${idx}`);
-    return conn;
-  };
-  const pushOn = (
-    idx: number,
-    seq: string,
-    ver: bigint | null,
-    messages: unknown[],
-  ) => {
-    const conn = requireConn(idx) as unknown as {
-      pushBatch: (s: string, v: bigint | null, m: unknown[]) => void;
-    };
-    conn.pushBatch(seq, ver, messages);
-  };
-
-  // === Scenario 2: Stale subscription message + v10 -> v11(A=111) -> v12(B=222) multi-version Delta ===
-  const staleSubFrame: MonitorServerMessage = {
-    type: 'snapshot',
-    request_id: 'superseded-request-id-from-previous-selection',
-    activation_generation: '1',
-    version: '999',
-    meta: { id: deviceId, channel_id: channelId, device_name: 'stale-device' },
-    telemetry: {
-      pointA: makeSample(1, 'pointA', 99_999, '2026-12-09T00:00:01Z'),
-    },
-    attributes: { client: {}, shared: {}, server: {} },
-    last_update: '2026-12-09T00:00:01Z',
-  };
-  const deltaV10ToV12: MonitorServerMessage = {
-    type: 'delta',
-    request_id: requireConn(0).requestId,
-    activation_generation: '1',
-    base_version: '10',
-    version: '12',
-    meta: { id: deviceId, channel_id: channelId, device_name: deviceName },
-    telemetry_upserts: {
-      pointA: makeSample(1, 'pointA', 111, '2026-12-09T00:00:11Z'),
-      pointB: makeSample(2, 'pointB', 222, '2026-12-09T00:00:12Z'),
-    },
-    attributes_upserts: { client: {}, shared: {}, server: {} },
-    removed_telemetry: [],
-    removed_attributes: { client: [], shared: [], server: [] },
-    last_update: '2026-12-09T00:00:12Z',
-  };
-  pushOn(0, '2', 12n, [staleSubFrame, deltaV10ToV12]);
-
-  await expect(rowA).toContainText('111');
-  await expect(rowB).toContainText('222');
-  await expect(rowC).toContainText('300');
-  await expect.poll(() => connections[0]?.serverAckedVersion).toBe(12n);
-  expect(connections[0]?.ackedSequences).toEqual(['1', '2']);
-
-  // === Scenario 3: Partial-batch failure MUST NOT mutate view or advance ACK/cursor ===
-  const validItemInFailingBatch: MonitorServerMessage = {
-    type: 'delta',
-    request_id: requireConn(0).requestId,
-    activation_generation: '1',
-    base_version: '12',
-    version: '13',
-    meta: { id: deviceId, channel_id: channelId, device_name: deviceName },
-    telemetry_upserts: {
-      pointA: makeSample(1, 'pointA', 777, '2026-12-09T00:00:13Z'),
-    },
-    attributes_upserts: { client: {}, shared: {}, server: {} },
-    removed_telemetry: [],
-    removed_attributes: { client: [], shared: [], server: [] },
-    last_update: '2026-12-09T00:00:13Z',
-  };
-  const corruptSecondItem = {
-    type: 'delta',
-    request_id: requireConn(0).requestId,
-    activation_generation: '1',
-    base_version: '13',
-    version: '14',
-    meta: { id: deviceId, channel_id: channelId, device_name: deviceName },
-    telemetry_upserts: { pointA: { broken: true } },
-    attributes_upserts: { client: {}, shared: {}, server: {} },
-    removed_telemetry: [],
-    removed_attributes: { client: [], shared: [], server: [] },
-    last_update: '2026-12-09T00:00:14Z',
-  };
-  pushOn(0, '3', 14n, [validItemInFailingBatch, corruptSecondItem]);
-
-  // Prior view (A=111, B=222, C=300) MUST remain untouched until fresh Snapshot recovery arrives!
-  await expect.poll(() => connections[0]?.closedByClient).toBe(true);
-  expect(connections[0]?.ackedSequences).toEqual(['1', '2']);
-  expect(connections[0]?.serverAckedVersion).toBe(12n);
-  await expect(rowA).toContainText('111');
-  await expect(rowA).not.toContainText('777');
-
-  // Reconnect (#2) recovers cleanly via full Snapshot(v13, A=777).
-  await expect
-    .poll(() => connections.length, { timeout: 10_000 })
-    .toBeGreaterThanOrEqual(2);
-  await expect(rowA).toContainText('777');
-  await expect.poll(() => connections[1]?.serverAckedVersion).toBe(13n);
-
-  // === Scenario 4: Version gap (base_version=15 when client is at v13) rejects & recovers via Snapshot(v16) ===
-  const gappedDelta: MonitorServerMessage = {
-    type: 'delta',
-    request_id: requireConn(1).requestId,
-    activation_generation: '1',
-    base_version: '15',
-    version: '16',
-    meta: { id: deviceId, channel_id: channelId, device_name: deviceName },
-    telemetry_upserts: {
-      pointA: makeSample(1, 'pointA', 1600, '2026-12-09T00:00:16Z'),
-    },
-    attributes_upserts: { client: {}, shared: {}, server: {} },
-    removed_telemetry: [],
-    removed_attributes: { client: [], shared: [], server: [] },
-    last_update: '2026-12-09T00:00:16Z',
-  };
-  pushOn(1, '2', 16n, [gappedDelta]);
-
-  await expect.poll(() => connections[1]?.closedByClient).toBe(true);
-  expect(connections[1]?.ackedSequences).toEqual(['1']);
-  expect(connections[1]?.serverAckedVersion).toBe(13n);
-  await expect(rowA).toContainText('777');
-
-  // Reconnect (#3) recovers cleanly via full Snapshot(v16, A=1600).
-  await expect
-    .poll(() => connections.length, { timeout: 10_000 })
-    .toBeGreaterThanOrEqual(3);
-  await expect(rowA).toContainText('1600');
-  await expect.poll(() => connections[2]?.serverAckedVersion).toBe(16n);
-
-  // === Scenario 5: Slow-connection close (`1008 snapshot_required`) recovers directly to latest Snapshot(v19) ===
-  requireConn(2).route.close({ code: 1008, reason: 'snapshot_required' });
-  await expect
-    .poll(() => connections.length, { timeout: 10_000 })
-    .toBeGreaterThanOrEqual(4);
-  await expect(rowA).toContainText('1900');
-  await expect.poll(() => connections[3]?.serverAckedVersion).toBe(19n);
-
-  // === Scenario 6: Stale socket message/close callbacks cannot disturb active socket #4 ===
-  try {
-    requireConn(2).route.send(
-      JSON.stringify({
-        type: 'error',
-        code: 'permission_revoked',
-        message: 'late stale error',
-      }),
-    );
-  } catch {
-    // Already closed route is expected; verify active UI & socket #4 remain completely unaffected.
+  for (const [index, name] of [channelName, deviceName].entries()) {
+    await page.getByRole('combobox').nth(index).press('ArrowDown');
+    await page
+      .locator('.ant-select-dropdown:visible')
+      .getByText(name, { exact: true })
+      .click();
   }
-  await page.waitForTimeout(300);
-  await expect(rowA).toContainText('1900');
-  await expect(rowB).toContainText('222');
-  await expect(rowC).toContainText('300');
-  expect(connections[3]?.closedByClient).toBe(false);
-  expect(connections[3]?.ackedSequences).toEqual(['1']);
+  const row = (name: string) =>
+    page.locator('tr').filter({ has: page.getByText(name, { exact: true }) });
+  const current = async (index: number, version: string, value: string) => {
+    await expect.poll(() => sessions[index]?.applied).toBe(version);
+    await expect(
+      page.locator('[data-stream-state="synchronized"]'),
+    ).toHaveAttribute('data-stream-version', version);
+    await expect(row('pointA')).toContainText(value);
+    const session = sessions[index];
+    if (!session) throw new Error('Missing monitor connection');
+    return session;
+  };
+  const first = await current(0, '10', '100');
+  await expect(row('pointB')).toContainText('200');
+  await expect(row('pointC')).toContainText('300');
+  const old = message(first, 999, [99_999]);
+  old.header.request_id = 'retired';
+  send(first, 2, old);
+  const delta = message(first, 12, [111, 222], 10);
+  const tail: Fragment = {
+    ...delta,
+    header: { ...delta.header, part: 1, offset: 1 },
+    changes: delta.changes.slice(1),
+  };
+  delta.changes = delta.changes.slice(0, 1);
+  delta.boundary = 'more';
+  send(first, 3, delta);
+  await expect.poll(() => first.acknowledged).toEqual(['1', '3']);
+  expect(first.applied).toBe('10');
+  await expect(page.locator('[data-stream-state="catchingUp"]')).toBeVisible();
+  await expect(row('pointA')).toContainText('100');
+  send(first, 4, tail);
+  await current(0, '12', '111');
+  await expect(row('pointB')).toContainText('222');
+  await expect(row('pointC')).toContainText('300');
+  // Count both inserted and replaced text, including nodes removed during
+  // recovery. The valid recovery baseline supplies a positive control.
+  const screen = await page.locator('body').evaluateHandle((body) => {
+    const view = body.ownerDocument.defaultView;
+    if (!view) throw new Error('Missing active monitor document');
+    type TextNode = {
+      querySelectorAll?: (selector: string) => Iterable<TextNode>;
+      textContent: null | string;
+    };
+    type Change = {
+      addedNodes: Iterable<TextNode>;
+      oldValue: null | string;
+      removedNodes: Iterable<TextNode>;
+      target: TextNode;
+      type: string;
+    };
+    const seen = new Set<string>();
+    function remember(text: null | string) {
+      const value = text?.trim().replaceAll(',', '');
+      if (value && ['777', '743211', '743212', '743213'].includes(value))
+        seen.add(value);
+    }
+    const observer = new view.MutationObserver((records: Change[]) => {
+      for (const record of records) {
+        if (record.type === 'characterData') {
+          remember(record.oldValue);
+          remember(record.target.textContent);
+        }
+        for (const node of [...record.addedNodes, ...record.removedNodes]) {
+          remember(node.textContent);
+          if (node.querySelectorAll)
+            for (const child of node.querySelectorAll('*'))
+              remember(child.textContent);
+        }
+      }
+    });
+    observer.observe(body, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      characterDataOldValue: true,
+    });
+    return () => {
+      observer.disconnect();
+      return [...seen];
+    };
+  });
+  send(first, 5, message(first, 13, [743_211], 12), {
+    ...message(first, 14, [444], 13),
+    changes: [{ broken: true }],
+  });
+  await expect.poll(() => first.closed).toBe(true);
+  expect(first.acknowledged).toEqual(['1', '3', '4']);
+  expect(first.applied).toBe('12');
+  await expect(row('pointA')).toHaveCount(0);
+  const second = await current(1, '13', '777');
+  send(second, 2, message(second, 16, [1600], 15));
+  await expect.poll(() => second.closed).toBe(true);
+  expect(second.applied).toBe('13');
+  expect(second.acknowledged).toEqual(['1']);
+  const third = await current(2, '16', '1600');
+  await third.route.close({ code: 1008, reason: 'snapshot_required' });
+  const fourth = await current(3, '19', '1900');
+  await third.route.send(
+    JSON.stringify({
+      type: 'error',
+      code: 'permission_revoked',
+      message: 'stale',
+    }),
+  );
+  expect(fourth.closed).toBe(false);
+  await expect(row('pointB')).toContainText('222');
+  await expect(row('pointC')).toContainText('300');
+  send(fourth, 2, message(fourth, 18, [18]));
+  await expect.poll(() => fourth.closed).toBe(true);
+  expect(fourth.applied).toBe('19');
+  const fifth = await current(4, '21', '2100');
+  send(fifth, 2, message(fifth, 21, [99]));
+  await expect.poll(() => fifth.closed).toBe(true);
+  expect(fifth.acknowledged).toEqual(['1']);
+  const sixth = await current(5, '24', '2400');
+  send(sixth, 2, message(sixth, 23, [1], 24));
+  await expect.poll(() => sixth.closed).toBe(true);
+  expect(sixth.applied).toBe('24');
+  const last = await current(6, '25', '2500');
+  expect(last.acknowledged).toEqual(['1']);
+  // Distinguish an invalid Int32 tail within a single valid envelope from
+  // a duplicate device envelope or an unrelated subscription.
+  send(last, 2, message(last, 26, [743_212, 2 ** 31], 25));
+  await expect.poll(() => last.closed).toBe(true);
+  expect(last.acknowledged).toEqual(['1']);
+  expect(last.applied).toBe('25');
+  const fresh = await current(7, '27', '2700');
+  send(fresh, 2, message(fresh, 28, [743_213], 27), old);
+  await expect.poll(() => fresh.closed).toBe(true);
+  expect(fresh.acknowledged).toEqual(['1']);
+  expect(fresh.applied).toBe('27');
+  const recovered = await current(8, '29', '2900');
+  expect(recovered.acknowledged).toEqual(['1']);
+  expect(ticketStatuses).toEqual(sessions.map(() => 200));
+  expect(await screen.evaluate((finish) => finish())).toEqual(['777']);
+  await screen.dispose();
   expect(pageErrors).toEqual([]);
 });
 
@@ -887,21 +894,23 @@ test('real IEC104 observations advance the server monitor cursor only after brow
         if (typeof raw === 'string') {
           const frame = JSON.parse(raw);
           if (frame.type === 'batch') {
-            for (const msg of frame.messages as MonitorServerMessage[]) {
-              if (
-                msg.type === 'snapshot' &&
-                Object.keys(msg.telemetry).length === 8
-              ) {
-                records.push({
-                  version: msg.version,
-                  keys: Object.keys(msg.telemetry),
-                });
+            for (const msg of frame.messages as WsMonitorView[]) {
+              if (msg.type !== 'fragment')
+                throw new Error('Unexpected data frame');
+              const { header } = msg;
+              const keys = msg.changes.flatMap((c) =>
+                c.op === 'upsert' && c.scope === 'telemetry'
+                  ? [c.sample.point_key]
+                  : [],
+              );
+              if (header.transfer.kind === 'snapshot' && keys.length === 8) {
+                records.push({ version: header.version, keys });
                 delayed.add(frame.sequence);
-              } else if (msg.type === 'delta') {
+              } else if (header.transfer.kind === 'delta') {
                 records.push({
-                  version: msg.version,
-                  base: msg.base_version,
-                  keys: Object.keys(msg.telemetry_upserts),
+                  version: header.version,
+                  base: header.transfer.base_version,
+                  keys,
                 });
                 if (records.length === 2) delayed.add(frame.sequence);
               }
@@ -914,6 +923,11 @@ test('real IEC104 observations advance the server monitor cursor only after brow
         if (typeof raw === 'string') {
           const msg = JSON.parse(raw);
           if (msg.type === 'ack' && delayed.delete(msg.sequence)) {
+            expect(msg.receipts).toHaveLength(1);
+            expect(msg.receipts[0]).toMatchObject({
+              state: 'applied',
+              part: 0,
+            });
             releases.push(() => server.send(raw));
             return;
           }

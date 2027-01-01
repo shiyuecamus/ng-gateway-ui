@@ -226,11 +226,12 @@ export async function reviewImportChannelDevicesPoints(
 export async function activateChannel(
   id: IdType,
   expectedRevision: string,
+  recovery: 'confirm' | 'reconnect',
   signal?: AbortSignal,
 ) {
   return requestClient.post<NonNullable<ChannelInfo['configuration']>>(
     `${ChannelApi.base}/${id}/activate`,
-    { expectedRevision },
+    { expectedRevision, recovery },
     { signal },
   );
 }

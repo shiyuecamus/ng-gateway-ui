@@ -39,6 +39,7 @@ import {
   submitControl,
 } from '#/api/core/control';
 import { fetchPointPage, getPointById } from '#/api/core/point';
+import { stringifyExact } from '#/shared/scalar';
 
 import ControlAuthorityView from './modules/authority.vue';
 import ControlHistoryView from './modules/history.vue';
@@ -798,7 +799,7 @@ onBeforeUnmount(() => {
                     class="break-all"
                   >
                     {{ row.name }} ·
-                    <code>{{ JSON.stringify(row.value) }}</code>
+                    <code>{{ stringifyExact(row.value) }}</code>
                   </p>
                   <p>{{ $t(`${key}.noBlankFill`) }}</p>
                 </div>
@@ -1021,7 +1022,7 @@ onBeforeUnmount(() => {
       <pre
         data-testid="confirmed-control-input"
         class="max-h-72 overflow-auto whitespace-pre-wrap break-all rounded border p-3"
-        v-text="JSON.stringify(review.request.input, null, 2)"
+        v-text="stringifyExact(review.request.input, 2)"
       ></pre>
     </Modal>
   </Page>

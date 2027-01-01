@@ -1,3 +1,5 @@
+import type { WsMonitorView } from '@vben/types/generated/ws-monitor-view';
+
 import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
@@ -307,15 +309,27 @@ for (const mode of [
               typeof frame.payload === 'string'
                 ? frame.payload
                 : frame.payload.toString();
-            const batch = JSON.parse(payload) as {
-              messages?: typeof snapshots;
-            };
+            const batch = JSON.parse(payload) as { messages?: WsMonitorView[] };
             for (const message of batch.messages ?? []) {
-              if (message.telemetry) {
-                if (snapshots.length >= 128)
-                  throw new Error('Monitor failure evidence bound exceeded');
-                snapshots.push(message);
+              if (message.type !== 'fragment') continue;
+              if (snapshots.length >= 128)
+                throw new Error('Monitor failure evidence bound exceeded');
+              const telemetry = { ...snapshots.at(-1)?.telemetry };
+              if (
+                message.header.transfer.kind === 'snapshot' &&
+                message.header.part === 0
+              )
+                for (const key of Object.keys(telemetry))
+                  Reflect.deleteProperty(telemetry, key);
+              for (const change of message.changes) {
+                if (change.scope !== 'telemetry') continue;
+                if (change.op === 'upsert')
+                  telemetry[change.sample.point_key] = change.sample;
+                else Reflect.deleteProperty(telemetry, change.point_key);
               }
+              if (message.boundary !== 'last')
+                throw new Error('Tiny OPC UA fixture unexpectedly split');
+              snapshots.push({ telemetry });
             }
           }),
         );

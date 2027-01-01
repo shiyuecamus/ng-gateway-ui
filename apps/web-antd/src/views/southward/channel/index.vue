@@ -17,7 +17,7 @@ import { $t, i18n } from '@vben/locales';
 import { CommonStatus } from '@vben/types';
 
 import { useIntervalFn } from '@vueuse/core';
-import { Button, message, Switch } from 'ant-design-vue';
+import { Button, message, Popconfirm, Switch } from 'ant-design-vue';
 
 import { gridPageTotal } from '#/adapter/page-total';
 import { useVbenVxeGrid } from '#/adapter/vxe-table';
@@ -29,7 +29,8 @@ import {
 } from '#/api/core/channel';
 
 import { tr } from '../commissioning/workspace';
-import { useChannelSearchFormSchema, useColumns } from './modules/schemas';
+import { useChannelSearchFormSchema } from './modules/schemas/search-form';
+import { useChannelColumns } from './modules/schemas/table-columns';
 import OpcuaClientCertificateModal from './modules/widgets/certificate.vue';
 import ConfigViewer from './modules/widgets/config-viewer.vue';
 import EditReview from './modules/widgets/edit-review.vue';
@@ -65,7 +66,7 @@ const gridOptions: VxeGridProps<ChannelGridRow> = {
   checkboxConfig: {
     highlight: true,
   },
-  columns: useColumns(onActionClick),
+  columns: useChannelColumns(onActionClick),
   exportConfig: {},
   height: 'auto', // 如果设置为 auto，则必须确保存在父节点且不允许存在相邻元素，否则会出现高度闪动问题
   keepSource: true,
@@ -89,7 +90,7 @@ const gridOptions: VxeGridProps<ChannelGridRow> = {
           status: formValues.status,
         });
         pendingConfigurations.value = result.records.some((channel) =>
-          ['activating', 'pending'].includes(
+          ['activating', 'confirming', 'pending'].includes(
             channel.configuration?.state ?? '',
           ),
         );
@@ -131,7 +132,7 @@ const [Grid, gridApi] = (
 watch(i18n.global.locale, () => {
   gridApi.setState({
     formOptions: { schema: useChannelSearchFormSchema() },
-    gridOptions: { columns: useColumns(onActionClick) },
+    gridOptions: { columns: useChannelColumns(onActionClick) },
   });
 });
 
@@ -175,9 +176,13 @@ async function handleActivate(row: ChannelGridRow) {
   activating.value.add(row.id);
   try {
     const result = await handleRequest(() =>
-      activateChannel(row.id, configuration.desired_revision),
+      activateChannel(
+        row.id,
+        configuration.desired_revision,
+        configuration.state === 'blocked' ? 'confirm' : 'reconnect',
+      ),
     );
-    if (result?.state === 'failed') {
+    if (result?.state === 'failed' || result?.state === 'blocked') {
       message.warning(
         result.lastError ?? $t('page.southward.channel.activation.failed'),
       );
@@ -334,7 +339,7 @@ const handleFormSubmit = async (change: ChangeRequest) => {
             :color="
               row.configuration.state === 'active'
                 ? 'green'
-                : row.configuration.state === 'failed'
+                : ['failed', 'blocked'].includes(row.configuration.state)
                   ? 'red'
                   : 'orange'
             "
@@ -364,17 +369,32 @@ const handleFormSubmit = async (change: ChangeRequest) => {
             :title="row.engineering_publication.source_digest"
             >SHA-256: {{ row.engineering_publication.source_digest }}
           </code>
-          <Button
+          <Popconfirm
             v-if="
               row.can_activate &&
-              ['failed', 'pending'].includes(row.configuration.state)
+              ['blocked', 'failed', 'pending'].includes(row.configuration.state)
             "
-            size="small"
-            :loading="activating.has(row.id)"
-            @click="handleActivate(row)"
+            :title="
+              tr(
+                row.configuration.state === 'blocked'
+                  ? 'retryConfirmation'
+                  : 'activationConfirm',
+                {
+                  id: row.id,
+                  revision: row.configuration.desired_revision,
+                },
+              )
+            "
+            @confirm="handleActivate(row)"
           >
-            {{ $t('page.southward.channel.activation.retry') }}
-          </Button>
+            <Button size="small" :loading="activating.has(row.id)">
+              {{
+                row.configuration.state === 'blocked'
+                  ? tr('confirmOnly')
+                  : $t('page.southward.channel.activation.retry')
+              }}
+            </Button>
+          </Popconfirm>
         </div>
         <span v-else>—</span>
       </template>

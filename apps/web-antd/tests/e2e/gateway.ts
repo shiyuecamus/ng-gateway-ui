@@ -253,19 +253,6 @@ export const test = base.extend<{
   ) => {
     const binary = resolve(nativeArtifactDirectory(), 'ng-gateway-bin');
     await access(binary);
-    const architecture = process.arch === 'arm64' ? 'aarch64' : 'x86_64';
-    const platform =
-      process.platform === 'darwin' ? 'apple-darwin' : 'unknown-linux-gnu';
-    const validator = resolve(
-      process.env.NG__GENERAL__ENGINEERING__VALIDATOR_PATH ??
-        resolve(
-          workspaceRoot,
-          'target/xsd-validator',
-          `${architecture}-${platform}`,
-          'xmllint',
-        ),
-    );
-    await access(validator);
     const selection = await readFile(resolve(uiStore, 'CURRENT'), 'utf8');
     const uiTree = selection.trim();
     const listener = createServer();
@@ -305,7 +292,6 @@ runtime_dir = "installed/launcher/.."
 [general.capabilities]
 max_pending = 1
 ${controlSection}${runtimeSection}[general.engineering]
-validator_path = ${JSON.stringify(validator)}
 ${sourceWorkSetting}[web]
 host = "127.0.0.1"
 port = ${port}

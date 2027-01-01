@@ -1,8 +1,8 @@
 <script lang="ts" setup>
-import type { IdType, PointInfo, Recordable } from '@vben/types';
+import type { IdType, PointInfo } from '@vben/types';
 
 import type { PointDetailView } from '#/api/generated/point-detail-view';
-import type { DriverSchemas, Node } from '#/shared/dynamic-schema';
+import type { DynamicSchemas, Node } from '#/shared/dynamic-schema';
 
 import { nextTick, ref, shallowRef } from 'vue';
 
@@ -11,7 +11,7 @@ import { FormOpenType } from '@vben/constants';
 import { useRequestHandler } from '@vben/hooks';
 import { IconifyIcon } from '@vben/icons';
 
-import { set } from '@vben-core/shared/utils';
+import { isNullOrUndefined } from '@vben-core/shared/utils';
 
 import { Card } from 'ant-design-vue';
 
@@ -19,10 +19,12 @@ import { useVbenForm } from '#/adapter/form';
 import { fetchDriverSchemasById } from '#/api/core/driver';
 import { getPointById } from '#/api/core/point';
 import {
-  mapPointSchemasToForm,
+  configurationForm,
   projectActiveConfig,
-  sortDriverSchemas,
+  sortDynamicSchemas,
+  valueFields,
 } from '#/shared/dynamic-schema';
+import { boundInput, numericText } from '#/shared/scalar';
 
 import { usePointBasicFormSchema } from '../schemas/form';
 
@@ -46,10 +48,25 @@ const driverId = ref<IdType>(undefined);
 const hasDriverSchema = ref(false);
 const original = shallowRef<PointDetailView>();
 let generation = 0;
-const pointSchemas = ref<Node[]>([]);
+const pointSchemas = shallowRef<Node[]>([]);
+function installPointFields(access: unknown, dataType: unknown) {
+  const form = configurationForm(
+    valueFields(pointSchemas.value, {
+      access_mode: access,
+      data_type: dataType,
+    }),
+    type.value === FormOpenType.CREATE,
+  );
+  hasDriverSchema.value = form.schema.length > 0;
+  driverFormApi.setState({ schema: form.schema });
+  return form.defaults;
+}
 
 const [BasicForm, basicFormApi] = useVbenForm({
-  handleSubmit: async (_values) => {},
+  handleValuesChange(values, changed) {
+    if (changed.includes('accessMode') || changed.includes('dataType'))
+      installPointFields(values.accessMode, values.dataType);
+  },
   schema: usePointBasicFormSchema(),
   showDefaultActions: false,
   commonConfig: {
@@ -91,10 +108,21 @@ const [Modal, modalApi] = useVbenDrawer({
       {
         deviceId: deviceId.value as IdType,
         ...base,
+        minValue: boundInput(
+          base.transformDataType ?? base.dataType,
+          base.minValue,
+        ),
+        maxValue: boundInput(
+          base.transformDataType ?? base.dataType,
+          base.maxValue,
+        ),
         driverConfig: projectActiveConfig(
-          pointSchemas.value,
-          driverConfig as Record<string, any>,
-        ) as Recordable<any>,
+          valueFields(pointSchemas.value, {
+            access_mode: base.accessMode,
+            data_type: base.dataType,
+          }),
+          driverConfig,
+        ),
       } as PointInfo,
       original.value,
     );
@@ -127,7 +155,7 @@ async function init() {
 
   await basicFormApi.resetForm();
   await driverFormApi.resetForm();
-  await loadDriverSchema(driverId.value);
+  await loadDriverSchema(driverId.value, cycle);
   if (cycle !== generation) return;
 
   if (type.value === FormOpenType.EDIT && recordId.value !== undefined) {
@@ -149,20 +177,30 @@ async function init() {
           dataType: point.data_type,
           accessMode: point.access_mode,
           unit: point.unit,
-          minValue: point.min_value,
-          maxValue: point.max_value,
+          minValue: isNullOrUndefined(point.min_value)
+            ? undefined
+            : numericText(point.min_value),
+          maxValue: isNullOrUndefined(point.max_value)
+            ? undefined
+            : numericText(point.max_value),
           transformDataType: point.transform_data_type,
           transformScale: point.transform_scale,
           transformOffset: point.transform_offset,
           transformNegate: point.transform_negate,
         });
-        await driverFormApi.setValues(point.driver_config as Recordable<any>);
+        installPointFields(point.access_mode, point.data_type);
+        await nextTick();
+        if (cycle !== generation) return;
+        const config = point.driver_config;
+        if (config && typeof config === 'object' && !Array.isArray(config)) {
+          await driverFormApi.resetForm({ values: structuredClone(config) });
+        }
       },
     );
   }
 }
 
-async function loadDriverSchema(id: IdType) {
+async function loadDriverSchema(id: IdType, cycle: number) {
   hasDriverSchema.value = false;
   pointSchemas.value = [];
   driverFormApi.setState({ schema: [] });
@@ -173,20 +211,19 @@ async function loadDriverSchema(id: IdType) {
 
   await handleRequest(
     () => fetchDriverSchemasById(id),
-    async (schemas: DriverSchemas) => {
-      const sorted = sortDriverSchemas(schemas);
+    async (schemas: DynamicSchemas) => {
+      if (cycle !== generation) return;
+      const sorted = sortDynamicSchemas(schemas);
+      basicFormApi.setState({
+        schema: usePointBasicFormSchema(
+          sorted.control_restriction === 'read_only',
+        ),
+      });
       pointSchemas.value = sorted.point;
-      const formSchemas = mapPointSchemasToForm(sorted);
-      hasDriverSchema.value = formSchemas.length > 0;
-      driverFormApi.setState({ schema: formSchemas });
-      if (formSchemas.length === 0) return;
-      const defaults: Record<string, any> = {};
-      for (const item of formSchemas) {
-        if (item && item.fieldName && item.defaultValue !== undefined) {
-          set(defaults, item.fieldName, item.defaultValue);
-        }
-      }
-      await driverFormApi.setValues(defaults);
+      const defaults = installPointFields(undefined, undefined);
+      await nextTick();
+      if (cycle === generation)
+        await driverFormApi.resetForm({ values: defaults });
     },
   );
 }

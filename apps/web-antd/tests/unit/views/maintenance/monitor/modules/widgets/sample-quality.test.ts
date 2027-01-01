@@ -52,6 +52,25 @@ const options = {
 };
 
 describe('sample quality evidence', () => {
+  it('shows source loss separately from the retained original quality', async () => {
+    const original = row();
+    const wrapper = mount(SampleQuality, {
+      ...options,
+      props: {
+        row: { ...original, freshness: 'stale', updateKind: 'sourceGap' },
+        open: true,
+      },
+    });
+    await flushPromises();
+    await vi.waitFor(() =>
+      expect(wrapper.get('[role="dialog"]').text()).toContain(
+        'freshness.sourceGap',
+      ),
+    );
+    expect(wrapper.props('row').value).toBe(true);
+    expect(wrapper.props('row').sourceQuality).toBe('good');
+    wrapper.unmount();
+  });
   it('keeps missing time flags distinct from explicit false and true', async () => {
     const wrapper = mount(SampleQuality, {
       ...options,

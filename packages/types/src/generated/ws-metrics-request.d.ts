@@ -1,9 +1,30 @@
 // Generated from the Rust management ws-metrics contract.
 
 /**
+ * One complete client message. Both stream endpoints share exactly the same control grammar.
+ */
+export type WsMetricsRequest = MetricsRequest | StreamControl;
+/**
+ * Application-level credit on an authenticated connection.
+ */
+export type StreamControl =
+  | {
+      receipts: StreamReceipt[];
+      sequence: DecimalU64;
+      type: 'ack';
+    }
+  | {
+      ts: number;
+      type: 'ping';
+    };
+/**
+ * A lossless unsigned 64-bit integer on the management wire.
+ */
+export type DecimalU64 = string;
+/**
  * Change the selection on a metrics connection.
  */
-export type WsMetricsRequest =
+export type MetricsRequest =
   | {
       /**
        * Resource identity for the three scoped subscriptions.
@@ -39,10 +60,24 @@ export type WsMetricsRequest =
       type: 'unsubscribe';
     };
 /**
- * A lossless unsigned 64-bit integer on the management wire.
- */
-export type DecimalU64 = string;
-/**
  * The resource scope of an authenticated metrics subscription.
  */
 export type MetricsScope = 'app' | 'channel' | 'device' | 'global';
+
+/**
+ * Receipt for one exact fragment in a batch, in delivery order.
+ */
+export interface StreamReceipt {
+  /**
+   * Contiguous zero-based part number.
+   */
+  part: number;
+  /**
+   * A final fragment requires Applied and an intermediate one requires Staged.
+   */
+  state: 'applied' | 'staged';
+  /**
+   * Server-issued immutable transfer identity, unique across connections.
+   */
+  transfer_id: string;
+}

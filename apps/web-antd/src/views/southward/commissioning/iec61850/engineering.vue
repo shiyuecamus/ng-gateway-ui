@@ -59,6 +59,7 @@ import {
   describeAccess,
   engineeringFailure,
   engineeringLabelKey,
+  engineeringServiceAlert,
   EngineeringValidationError,
   renderEngineeringDiagnostic,
 } from './engineering-evidence';
@@ -87,6 +88,7 @@ interface Frame {
 
 const key = 'page.southward.channel.engineering';
 const status = ref<EngineeringStatus | null>(null);
+const serviceAlert = computed(() => engineeringServiceAlert(status.value));
 const preview = ref<AssetPreview | null>(null);
 const server = ref<null | ServerPreview>(null);
 const selectedAccessPoint = ref<null | string>(null);
@@ -693,12 +695,7 @@ function describe(declaration: BrowseDeclaration): string {
 <template>
   <section :aria-label="$t(`${key}.title`)" data-testid="iec-engineering">
     <div class="space-y-5">
-      <Alert
-        v-if="status && !status.storeAvailable"
-        type="error"
-        show-icon
-        :message="status.unavailableReason ?? $t(`${key}.unavailable`)"
-      />
+      <Alert v-if="serviceAlert" v-bind="serviceAlert" show-icon />
       <Alert
         v-if="error"
         type="error"

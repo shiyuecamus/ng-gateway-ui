@@ -198,8 +198,8 @@ export type ActionParameter =
       0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14,
       boolean,
       JsonValue | null,
-      null | number,
-      null | number,
+      null | NumericBound,
+      null | NumericBound,
       DataTypeCode | null,
       null | number,
       null | number,
@@ -243,11 +243,11 @@ export type ActionParameter =
       /**
        * Optional upper bound.
        */
-      max_value?: null | number;
+      max_value?: null | NumericBound;
       /**
        * Optional lower bound.
        */
-      min_value?: null | number;
+      min_value?: null | NumericBound;
       /**
        * Parameter display name.
        */
@@ -282,6 +282,7 @@ export type JsonValue =
   | {
       [k: string]: JsonValue | undefined;
     };
+export type NumericBound = number | string;
 export type DataTypeCode =
   | 0
   | 1

@@ -61,10 +61,14 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 let operationGeneration = 0;
 const state = computed(() => details.value?.operation.state);
 const target = computed(() => {
-  const snapshot = details.value?.operation.target_snapshot;
-  return snapshot && typeof snapshot === 'object' && !Array.isArray(snapshot)
-    ? (snapshot as Record<string, unknown>)
-    : {};
+  const resolution = details.value?.operation.target_snapshot.resolution;
+  if (!resolution) return;
+  const command = resolution.target;
+  const name =
+    command.kind === 'point'
+      ? command.input.pointName
+      : command.input.actionName;
+  return [resolution.channelName, resolution.deviceName, name].join(' / ');
 });
 
 async function refresh(expected = operationGeneration) {
@@ -224,13 +228,7 @@ onBeforeUnmount(() => {
     <template v-if="details">
       <Card size="small" :title="$t('page.control.originalTarget')">
         <p class="mb-2 font-medium">
-          {{ target.channelName }} / {{ target.deviceName }} /
-          {{
-            target.pointName ??
-            target.actionName ??
-            target.pointKey ??
-            target.command
-          }}
+          {{ target }}
         </p>
         <Descriptions :column="{ xs: 1, sm: 2 }" size="small" class="mb-4">
           <DescriptionsItem :label="$t('page.control.channel')">

@@ -62,6 +62,10 @@
     "alignLeft": "Align Left",
     "alignRight": "Align Right"
   },
+  "streamItemTooLarge": "This item exceeds the stream limit. Select a narrower range or exclude the oversized point.",
+  "streamTransferLimit": "This selection exceeds the transfer budget. Select fewer points.",
+  "streamCoverageGap": "A collection gap occurred. Waiting for a complete device snapshot.",
+  "streamTransferExpired": "The monitor transfer timed out. Select the device again or narrow the range.",
   "streamSnapshotRequired": "The displayed data is no longer current. A new complete snapshot is required.",
   "streamConnectionFailed": "The live connection is unavailable. Check your session and access permissions.",
   "changePasswordTitle": "Change login password",

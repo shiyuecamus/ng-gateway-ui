@@ -794,7 +794,13 @@ function restoreStoppedData(root: string) {
   }
 }
 
-for (const interruption of ['crash', 'timeout', 'pressure'] as const) {
+for (const interruption of [
+  'crash',
+  'timeout',
+  'pressure',
+  'gateway-single',
+  'gateway-batch',
+] as const) {
   test(`Modbus ${interruption} recovers one issued write on the same database`, async ({
     gateway,
     request,
@@ -805,7 +811,15 @@ for (const interruption of ['crash', 'timeout', 'pressure'] as const) {
       | Awaited<ReturnType<typeof withholdWriteAcknowledgement>>
       | undefined;
     try {
-      relay = await withholdWriteAcknowledgement(await peer.ready(), 'hold');
+      const exception =
+        interruption === 'gateway-single' || interruption === 'gateway-batch';
+      const batch = interruption === 'gateway-batch';
+      relay = await withholdWriteAcknowledgement(
+        await peer.ready(),
+        exception
+          ? { address: 1, value: 542, downstreamTimeout: true }
+          : 'hold',
+      );
       if (interruption === 'pressure') {
         test.setTimeout(120_000);
         await gateway.restart(undefined, () =>
@@ -893,7 +907,69 @@ for (const interruption of ['crash', 'timeout', 'pressure'] as const) {
         transform_negate: false,
         driver_config: { functionCode: 3, address: 1, quantity: 1 },
       });
-      const [point] = await api(request, gateway, token, 'GET', '/point/list');
+      if (exception) {
+        await publishFixture(request, gateway, token, 'POST', '/point', {
+          device_id: device.id,
+          name: 'Unrelated register',
+          key: 'free-register',
+          type: 0,
+          data_type: 4,
+          access_mode: 2,
+          min_value: null,
+          max_value: null,
+          unit: null,
+          transform_data_type: null,
+          transform_scale: null,
+          transform_offset: null,
+          transform_negate: false,
+          driver_config: { functionCode: 3, address: 511, quantity: 1 },
+        });
+      }
+      if (batch) {
+        await publishFixture(
+          request,
+          gateway,
+          token,
+          'POST',
+          '/action',
+          actionCreateRequest({
+            target: { kind: 'parameters' },
+            deviceId: device.id,
+            name: 'Ordered three writes',
+            command: 'triple',
+            inputs: [0, 1, 2].map((address) => ({
+              key: `w${address}`,
+              name: `write ${address}`,
+              required: true,
+              dataType: 4,
+              defaultValue: null,
+              driverConfig: { functionCode: 6, address, quantity: 1 },
+            })),
+          }),
+        );
+      }
+      const targets = await api(request, gateway, token, 'GET', '/point/list');
+      const point = targets.find(
+        (p: { key: string }) => p.key === 'recovered-register',
+      );
+      const unrelated = targets.find(
+        (p: { key: string }) => p.key === 'free-register',
+      );
+      const actions = batch
+        ? await api(
+            request,
+            gateway,
+            token,
+            'GET',
+            `/action/by-device/${device.id}`,
+          )
+        : [];
+      const action = actions.find(
+        (a: { command: string }) => a.command === 'triple',
+      );
+      expect(point).toBeTruthy();
+      if (batch) expect(action).toBeTruthy();
+      if (exception) expect(unrelated).toBeTruthy();
       const channelDetail = () =>
         api(request, gateway, token, 'GET', `/channel/detail/${channel.id}`);
       await expect
@@ -958,12 +1034,12 @@ for (const interruption of ['crash', 'timeout', 'pressure'] as const) {
         },
       );
       const intent = {
-        operation: 'point_write',
+        operation: batch ? 'action' : 'point_write',
         expected_channel_id: channel.id,
         expected_device_id: device.id,
         expected_configuration_revision: detail.configuration.applied_revision,
-        target_id: point.id,
-        input: 542,
+        target_id: batch ? action.id : point.id,
+        input: batch ? { w0: 541, w1: 542, w2: 543 } : 542,
         idempotency_key: randomUUID(),
         timeout_ms: 8000,
       };
@@ -1044,7 +1120,62 @@ for (const interruption of ['crash', 'timeout', 'pressure'] as const) {
       await expect.poll(relay.withheld, { intervals: [10, 20, 50] }).toBe(1);
       const database = resolve(gateway.directory, 'data/ng-gateway.db');
       const original = await stat(database, { bigint: true });
-      if (interruption === 'timeout') {
+      const collision = async (credential: string) => {
+        const result = await request.post(
+          `${gateway.origin}/api/control/operations`,
+          {
+            headers: {
+              'X-Gateway-Contract': 'boot',
+              Authorization: `Bearer ${credential}`,
+              Origin: gateway.origin,
+            },
+            data: {
+              ...intent,
+              operation: 'point_write',
+              target_id: point.id,
+              input: 710,
+              idempotency_key: randomUUID(),
+            },
+          },
+        );
+        expect(result.status(), await result.text()).toBe(409);
+      };
+      if (exception) {
+        await expect
+          .poll(() => operation(token))
+          .toMatchObject({ state: 'indeterminate' });
+        const retained = await api(
+          request,
+          gateway,
+          token,
+          'GET',
+          operationPath,
+        );
+        expect(retained.events).toContainEqual(
+          expect.objectContaining({
+            state: 'indeterminate',
+            evidence: expect.objectContaining({
+              protocol: 'modbus',
+              acceptedRequests: batch ? 1 : 0,
+              indeterminateRequests: 1,
+              rejectedRequests: 0,
+              notAttemptedRequests: batch ? 1 : 0,
+              exception: expect.objectContaining({
+                code: 11,
+                requestIndex: batch ? 1 : 0,
+              }),
+            }),
+          }),
+        );
+        await expect.poll(relay.recoveredWord).toBe(542);
+        await collision(token);
+        expect(relay.sendOriginal()).toBe(true);
+        await expect.poll(relay.lateResponses).toBe(1);
+        expect(await operation(token)).toMatchObject({
+          state: 'indeterminate',
+        });
+        await gateway.restart();
+      } else if (interruption === 'timeout') {
         // An independent endpoint has accepted the request, but the service
         // response cannot reach the gateway. Admission and retirement must
         // leave both the physical claim and its original deadline intact.
@@ -1168,10 +1299,50 @@ for (const interruption of ['crash', 'timeout', 'pressure'] as const) {
       await expect.poll(readCount).toBeGreaterThan(beforeReplayRead);
       expect(relay.withheld()).toBe(1);
       const writes = peer.rows().filter((row) => row.function === 6);
-      expect(writes).toHaveLength(1);
       expect(writes).toMatchObject([
-        { address: 1, quantityOrValue: 542, writes: 1 },
+        ...(batch ? [{ address: 0, quantityOrValue: 541, writes: 1 }] : []),
+        { address: 1, quantityOrValue: 542, writes: batch ? 2 : 1 },
       ]);
+      if (exception) {
+        await collision(recoveredToken);
+        const other = await api(
+          request,
+          gateway,
+          recoveredToken,
+          'POST',
+          '/control/operations',
+          {
+            ...intent,
+            operation: 'point_write',
+            target_id: unrelated.id,
+            input: 623,
+            idempotency_key: randomUUID(),
+          },
+        );
+        await expect
+          .poll(async () => {
+            const result = await api(
+              request,
+              gateway,
+              recoveredToken,
+              'GET',
+              `/control/operations/${other.operation_id}`,
+            );
+            return result.operation.state;
+          })
+          .toBe('serviceAccepted');
+        await expect
+          .poll(() =>
+            peer
+              .rows()
+              .filter((row) => row.function === 6)
+              .map((row) => row.address),
+          )
+          .toEqual(batch ? [0, 1, 511] : [1, 511]);
+        expect(await operation(recoveredToken)).toMatchObject({
+          state: 'indeterminate',
+        });
+      }
       const pending = await api(
         request,
         gateway,

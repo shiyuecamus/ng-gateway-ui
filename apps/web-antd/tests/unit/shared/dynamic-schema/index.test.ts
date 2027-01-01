@@ -3,9 +3,11 @@ import type { Node, When } from '#/shared/dynamic-schema/index';
 import { describe, expect, it } from 'vitest';
 
 import {
-  mapChannelSchemasToForm,
-  mapPluginConfigSchemasToForm,
+  configurationForm,
+  parameterSelectorChanges,
   projectActiveConfig,
+  validActionParameters,
+  valueFields,
 } from '#/shared/dynamic-schema/index';
 
 const field = (path: string, when?: When[]): Node => ({
@@ -89,7 +91,7 @@ const provision: Node[] = [
 ];
 
 function renderGate(nodes: Node[], path: string, values: Record<string, any>) {
-  const gate = mapPluginConfigSchemasToForm(nodes).find(
+  const gate = configurationForm(nodes, true).schema.find(
     (schema) => schema.fieldName === path,
   )?.dependencies?.if;
   if (typeof gate !== 'function')
@@ -176,12 +178,7 @@ describe('driver engineering submission', () => {
         help: { kind: 'simple', value: 'I/U confirmation timeout' },
       },
     };
-    const schemas = mapChannelSchemasToForm({
-      channel: [timer, field('host')],
-      device: [],
-      point: [],
-      action: [],
-    });
+    const schemas = configurationForm([timer, field('host')], true).schema;
     expect(schemas[0]).toMatchObject({
       fieldName: 't1Ms',
       defaultValue: 15_000,
@@ -244,12 +241,7 @@ describe('exact text input preservation', () => {
       data_type: { kind: 'String' },
       rules: { required: true, max_length: 8 },
     };
-    const [mapped] = mapChannelSchemasToForm({
-      channel: [endpoint],
-      device: [],
-      point: [],
-      action: [],
-    });
+    const [mapped] = configurationForm([endpoint], true).schema;
     const attempted = 'relay-a.x';
     const cropped = attempted.slice(0, 8);
     const validator = mapped?.rules as {
@@ -264,4 +256,268 @@ describe('exact text input preservation', () => {
     expect(validator.safeParse(attempted).success).toBe(false);
     expect(validator.safeParse(cropped).success).toBe(true);
   });
+});
+
+describe('driver configuration lifecycle', () => {
+  it('rechecks the original disjoint selector ranges after changing frames', () => {
+    const pc: Node = {
+      kind: 'Field',
+      label: { kind: 'simple', value: 'PC' },
+      path: 'route.pc',
+      data_type: { kind: 'Integer' },
+      rules: {
+        required: true,
+        channel_profile: {
+          field: 'frame',
+          cases: [
+            [
+              '1e',
+              {
+                intervals: [
+                  [1, 64],
+                  [255, 255],
+                ],
+              },
+            ],
+            ['3e', { intervals: [[0, 255]] }],
+          ],
+          message: { kind: 'simple', value: 'Route unavailable' },
+        },
+      },
+    };
+    const dep = configurationForm([pc], false).schema[0]?.dependencies as {
+      rules: (data: { frame: string }) => {
+        safeParse: (n: number) => { success: boolean };
+      };
+    };
+    const accepts = (frame: string) =>
+      [0, 1, 64, 65, 255, 256].map(
+        (value) => dep.rules({ frame }).safeParse(value).success,
+      );
+    expect(accepts('1e')).toEqual([false, true, true, false, true, false]);
+    expect(accepts('3e')).toEqual([true, true, true, true, true, false]);
+    expect(accepts('missing')).not.toContain(true);
+  });
+
+  it('preserves missing, explicit zero and stale hidden field semantics', () => {
+    const nodes: Node[] = [
+      field('group'),
+      {
+        ...field('count'),
+        kind: 'Field',
+        path: 'count',
+        label: { kind: 'simple', value: 'Count' },
+        data_type: { kind: 'Integer' },
+        default_value: 1,
+        when: [
+          { target: 'access_mode', operator: 'Eq', value: 1, effect: 'If' },
+          { target: 'group', operator: 'Eq', value: 10, effect: 'If' },
+        ],
+      },
+    ];
+    const edit = configurationForm(
+      valueFields(nodes, { access_mode: 1 }),
+      false,
+    );
+    expect(edit.defaults).toEqual({});
+    expect(edit.schema[1]).not.toHaveProperty('defaultValue');
+    expect(
+      configurationForm(valueFields(nodes, { access_mode: 1 }), true).defaults,
+    ).toMatchObject({ count: 1 });
+    expect(
+      projectActiveConfig(valueFields(nodes, { access_mode: 0 }), {
+        count: 1,
+        group: 10,
+      }),
+    ).toEqual({ group: 10 });
+    expect(
+      projectActiveConfig(valueFields(nodes, { access_mode: 1 }), {
+        count: 0,
+        group: 10,
+      }),
+    ).toEqual({ count: 0, group: 10 });
+    expect(
+      projectActiveConfig(valueFields(nodes, { access_mode: 1 }), {
+        count: 3,
+        group: 40,
+      }),
+    ).toEqual({ group: 40 });
+  });
+});
+
+describe('physical representation rules', () => {
+  it('checks native byte length without changing the original input', () => {
+    const node: Node = {
+      kind: 'Field',
+      path: 'unit',
+      label: { kind: 'simple', value: 'Unit' },
+      data_type: { kind: 'String' },
+      rules: { required: true, unit_limit: { bytes: 64 } },
+    };
+    const validator = configurationForm([node], false).schema[0]?.rules as {
+      safeParse: (s: string) => { success: boolean };
+    };
+    for (const [value, ok] of [
+      ['表'.repeat(21), true],
+      ['表'.repeat(22), false],
+      [' x', false],
+      ['x ', false],
+      ['a\u0007b', false],
+      ['1', true],
+    ] as const) {
+      expect(validator.safeParse(value).success).toBe(ok);
+    }
+  });
+  it('checks the sibling width on every change and rejects hidden controls', () => {
+    const digits: Node = {
+      kind: 'Field',
+      path: 'digits',
+      label: { kind: 'simple', value: 'Digits' },
+      data_type: { kind: 'Integer' },
+      rules: {
+        required: true,
+        min: 0,
+        scaled_maximum: { field: 'width', multiplier: 2 },
+      },
+    };
+    const dep = configurationForm([digits], false).schema[0]?.dependencies as {
+      rules: (values: { width: number }) => {
+        safeParse: (n: number) => { success: boolean };
+      };
+    };
+    expect(dep.rules({ width: 1 }).safeParse(2).success).toBe(true);
+    expect(dep.rules({ width: 1 }).safeParse(3).success).toBe(false);
+    expect(dep.rules({ width: 2 }).safeParse(3).success).toBe(true);
+    const nodes: Node[] = [
+      {
+        kind: 'Field',
+        path: 'group',
+        label: { kind: 'simple', value: 'Group' },
+        data_type: {
+          kind: 'Enum',
+          items: [{ key: 10, label: { kind: 'simple', value: 'Relay' } }],
+        },
+        rules: {
+          point_variants: [{ key: 10, access_mode: 1, data_types: [2] }],
+        },
+      },
+      field('mode', [
+        { target: 'group', operator: 'In', value: [10, 40], effect: 'If' },
+      ]),
+    ];
+    for (const access of [1, 2]) {
+      const active = valueFields(nodes, { access_mode: access, data_type: 2 });
+      expect(
+        projectActiveConfig(active, { group: 10, mode: 'direct' }),
+      ).toEqual(access === 1 ? { group: 10, mode: 'direct' } : { group: 10 });
+    }
+  });
+});
+
+it('applies a newly eligible command default without replacing an explicit or saved choice', () => {
+  const command: Node[] = [
+    {
+      kind: 'Field',
+      path: 'group',
+      default_value: 12,
+      label: { kind: 'simple', value: 'Command' },
+      data_type: {
+        kind: 'Enum',
+        items: [12, 41, 200].map((key) => ({
+          key,
+          label: { kind: 'simple', value: String(key) },
+        })),
+      },
+      rules: {
+        parameter_variants: [
+          { key: 12, data_types: [2], role: { kind: 'value' } },
+          { key: 41, data_types: [2, 5], role: { kind: 'value' } },
+          { key: 200, data_types: [0], role: { kind: 'value' } },
+        ],
+      },
+    },
+  ];
+  const numeric = valueFields(command, { param_data_type: 2 });
+  const other = valueFields(command, { param_data_type: 0 });
+  expect([...parameterSelectorChanges(numeric, {}, true)]).toEqual([
+    ['group', 12],
+  ]);
+  expect(parameterSelectorChanges(numeric, { group: 41 }, true).size).toBe(0);
+  expect(parameterSelectorChanges(numeric, {}, false).size).toBe(0);
+  expect([...parameterSelectorChanges(other, { group: 12 }, true)]).toEqual([
+    ['group', undefined],
+  ]);
+  expect([...parameterSelectorChanges(numeric, { group: 200 }, false)]).toEqual(
+    [['group', undefined]],
+  );
+});
+
+it('binds action values to their wire representation and the complete output procedure', () => {
+  const command: Node[] = [
+    {
+      kind: 'Field',
+      path: 'group',
+      default_value: 12,
+      label: { kind: 'simple', value: 'Command' },
+      data_type: {
+        kind: 'Enum',
+        items: [12, 41, 200].map((key) => ({
+          key,
+          label: { kind: 'simple', value: String(key) },
+        })),
+      },
+      rules: {
+        parameter_variants: [
+          {
+            key: 12,
+            data_types: [2],
+            role: { kind: 'output', index: 'index', procedure: 'mode' },
+          },
+          {
+            key: 41,
+            data_types: [5],
+            role: { kind: 'output', index: 'index', procedure: 'mode' },
+          },
+          {
+            key: 200,
+            data_types: [0],
+            role: { kind: 'confirmation', index: 'index' },
+          },
+        ],
+      },
+    },
+  ];
+  const [active] = valueFields(command, { param_data_type: 0 });
+  if (active?.kind !== 'Field' || active.data_type.kind !== 'Enum')
+    throw new Error('missing selector');
+  expect(active.default_value).toBeUndefined();
+  expect(active.data_type.items.map((item) => item.key)).toEqual([200]);
+  const parameter = (
+    group: number,
+    dataType: number,
+    index: number,
+    mode = 'direct',
+  ) => ({ dataType, required: true, driverConfig: { group, index, mode } });
+  const relay = parameter(12, 2, 0);
+  const analog = parameter(41, 5, 0);
+  const restart = {
+    dataType: 0,
+    required: true,
+    driverConfig: { group: 200, index: 0 },
+  };
+  expect(validActionParameters(command, [relay, analog])).toBe(true);
+  expect(validActionParameters(command, [relay, analog, relay])).toBe(false);
+  expect(
+    validActionParameters(command, [relay, parameter(12, 2, 1, 'select')]),
+  ).toBe(false);
+  expect(validActionParameters(command, [parameter(12, 0, 0)])).toBe(false);
+  expect(validActionParameters(command, [restart])).toBe(true);
+  expect(
+    validActionParameters(command, [{ ...restart, required: false }]),
+  ).toBe(false);
+  expect(
+    validActionParameters(command, [{ ...restart, defaultValue: true }]),
+  ).toBe(false);
+  expect(validActionParameters(command, [restart, relay])).toBe(false);
+  expect(validActionParameters(command, [parameter(200, 0, 1)])).toBe(false);
 });

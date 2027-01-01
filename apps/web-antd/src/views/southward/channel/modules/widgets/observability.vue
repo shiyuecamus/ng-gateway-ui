@@ -1,7 +1,6 @@
 <script lang="ts" setup>
 import type { AnalysisOverviewItem } from '@vben/common-ui';
-
-import type { DeviceObservabilityRow } from '../schemas/types';
+import type { DeviceStatsSnapshot } from '@vben/types/metrics';
 
 import type {
   VxeGridListeners,
@@ -70,7 +69,7 @@ const {
   disconnect,
 } = metrics;
 
-const gridOptions: VxeTableGridOptions<DeviceObservabilityRow> = {
+const gridOptions: VxeTableGridOptions<DeviceStatsSnapshot> = {
   height: 'auto',
   keepSource: true,
   pagerConfig: {},
@@ -78,7 +77,7 @@ const gridOptions: VxeTableGridOptions<DeviceObservabilityRow> = {
   columns: useDeviceObservabilityColumnsByType(CollectionType.Collection),
 };
 
-const gridEvents: VxeGridListeners<DeviceObservabilityRow> = {
+const gridEvents: VxeGridListeners<DeviceStatsSnapshot> = {
   pageChange({ currentPage, pageSize }) {
     pager.value.currentPage = currentPage;
     pager.value.pageSize = pageSize;
@@ -89,13 +88,13 @@ const gridEvents: VxeGridListeners<DeviceObservabilityRow> = {
 type ObservabilityGridApi = {
   setGridOptions: (options: {
     [k: string]: unknown;
-    data?: DeviceObservabilityRow[];
+    data?: DeviceStatsSnapshot[];
     pagerConfig?: unknown;
   }) => void;
 };
 
 // Note: vxe-table's `DeepPartial<...>` generics can cause TS(2589) (excessively deep instantiation).
-// We keep safety via `DeviceObservabilityRow`-typed `gridOptions/gridEvents` above, and avoid
+// We keep safety via `DeviceStatsSnapshot`-typed `gridOptions/gridEvents` above, and avoid
 // forcing TS to fully expand vxe-table's complex types at this call boundary.
 const [Grid, gridApi] = (
   useVbenVxeGrid as unknown as (

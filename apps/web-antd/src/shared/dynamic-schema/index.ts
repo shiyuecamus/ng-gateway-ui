@@ -5,6 +5,7 @@ import type { CustomRenderType } from '@vben-core/shadcn-ui';
 
 import type { UiText } from './types';
 
+import { $t } from '@vben/locales';
 import { get, isEqual } from '@vben/utils';
 
 import { isNullOrUndefined, set } from '@vben-core/shared/utils';
@@ -13,19 +14,12 @@ import { z } from '#/adapter/form';
 
 import { resolveUiText } from './types';
 
-export type DynamicFormSchema = FormSchema;
-export type DynamicFormSchemas = DynamicFormSchema[];
-export type DriverFormSchema = DynamicFormSchema;
-export type DriverFormSchemas = DynamicFormSchemas;
-export type DriverSchemas = DynamicSchemas;
-export type PluginConfigSchemas = Node[];
-
 /** Keep only fields in the selected schema branches before writing configuration. */
 export function projectActiveConfig(
   nodes: Node[],
-  values: Record<string, any>,
-): Record<string, any> {
-  const projected: Record<string, any> = {};
+  values: Record<string, unknown>,
+): Record<string, unknown> {
+  const projected: Record<string, unknown> = {};
   const visit = (items: Node[]) => {
     for (const node of items) {
       switch (node.kind) {
@@ -62,6 +56,7 @@ export interface DynamicSchemas {
   device: Node[];
   point: Node[];
   action: Node[];
+  control_restriction?: 'points_only' | 'read_only';
 }
 
 export type Node = FieldNode | GroupNode | UnionNode;
@@ -70,7 +65,7 @@ type Discriminator = { equals: unknown; field: string };
 
 /** Every ancestor branch and structural condition must hold before mounting or submission. */
 function isStructurallyActive(
-  values: Record<string, any>,
+  values: Record<string, unknown>,
   discriminators: readonly Discriminator[],
   when?: null | readonly When[],
 ): boolean {
@@ -96,7 +91,7 @@ export interface FieldNode {
   path: string;
   label: UiText;
   data_type: UiDataType;
-  default_value?: any;
+  default_value?: unknown;
   order?: Nullable<number>;
   ui?: UiProps;
   rules?: Rules;
@@ -121,7 +116,7 @@ export interface UnionNode {
 }
 
 export interface UnionCase {
-  case_value: any;
+  case_value: boolean | number | string;
   children: Node[];
 }
 
@@ -134,7 +129,7 @@ export type UiDataType =
   | { kind: 'String' };
 
 export interface EnumItem {
-  key: any;
+  key: boolean | number | string;
   label: UiText;
 }
 
@@ -150,7 +145,28 @@ export interface UiProps {
 
 export type RuleValue<T> = T | { message?: UiText; value: T };
 
+interface ParameterVariant {
+  key: number;
+  data_types: number[];
+  role:
+    | { index: string; kind: 'confirmation' }
+    | { index: string; kind: 'output'; procedure: string }
+    | { kind: 'literal' | 'value' };
+}
 export interface Rules {
+  canonical_text?: UiText;
+  channel_profile?: {
+    cases: [
+      unknown,
+      { choices: unknown[] } | { intervals: [number, number][] },
+    ][];
+    field: string;
+    message: UiText;
+  };
+  parameter_variants?: ParameterVariant[];
+  point_variants?: { access_mode: number; data_types: number[]; key: number }[];
+  scaled_maximum?: { field: string; multiplier: number };
+  unit_limit?: { bytes: number };
   required?: Nullable<RuleValue<boolean>>;
   min?: Nullable<RuleValue<number>>;
   max?: Nullable<RuleValue<number>>;
@@ -179,7 +195,7 @@ export interface When {
     | 'Prefix'
     | 'Regex'
     | 'Suffix';
-  value?: Nullable<any>;
+  value?: unknown;
   effect:
     | 'Disable'
     | 'Enable'
@@ -216,16 +232,14 @@ function sortNode(node: Node): Node {
     case 'Group': {
       return {
         ...node,
-        children: sortNodes((node as any).children),
+        children: sortNodes(node.children),
       };
     }
     case 'Union': {
-      const mapping = Array.isArray((node as any).mapping)
-        ? (node as any).mapping
-        : [];
+      const mapping = Array.isArray(node.mapping) ? node.mapping : [];
       return {
         ...node,
-        mapping: mapping.map((m: any) => ({
+        mapping: mapping.map((m) => ({
           ...m,
           children: sortNodes(m?.children),
         })),
@@ -236,6 +250,7 @@ function sortNode(node: Node): Node {
 
 export function sortDynamicSchemas(schemas: DynamicSchemas): DynamicSchemas {
   return {
+    ...schemas,
     channel: sortNodes(schemas.channel),
     device: sortNodes(schemas.device),
     point: sortNodes(schemas.point),
@@ -243,52 +258,200 @@ export function sortDynamicSchemas(schemas: DynamicSchemas): DynamicSchemas {
   };
 }
 
-export const sortDriverSchemas = sortDynamicSchemas;
-
-export function mapChannelSchemasToForm(schemas: DynamicSchemas): FormSchema[] {
-  const result: FormSchema[] = [];
-  for (const item of schemas.channel) {
-    result.push(...mapNode(item));
+/** Bind base form values before resolving dependent driver configuration. */
+export function valueFields(
+  nodes: Node[],
+  base: {
+    access_mode?: unknown;
+    data_type?: unknown;
+    param_data_type?: unknown;
+  },
+): Node[] {
+  const visible = new Map<string, Set<unknown>>();
+  for (const node of nodes) {
+    if (node.kind !== 'Field') continue;
+    if (node.rules?.parameter_variants) {
+      const keys = node.rules.parameter_variants
+        .filter(
+          (option) =>
+            typeof base.param_data_type === 'number' &&
+            option.data_types.includes(base.param_data_type),
+        )
+        .map((option) => option.key);
+      visible.set(node.path, new Set(keys));
+      continue;
+    }
+    if (!node.rules?.point_variants) continue;
+    const keys = node.rules.point_variants
+      .filter(
+        (option) =>
+          option.access_mode === base.access_mode &&
+          typeof base.data_type === 'number' &&
+          option.data_types.includes(base.data_type),
+      )
+      .map((option) => option.key);
+    visible.set(node.path, new Set(keys));
   }
-  return result;
-}
-
-export function mapDeviceSchemasToForm(schemas: DynamicSchemas): FormSchema[] {
-  const result: FormSchema[] = [];
-  for (const item of schemas.device) {
-    result.push(...mapNode(item));
-  }
-  return result;
-}
-
-export function mapPointSchemasToForm(schemas: DynamicSchemas): FormSchema[] {
-  const result: FormSchema[] = [];
-  for (const item of schemas.point) {
-    result.push(...mapNode(item));
-  }
-  return result;
-}
-
-export function mapActionSchemasToForm(schemas: DynamicSchemas): FormSchema[] {
-  const result: FormSchema[] = [];
-  for (const item of schemas.action) {
-    result.push(...mapNode(item));
+  const result: Node[] = [];
+  for (const node of nodes) {
+    switch (node.kind) {
+      case 'Field': {
+        const external = (rule: When) =>
+          ['access_mode', 'data_type', 'param_data_type'].includes(rule.target);
+        const policy = node.when?.filter((rule) => external(rule));
+        if (!isStructurallyActive(base, [], policy)) continue;
+        const when = node.when
+          ?.filter((rule) => !external(rule))
+          .map((rule) => {
+            const keys = visible.get(rule.target);
+            if (!keys || rule.operator !== 'In' || !Array.isArray(rule.value))
+              return rule;
+            return {
+              ...rule,
+              value: rule.value.filter((key) => keys.has(key)),
+            };
+          });
+        const keys = visible.get(node.path);
+        const data_type =
+          node.data_type.kind === 'Enum' && keys
+            ? {
+                ...node.data_type,
+                items: node.data_type.items.filter((item) =>
+                  keys.has(item.key),
+                ),
+              }
+            : node.data_type;
+        const field = { ...node, data_type, when };
+        if (keys && !keys.has(node.default_value)) delete field.default_value;
+        result.push(field);
+        break;
+      }
+      case 'Group': {
+        result.push({ ...node, children: valueFields(node.children, base) });
+        break;
+      }
+      case 'Union': {
+        result.push({
+          ...node,
+          mapping: node.mapping.map((branch) => ({
+            ...branch,
+            children: valueFields(branch.children, base),
+          })),
+        });
+        break;
+      }
+    }
   }
   return result;
 }
 
 /**
- * Map plugin config schemas to form schemas.
- * @param schemas - Plugin config schemas (array of nodes).
+ * A command selector can acquire its first legal default only after the user
+ * chooses a wire type. Keep an explicit compatible choice and never fill an
+ * omitted value on an existing parameter.
  */
-export function mapPluginConfigSchemasToForm(
-  schemas: PluginConfigSchemas,
-): FormSchema[] {
-  const result: FormSchema[] = [];
-  for (const item of schemas) {
-    result.push(...mapNode(item));
+export function parameterSelectorChanges(
+  active: Node[],
+  values: Record<string, unknown>,
+  creating: boolean,
+): Map<string, unknown> {
+  const changes = new Map<string, unknown>();
+  for (const node of active) {
+    if (
+      node.kind !== 'Field' ||
+      !node.rules?.parameter_variants ||
+      node.data_type.kind !== 'Enum'
+    )
+      continue;
+    const selected = get(values, node.path);
+    if (node.data_type.items.some(({ key }) => key === selected)) continue;
+    const next = creating ? node.default_value : undefined;
+    if (next !== selected) changes.set(node.path, next);
   }
-  return result;
+  return changes;
+}
+
+/** Check the full action before saving, including nonadjacent parameters. */
+export function validActionParameters(
+  nodes: Node[],
+  parameters: readonly {
+    dataType: number;
+    defaultValue?: unknown;
+    driverConfig: Record<string, unknown>;
+    required: boolean;
+    transformNegate?: boolean;
+    transformOffset?: number;
+    transformScale?: number;
+  }[],
+): boolean {
+  for (const node of nodes) {
+    if (node.kind !== 'Field' || !node.rules?.parameter_variants) continue;
+    const addresses = new Set<string>();
+    let mode: string | undefined;
+    for (const parameter of parameters) {
+      const { driverConfig: config } = parameter;
+      const variant = node.rules.parameter_variants.find(
+        (item) => item.key === config[node.path],
+      );
+      if (!variant?.data_types.includes(parameter.dataType)) return false;
+      const role = variant.role;
+      switch (role.kind) {
+        case 'confirmation': {
+          if (
+            parameters.length !== 1 ||
+            !parameter.required ||
+            !isNullOrUndefined(parameter.defaultValue) ||
+            config[role.index] !== 0
+          )
+            return false;
+          break;
+        }
+        case 'literal': {
+          if (
+            parameter.transformNegate ||
+            !isNullOrUndefined(parameter.transformScale) ||
+            !isNullOrUndefined(parameter.transformOffset)
+          )
+            return false;
+          break;
+        }
+        case 'output': {
+          const index = config[role.index];
+          const procedure = config[role.procedure];
+          if (
+            typeof index !== 'number' ||
+            !Number.isInteger(index) ||
+            typeof procedure !== 'string' ||
+            (mode !== undefined && procedure !== mode)
+          )
+            return false;
+          const address = `${String(variant.key)}/${String(index)}`;
+          if (addresses.has(address)) return false;
+          addresses.add(address);
+          mode = procedure;
+          break;
+        }
+        case 'value': {
+          break;
+        }
+      }
+    }
+  }
+  return true;
+}
+
+/** Apply defaults only to new configurations. Edits start with the exact persisted fields. */
+export function configurationForm(nodes: Node[], creating: boolean) {
+  const schema = nodes.flatMap((node) => mapNode(node));
+  const defaults: Record<string, unknown> = {};
+  for (const item of schema) {
+    if (!creating) {
+      delete item.defaultValue;
+    } else if (item.defaultValue !== undefined) {
+      set(defaults, item.fieldName, item.defaultValue);
+    }
+  }
+  return { schema, defaults };
 }
 
 function mapNode(
@@ -350,8 +513,8 @@ function buildDependencies(
 ):
   | undefined
   | {
-      if?: (values: Record<string, any>) => boolean;
-      show?: (values: Record<string, any>) => boolean;
+      if?: (values: Record<string, unknown>) => boolean;
+      show?: (values: Record<string, unknown>) => boolean;
       triggerFields: string[];
     } {
   if ((!when || when.length === 0) && discriminators.length === 0)
@@ -361,10 +524,10 @@ function buildDependencies(
   for (const discriminator of discriminators) targets.add(discriminator.field);
   for (const w of when || []) targets.add(w.target);
 
-  const computeIf = (values: Record<string, any>): boolean =>
+  const computeIf = (values: Record<string, unknown>): boolean =>
     isStructurallyActive(values, discriminators, when);
 
-  const computeShow = (values: Record<string, any>): boolean => {
+  const computeShow = (values: Record<string, unknown>): boolean => {
     let show = true;
     if (when) {
       for (const w of when) {
@@ -389,7 +552,7 @@ function mapField(
   node: FieldNode,
   discriminators: readonly Discriminator[] = [],
 ): FormSchema {
-  const component = resolveComponent(node);
+  const component = COMPONENT_BY_KIND[node.data_type.kind];
   const colSpan = node.ui?.col_span ?? 2;
   const controlClass = component === 'Switch' ? '' : 'w-full';
   const base: FormSchema = {
@@ -401,101 +564,62 @@ function mapField(
     controlClass,
   };
 
-  if (node.ui?.placeholder) {
-    const prev = (base.componentProps ?? {}) as Record<string, any>;
-    base.componentProps = {
-      ...prev,
-      placeholder: resolveUiText(node.ui.placeholder),
-    };
-  }
-  if (node.ui?.prefix) {
-    const prev = (base.componentProps ?? {}) as Record<string, any>;
-    base.componentProps = { ...prev, prefix: node.ui.prefix } as any;
-  }
-  if (node.ui?.suffix) {
-    const prev = (base.componentProps ?? {}) as Record<string, any>;
-    base.componentProps = { ...prev, suffix: node.ui.suffix } as any;
-  }
-  if (node.ui && !isNullOrUndefined(node.ui.read_only)) {
-    const prev = (base.componentProps ?? {}) as Record<string, any>;
-    base.componentProps = { ...prev, readonly: !!node.ui.read_only } as any;
-  }
-  if (node.ui && !isNullOrUndefined(node.ui.disabled)) {
-    const prev = (base.componentProps ?? {}) as Record<string, any>;
-    base.componentProps = { ...prev, disabled: !!node.ui.disabled } as any;
-  }
-  if (node.ui?.help !== null && node.ui?.help !== undefined) {
-    base.help = resolveUiText(node.ui.help) as CustomRenderType;
-  }
-
+  const props: Record<string, unknown> = {};
+  const ui = node.ui;
+  if (ui?.placeholder) props.placeholder = resolveUiText(ui.placeholder);
+  if (ui?.prefix) props.prefix = ui.prefix;
+  if (ui?.suffix) props.suffix = ui.suffix;
+  if (!isNullOrUndefined(ui?.read_only)) props.readonly = ui.read_only;
+  if (!isNullOrUndefined(ui?.disabled)) props.disabled = ui.disabled;
+  if (!isNullOrUndefined(ui?.help))
+    base.help = resolveUiText(ui.help) as CustomRenderType;
   if (node.data_type.kind === 'Integer' || node.data_type.kind === 'Float') {
-    const cp: any = { ...((base.componentProps ?? {}) as any) };
-    const rvMin = extractRuleValue<number>(node.rules?.min);
-    const rvMax = extractRuleValue<number>(node.rules?.max);
-    if (!isNullOrUndefined(rvMin.value)) cp.min = rvMin.value;
-    if (!isNullOrUndefined(rvMax.value)) cp.max = rvMax.value;
-    base.componentProps = cp;
+    const min = extractRuleValue(node.rules?.min).value;
+    const max = extractRuleValue(node.rules?.max).value;
+    if (min !== undefined) props.min = min;
+    if (max !== undefined) props.max = max;
   }
-
-  // Preserve the original text for validation. A DOM maxLength would silently
-  // crop pasted endpoints or credentials into a different value before validation.
-
+  // Do not truncate text in the DOM before field validation.
   if (node.data_type.kind === 'Enum') {
-    const prev = (base.componentProps ?? {}) as Record<string, any>;
-    base.componentProps = {
-      ...prev,
-      options: node.data_type.items.map((it) => ({
-        label: resolveUiText(it.label),
-        value: it.key,
-      })),
-      allowClear: true,
-    } as any;
+    props.options = node.data_type.items.map((item) => ({
+      label: resolveUiText(item.label),
+      value: item.key,
+    }));
+    props.allowClear = true;
   }
-
-  // `Any` is rendered by `json-editor-vue`. We override two of its defaults:
-  //
-  // 1. `stringified: false`
-  //    By default `json-editor-vue` v-model exchanges values as **stringified
-  //    JSON** (`"[\n  \"a\"\n]"`). That breaks any backend field typed as a
-  //    real array / object (e.g. `advertised_endpoints: Vec<String>`), because
-  //    `serde` then sees a string instead of an array. Forcing
-  //    `stringified: false` means v-model carries the parsed value directly.
-  //
-  // 2. `mode: 'text'`
-  //    The default `tree` mode is unwieldy for the typical IoT-gateway use
-  //    cases (string array, small object). Text mode is more familiar and
-  //    keystroke-friendly. Operators who actually need the tree view can
-  //    still switch via the editor's mode toggle.
-  //
-  // Both can be overridden per-field if a plugin wants to opt back into the
-  // upstream defaults — pre-existing `componentProps` win because the spread
-  // for `prev` is placed last.
   if (node.data_type.kind === 'Any') {
-    const prev = (base.componentProps ?? {}) as Record<string, any>;
-    base.componentProps = {
+    Object.assign(props, {
       mode: 'text',
       stringified: false,
       mainMenuBar: false,
       navigationBar: false,
       statusBar: false,
-      ...prev,
-    } as any;
+    });
   }
-
+  if (Object.keys(props).length > 0) base.componentProps = props;
   base.rules = buildRuleForNode(node);
 
-  if ((node.when && node.when.length > 0) || discriminators.length > 0) {
-    base.dependencies = base.dependencies || ({ triggerFields: [] } as any);
-    const dep: any = base.dependencies;
+  if (
+    (node.when && node.when.length > 0) ||
+    discriminators.length > 0 ||
+    node.rules?.scaled_maximum ||
+    node.rules?.channel_profile
+  ) {
+    const dep: NonNullable<FormSchema['dependencies']> = { triggerFields: [] };
+    base.dependencies = dep;
     const targets = new Set<string>();
     for (const discriminator of discriminators)
       targets.add(discriminator.field);
     for (const w of node.when || []) targets.add(w.target);
+    if (node.rules?.scaled_maximum)
+      targets.add(node.rules.scaled_maximum.field);
+    if (node.rules?.channel_profile)
+      targets.add(node.rules.channel_profile.field);
     dep.triggerFields = [...targets];
-    const computeIf = (values: Record<string, any>) =>
+    const computeIf = (values: Record<string, unknown>) =>
       isStructurallyActive(values, discriminators, node.when);
 
-    const computeShow = (values: Record<string, any>) => {
+    const computeShow = (values: Record<string, unknown>) => {
       let show = true;
       if (node.when) {
         for (const w of node.when) {
@@ -510,12 +634,12 @@ function mapField(
 
     // `if`: controls whether the component is mounted (removes DOM when false).
     // This is primarily used for union discriminator gating and explicit `If/IfNot` effects.
-    dep.if = (values: Record<string, any>) => computeIf(values);
+    dep.if = (values: Record<string, unknown>) => computeIf(values);
 
     // `show`: controls CSS visibility (keeps DOM).
-    dep.show = (values: Record<string, any>) => computeShow(values);
+    dep.show = (values: Record<string, unknown>) => computeShow(values);
 
-    dep.rules = (values: Record<string, any>) => {
+    dep.rules = (values: Record<string, unknown>) => {
       let required = !!extractRuleValue<boolean>(node.rules?.required).value;
       if (node.when) {
         for (const w of node.when) {
@@ -526,9 +650,9 @@ function mapField(
           }
         }
       }
-      return buildRuleForNode(node, required);
+      return buildRuleForNode(node, required, values);
     };
-    dep.disabled = (values: Record<string, any>) => {
+    dep.disabled = (values: Record<string, unknown>) => {
       let disabled = !!node.ui?.disabled;
       if (node.when) {
         for (const w of node.when) {
@@ -546,7 +670,7 @@ function mapField(
   return base;
 }
 
-const COMPONENT_BY_KIND: Record<UiDataType['kind'], any> = {
+const COMPONENT_BY_KIND: Record<UiDataType['kind'], FormSchema['component']> = {
   Any: 'JsonEditor',
   Boolean: 'Switch',
   Enum: 'Select',
@@ -555,11 +679,11 @@ const COMPONENT_BY_KIND: Record<UiDataType['kind'], any> = {
   String: 'Input',
 };
 
-function resolveComponent(node: FieldNode): any {
-  return COMPONENT_BY_KIND[node.data_type.kind] ?? 'Input';
-}
-
-function evalOperator(op: When['operator'], left: any, right: any): boolean {
+function evalOperator(
+  op: When['operator'],
+  left: unknown,
+  right: unknown,
+): boolean {
   switch (op) {
     case 'Between': {
       return (
@@ -625,110 +749,151 @@ function evalOperator(op: When['operator'], left: any, right: any): boolean {
   }
 }
 
-function extractRuleValue<T>(
-  rv?: null | Nullable<RuleValue<T>>,
-):
-  | { message?: string; value: T | undefined }
-  | { message?: string; value: undefined } {
-  if (rv === null || rv === undefined) return { value: undefined } as any;
-  if (typeof rv === 'object' && rv !== null && 'value' in rv) {
+function extractRuleValue<T extends boolean | number | string>(
+  rule?: null | RuleValue<T>,
+): { message?: string; value: T | undefined } {
+  if (isNullOrUndefined(rule)) return { value: undefined };
+  if (typeof rule === 'object') {
     return {
-      value: (rv as any).value as T,
-      message: (rv as any).message
-        ? String(resolveUiText((rv as any).message))
-        : undefined,
+      value: rule.value,
+      message: rule.message ? String(resolveUiText(rule.message)) : undefined,
     };
   }
-  return { value: rv as any };
+  return { value: rule };
 }
 
-function buildRuleForNode(node: FieldNode, requiredOverride?: boolean) {
-  const schema = buildZodSchema(node.data_type, node.rules);
-  const rvRequired = extractRuleValue<boolean>(node.rules?.required);
-  const required =
-    typeof requiredOverride === 'boolean'
-      ? requiredOverride
-      : !!rvRequired.value;
+function buildRuleForNode(
+  node: FieldNode,
+  requiredOverride?: boolean,
+  values?: Record<string, unknown>,
+) {
+  const rule = extractRuleValue(node.rules?.required);
+  const required = requiredOverride ?? rule.value ?? false;
+  let message = rule.message;
+  if (node.rules?.parameter_variants) {
+    message = $t('page.southward.action.invalidParameter');
+  } else if (node.rules?.point_variants) {
+    message = $t('page.southward.point.invalidRepresentation');
+  }
+  const schema = validation(
+    node.data_type,
+    node.rules,
+    required,
+    message,
+    values,
+  );
+  const profile = node.rules?.channel_profile;
+  if (profile && values) {
+    const selector = get(values, profile.field);
+    const selected = profile.cases.find(([key]) => key === selector)?.[1];
+    const qualified = schema.refine(
+      (value) => {
+        if (!selected) return false;
+        if ('choices' in selected) return selected.choices.includes(value);
+        return (
+          typeof value === 'number' &&
+          Number.isSafeInteger(value) &&
+          selected.intervals.some(
+            ([low, high]) => value >= low && value <= high,
+          )
+        );
+      },
+      { message: resolveUiText(profile.message) },
+    );
+    return required ? qualified : qualified.nullable().optional();
+  }
+  return required ? schema : schema.nullable().optional();
+}
 
-  if (!schema) return required ? 'required' : null;
-
-  if (required && node.data_type.kind === 'String') {
-    const msg = rvRequired.message;
-    const rvMinLen = extractRuleValue<number>(node.rules?.min_length);
-    if (isNullOrUndefined(rvMinLen.value)) {
-      return (schema as any).min(1, { message: msg } as any);
+function validation(
+  dataType: UiDataType,
+  rules: Rules | undefined,
+  required: boolean,
+  message?: string,
+  values?: Record<string, unknown>,
+) {
+  switch (dataType.kind) {
+    case 'Any': {
+      return z
+        .unknown()
+        .refine(
+          (value) => !required || (value !== null && value !== undefined),
+          { message },
+        );
+    }
+    case 'Boolean': {
+      return z.boolean();
+    }
+    case 'Enum': {
+      const allowed = new Set(dataType.items.map((item) => item.key));
+      return z
+        .union([z.string(), z.number(), z.boolean()])
+        .refine((value) => allowed.has(value), { message });
+    }
+    case 'Float':
+    case 'Integer': {
+      const min = extractRuleValue(rules?.min);
+      const max = extractRuleValue(rules?.max);
+      let number = z.number().finite();
+      if (dataType.kind === 'Integer') number = number.int();
+      if (min.value !== undefined)
+        number = number.min(min.value, { message: min.message });
+      if (max.value !== undefined)
+        number = number.max(max.value, { message: max.message });
+      const bound = rules?.scaled_maximum;
+      if (bound && values) {
+        const width = get(values, bound.field);
+        const ceiling =
+          typeof width === 'number' ? width * bound.multiplier : Number.NaN;
+        if (!Number.isSafeInteger(ceiling)) return z.never();
+        number = number.max(ceiling, {
+          message: $t('page.southward.point.exceedsWidth', { max: ceiling }),
+        });
+      }
+      return number;
+    }
+    case 'String': {
+      const min = extractRuleValue(rules?.min_length);
+      const max = extractRuleValue(rules?.max_length);
+      const pattern = extractRuleValue(rules?.pattern);
+      let text = z.string();
+      if (min.value !== undefined || required)
+        text = text.min(Math.max(min.value ?? 0, required ? 1 : 0), {
+          message: min.message ?? message,
+        });
+      if (max.value !== undefined)
+        text = text.max(max.value, { message: max.message });
+      if (pattern.value !== undefined) {
+        try {
+          text = text.regex(new RegExp(pattern.value), {
+            message: pattern.message,
+          });
+        } catch {
+          return z.never();
+        }
+      }
+      const literal = rules?.canonical_text
+        ? text.refine(
+            (v) =>
+              v.length > 0 && !/^\p{White_Space}|\p{White_Space}$/u.test(v),
+            { message: resolveUiText(rules.canonical_text) },
+          )
+        : text;
+      const unit = rules?.unit_limit;
+      if (unit) {
+        return literal.refine(
+          (v) =>
+            v.length > 0 &&
+            !/^\p{White_Space}|\p{White_Space}$|\p{Cc}/u.test(v) &&
+            new TextEncoder().encode(v).length <= unit.bytes,
+          {
+            message: $t('page.southward.point.invalidUnit', {
+              bytes: unit.bytes,
+            }),
+          },
+        );
+      }
+      return literal;
     }
   }
-  return required ? schema : (schema as any).optional();
 }
-
-type ZodBuilder = (dataType: UiDataType, rules?: Rules) => any;
-
-const ZOD_BUILDERS: Partial<Record<UiDataType['kind'], ZodBuilder>> = {
-  Any: () => z.any(),
-  Boolean: () => z.boolean(),
-  Enum: (dataType) => {
-    const dt = dataType as Extract<UiDataType, { kind: 'Enum' }>;
-    const literals = dt.items.map((it) => z.literal(it.key as any));
-    return literals.length > 0 ? (z.union(literals as any) as any) : null;
-  },
-  Float: (_dataType, rules) => {
-    let s = z.number();
-    const rvMin = extractRuleValue<number>(rules?.min);
-    const rvMax = extractRuleValue<number>(rules?.max);
-    if (!isNullOrUndefined(rvMin.value))
-      s = (s as any).min(Number(rvMin.value), {
-        message: rvMin.message,
-      } as any);
-    if (!isNullOrUndefined(rvMax.value))
-      s = (s as any).max(Number(rvMax.value), {
-        message: rvMax.message,
-      } as any);
-    return s;
-  },
-  Integer: (_dataType, rules) => {
-    let s = z.number().int();
-    const rvMin = extractRuleValue<number>(rules?.min);
-    const rvMax = extractRuleValue<number>(rules?.max);
-    if (!isNullOrUndefined(rvMin.value))
-      s = (s as any).min(Number(rvMin.value), {
-        message: rvMin.message,
-      } as any);
-    if (!isNullOrUndefined(rvMax.value))
-      s = (s as any).max(Number(rvMax.value), {
-        message: rvMax.message,
-      } as any);
-    return s;
-  },
-  String: (_dataType, rules) => {
-    let s = z.string();
-    const rvMinLen = extractRuleValue<number>(rules?.min_length);
-    const rvMaxLen = extractRuleValue<number>(rules?.max_length);
-    const rvPattern = extractRuleValue<string>(rules?.pattern);
-    if (!isNullOrUndefined(rvMinLen.value))
-      s = (s as any).min(Number(rvMinLen.value), {
-        message: rvMinLen.message,
-      } as any);
-    if (!isNullOrUndefined(rvMaxLen.value))
-      s = (s as any).max(Number(rvMaxLen.value), {
-        message: rvMaxLen.message,
-      } as any);
-    if (!isNullOrUndefined(rvPattern.value)) {
-      try {
-        s = (s as any).regex(new RegExp(String(rvPattern.value)), {
-          message: rvPattern.message,
-        } as any);
-      } catch {}
-    }
-    return s;
-  },
-};
-
-function buildZodSchema(dataType: UiDataType, rules?: Rules): any {
-  const builder = ZOD_BUILDERS[dataType.kind];
-  if (!builder) return null;
-  return builder(dataType as any, rules);
-}
-
-export { resolveUiText } from './types';
-export type { UiText } from './types';

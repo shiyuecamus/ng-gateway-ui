@@ -1,8 +1,9 @@
 {
   "preview": {
     "total": "总计",
-    "valid": "有效",
-    "invalid": "无效",
+    "scope": "预览只检查表格结构和字段。下一步会核对驱动、设备配置和变更影响，确认后才会写入。",
+    "valid": "字段校验通过",
+    "invalid": "字段校验失败",
     "warn": "警告",
     "errorRow": "行号",
     "errorField": "字段",

@@ -54,6 +54,7 @@ import EvidenceDigest from '#/shared/components/evidence-digest.vue';
 import {
   describeAccess,
   describeFailure,
+  engineeringServiceAlert,
   validNamespaceBasis,
 } from './engineering-evidence';
 import GoosePublication from './engineering-goose-publication.vue';
@@ -65,6 +66,7 @@ defineOptions({ name: 'Iec61850GooseSourceModal' });
 const key = 'page.southward.channel.engineering.goose';
 const formId = useId();
 const status = ref<EngineeringStatus | null>(null);
+const serviceAlert = computed(() => engineeringServiceAlert(status.value));
 const declaration = ref<null | { asset: AssetInfo; server: number }>(null);
 const observationDigest = ref('');
 const observation = ref<AssetPreview | null>(null);
@@ -255,9 +257,8 @@ const [Modal, modalApi] = useVbenModal({
       )
         return;
       status.value = actual;
-      if (!actual.gooseSourcePlanAvailable)
-        error.value = $t(`${key}.unavailable`);
-      else if (
+      if (
+        actual.gooseSourcePlanAvailable &&
         selected.restored?.worksheet.acquisition.protocol === 'goose' &&
         selected.restored.plans[0]
       ) {
@@ -397,6 +398,7 @@ function typeText(value: GooseMemberType): string {
   <Modal :title="$t(`${key}.title`)">
     <div class="space-y-5">
       <Alert type="info" :message="$t(`${key}.scope`)" show-icon />
+      <Alert v-if="serviceAlert" v-bind="serviceAlert" show-icon />
       <Alert v-if="error" type="error" :message="error" show-icon />
       <Card :title="$t(`${key}.selection`)">
         <Descriptions v-if="declaration" :column="1" size="small" class="mb-4">

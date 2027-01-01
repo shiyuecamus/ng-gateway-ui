@@ -1,4 +1,4 @@
-import type { TrendPoint } from '@vben/types';
+import type { TrendPoint } from '@vben/types/metrics';
 
 function tsLabel(ts: number): string {
   const d = new Date(ts);

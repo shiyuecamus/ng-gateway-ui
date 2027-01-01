@@ -17,8 +17,8 @@ interface Parameter {
   dataType: (typeof DataType)[keyof typeof DataType];
   required: boolean;
   defaultValue: ActionDetailView['inputs'][number]['default_value'];
-  minValue?: number;
-  maxValue?: number;
+  minValue?: number | string;
+  maxValue?: number | string;
   transformDataType?: (typeof DataType)[keyof typeof DataType];
   transformScale?: number;
   transformOffset?: number;
@@ -41,8 +41,8 @@ type ParameterEdit = Pick<
 > & {
   dataType: number;
   defaultValue?: ActionInfo['inputs'][number]['defaultValue'];
-  maxValue?: null | number;
-  minValue?: null | number;
+  maxValue?: null | number | string;
+  minValue?: null | number | string;
   transformDataType?: null | number;
   transformNegate?: boolean;
   transformOffset?: null | number;

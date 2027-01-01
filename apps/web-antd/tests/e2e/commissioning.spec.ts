@@ -15,6 +15,7 @@ import { expect } from '@playwright/test';
 import { channelCreateRequest } from '../../src/api/core/channel-update';
 import {
   api,
+  currentProposal,
   initializeAdmin,
   installNativeArtifact,
   loginAdmin,
@@ -600,6 +601,7 @@ test('commissioning publishes exactly 500 + 2 points, rolls back interrupted wri
     activation: 'disabled',
     new_devices: 1,
     new_points: 500,
+    control_targets: 0,
     retained: 0,
     unobserved: 500,
     conflict_count: 0,
@@ -732,7 +734,7 @@ test('commissioning publishes exactly 500 + 2 points, rolls back interrupted wri
   const channelId = receipt.channels[0].channel_id;
   const [device] = await get(`/channel/${channelId}/sub-devices`);
   const scope = { channel_id: channelId, device_id: device.id };
-  await publishFixture(request, gateway, bearer, 'POST', '/action', {
+  const siteAction = {
     target: { kind: 'parameters' as const },
     device_id: device.id,
     name: 'Site command',
@@ -753,6 +755,27 @@ test('commissioning publishes exactly 500 + 2 points, rolls back interrupted wri
         driver_config: { ioa: 501, typeId: 49 },
       },
     ],
+  };
+  const incomplete = await request.post(
+    await currentProposal(request, gateway, bearer, 'action', channelId),
+    {
+      headers: {
+        Authorization: `Bearer ${bearer}`,
+        'X-Gateway-Contract': 'boot',
+        Origin: gateway.origin,
+      },
+      data: siteAction,
+    },
+  );
+  expect(incomplete.status()).toBe(422);
+  expect(await incomplete.text()).toContain('explicit command binding');
+  expect(await get('/action/list')).toEqual([]);
+  await publishFixture(request, gateway, bearer, 'POST', '/action', {
+    ...siteAction,
+    inputs: siteAction.inputs.map((input) => ({
+      ...input,
+      driver_config: { ...input.driver_config, controlMode: 'direct' },
+    })),
   });
   const actions = await get('/action/list');
   const before = await get('/point/list');
@@ -1375,7 +1398,7 @@ test('commissioning protects application membership, control grants and feedback
     device_type: 'RTU',
     driver_config: { ca: 4660 },
   };
-  const prepare = async (ioa: number, id?: number) => {
+  const prepare = async (ioa: number, id?: number, numeric = false) => {
     const draft = await post('/commissioning/drafts', {
       protocol: 'iec104',
       request_id: randomUUID(),
@@ -1401,11 +1424,11 @@ test('commissioning protects application membership, control grants and feedback
         protocol: 'iec104',
         points: [
           {
-            name: 'Switch state',
-            key: 'switch',
-            data_type: 0,
+            name: numeric ? 'Setpoint' : 'Switch state',
+            key: numeric ? 'setpoint' : 'switch',
+            data_type: numeric ? 3 : 0,
             device: '4660',
-            driver_config: { ioa, typeId: 1 },
+            driver_config: { ioa, typeId: numeric ? 11 : 1 },
           },
         ],
       }),
@@ -1446,12 +1469,18 @@ test('commissioning protects application membership, control grants and feedback
       {
         point_key: 'switch',
         expected: { kind: 'written' },
+        basis: 'source_good',
         require_change: true,
         stable_ms: 0,
         timeout_ms: 4000,
       },
     ],
   };
+  const ungranted = await prepare(121);
+  await ungranted.select('2', { ...binding, feedback: [] });
+  expect(
+    await post(`${ungranted.root}/preview`, { expected_draft_rev: '3' }),
+  ).toMatchObject({ can_publish: true, new_points: 1, control_targets: 1 });
   await initial.select('2', binding);
   const review = await post(`${initial.root}/preview`, {
     expected_draft_rev: '3',
@@ -1548,31 +1577,38 @@ test('commissioning protects application membership, control grants and feedback
   const query = `${url}?channel_id=${channel.id}&device_id=${
     point.device_id
   }&operation=point_write&target_id=${point.id}`;
-  const revise = async (name: string, extra: Record<string, unknown> = {}) => {
-    const channelSnapshot = await get(`/channel/detail/${channel.id}`);
-    const revision = channelSnapshot.configuration.desired_revision;
-    return api(
-      request,
-      gateway,
-      token,
-      'PUT',
-      `/point?${new URLSearchParams({
-        expected: `${channel.id}@${revision}`,
-        request_id: randomUUID(),
-      })}`,
+  const update = async (
+    target: typeof point,
+    name: string,
+    extra: Record<string, unknown>,
+  ) =>
+    request.put(
+      await currentProposal(request, gateway, token, 'point', channel.id),
       {
-        id: point.id,
-        device_id: point.device_id,
-        name,
-        key: point.key,
-        type: point.type,
-        data_type: point.data_type,
-        access_mode: point.access_mode,
-        transform_negate: point.transform_negate,
-        driver_config: point.driver_config,
-        ...extra,
-      } satisfies Exclude<PointUpdateRequest, unknown[]>,
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'X-Gateway-Contract': 'boot',
+          Origin: gateway.origin,
+        },
+        data: {
+          id: target.id,
+          device_id: target.device_id,
+          name,
+          key: target.key,
+          type: target.type,
+          data_type: target.data_type,
+          access_mode: target.access_mode,
+          transform_negate: target.transform_negate,
+          driver_config: target.driver_config,
+          ...extra,
+        } satisfies Exclude<PointUpdateRequest, unknown[]>,
+      },
     );
+  const revise = async (name: string, extra: Record<string, unknown> = {}) => {
+    const result = await update(point, name, extra);
+    expect(result.status(), await result.text()).toBe(200);
+    const body = await result.json();
+    return body.data;
   };
   const renamed = await revise('Breaker display');
   expect(renamed).toMatchObject({
@@ -1589,11 +1625,16 @@ test('commissioning protects application membership, control grants and feedback
     id: point.id,
     key: 'switch',
   });
+  const bounds = [{ min_value: 0 }, { max_value: 1 }];
+  for (const change of bounds) {
+    const rejected = await update(point, 'Breaker display', change);
+    expect(rejected.status()).toBe(422);
+    expect(await rejected.text()).toContain('invalid logical point range');
+  }
+  expect(await get('/point/list')).toEqual(enabledSignals);
   for (const change of [
     { unit: 'status' },
     { type: point.type === 0 ? 1 : 0 },
-    { min_value: 0 },
-    { max_value: 1 },
   ]) {
     const preview = await revise('Breaker display', change);
     expect(preview).toMatchObject({
@@ -1721,6 +1762,42 @@ test('commissioning protects application membership, control grants and feedback
     ).toMatchObject({ n: 0 });
   } finally {
     db.close();
+  }
+
+  // Only a numeric writer can exercise changes to engineering range limits.
+  const numeric = await prepare(123, point.device_id, true);
+  await numeric.select('2', {
+    ...binding,
+    applications: [app.id],
+    feedback: binding.feedback.map((rule) => ({
+      ...rule,
+      point_key: 'setpoint',
+    })),
+    write_binding: { ioa: 781, typeId: 49, controlMode: 'direct' },
+  });
+  const selected = await post(`${numeric.root}/preview`, {
+    expected_draft_rev: '3',
+  });
+  expect(selected).toMatchObject({
+    can_publish: true,
+    control_targets: 1,
+    new_points: 1,
+  });
+  await post(changes, submit(selected));
+  const updatedPoints = await get('/point/list');
+  const setpoint = updatedPoints.find(
+    (row: { key: string }) => row.key === 'setpoint',
+  );
+  expect(setpoint).toMatchObject({ access_mode: 2, data_type: 3 });
+  for (const change of bounds) {
+    const response = await update(setpoint, setpoint.name, change);
+    expect(response.status(), await response.text()).toBe(200);
+    const body = await response.json();
+    expect(body.data).toMatchObject({
+      control_targets: 1,
+      retired_grants: 1,
+      stale_feedback: 1,
+    });
   }
 });
 test('two editors cannot replace a later revision and an interrupted response resolves to one edit after restart', async ({

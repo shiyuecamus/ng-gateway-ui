@@ -3,9 +3,8 @@ import type { Ref } from 'vue';
 
 import type { IdType, Recordable } from '@vben/types';
 
-import type { VbenFormSchema } from '#/adapter/form';
 import type { ActionInfo } from '#/api/core/action-configuration';
-import type { DriverSchemas } from '#/shared/dynamic-schema';
+import type { DynamicSchemas, Node } from '#/shared/dynamic-schema';
 
 import { nextTick, ref } from 'vue';
 
@@ -15,16 +14,14 @@ import { useRequestHandler } from '@vben/hooks';
 import { IconifyIcon } from '@vben/icons';
 import { $t } from '@vben/locales';
 
-import { cloneDeep } from '@vben-core/shared/utils';
-
-import { Card } from 'ant-design-vue';
+import { Card, message } from 'ant-design-vue';
 
 import { useVbenForm } from '#/adapter/form';
 import { getActionById } from '#/api/core/action';
 import { fetchDriverSchemasById } from '#/api/core/driver';
 import {
-  mapActionSchemasToForm,
-  sortDriverSchemas,
+  sortDynamicSchemas,
+  validActionParameters,
 } from '#/shared/dynamic-schema';
 
 import { useActionBasicFormSchema } from '../schemas/form';
@@ -47,7 +44,7 @@ const driverId = ref<IdType>(undefined);
 
 const parameters = ref<ActionParameter[]>([]);
 const target = ref<ActionInfo['target']>({ kind: 'parameters' });
-const parameterDriverSchemas: Ref<VbenFormSchema[]> = ref([]);
+const parameterDriverSchemas: Ref<Node[]> = ref([]);
 
 const [BasicForm, basicFormApi] = useVbenForm({
   handleSubmit: async (_values) => {},
@@ -70,12 +67,18 @@ const [ModalRoot, modalApi] = useVbenDrawer({
       | Recordable<any>
       | undefined;
     if (!base) return;
+    if (
+      !validActionParameters(parameterDriverSchemas.value, parameters.value)
+    ) {
+      message.error($t('page.southward.action.invalidParameter'));
+      return;
+    }
 
     const payload = {
       ...base,
       deviceId: deviceId.value as IdType,
-      inputs: cloneDeep(parameters.value),
-      target: cloneDeep(target.value),
+      inputs: parameters.value.map((input) => ({ ...input })),
+      target: target.value,
     } as ActionInfo;
 
     emit('submit', type.value, recordId.value, payload);
@@ -117,7 +120,7 @@ async function init() {
             command: action.command,
           },
         });
-        parameters.value = cloneDeep(action.inputs);
+        parameters.value = action.inputs;
         target.value = action.target;
       },
     );
@@ -131,10 +134,9 @@ async function loadDriverSchema(id: IdType) {
 
   await handleRequest(
     () => fetchDriverSchemasById(id),
-    async (schemas: DriverSchemas) => {
-      const sorted = sortDriverSchemas(schemas);
-      const formSchemas = mapActionSchemasToForm(sorted);
-      parameterDriverSchemas.value = formSchemas as unknown as VbenFormSchema[];
+    async (schemas: DynamicSchemas) => {
+      const sorted = sortDynamicSchemas(schemas);
+      parameterDriverSchemas.value = sorted.action;
     },
   );
 }

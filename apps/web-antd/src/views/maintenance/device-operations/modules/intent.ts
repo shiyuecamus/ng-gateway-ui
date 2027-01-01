@@ -1,3 +1,5 @@
+import { parseExactJson, stringifyExact } from '#/shared/scalar';
+
 /** An authenticated client intent retains the original request until explicitly replaced. */
 export interface ControlIntent<T> {
   idempotencyKey: string;
@@ -16,7 +18,7 @@ function storageKey(principal: string, target: string) {
 }
 
 function decodeIntent<T>(stored: string): ControlIntent<T> {
-  const intent = JSON.parse(stored) as ControlIntent<T>;
+  const intent = parseExactJson(stored) as ControlIntent<T>;
   if (
     !/^[\da-f]{32}$/.test(intent.idempotencyKey) ||
     !Object.hasOwn(intent, 'request')
@@ -76,9 +78,9 @@ export function prepareControlIntent<T>(
   const stored = loadControlIntent<T>(principal, target);
   if (stored) return stored;
   const idempotencyKey = generateControlIdempotencyKey();
-  const encoded = JSON.stringify({ idempotencyKey, request });
+  const encoded = stringifyExact({ idempotencyKey, request });
   sessionStorage.setItem(key, encoded);
-  return JSON.parse(encoded) as ControlIntent<T>;
+  return decodeIntent<T>(encoded);
 }
 
 /** Replacing an intent is an explicit user action, scoped to the current authenticated principal. */

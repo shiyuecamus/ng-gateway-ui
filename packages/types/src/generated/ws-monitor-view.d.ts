@@ -1,82 +1,61 @@
 // Generated from the Rust management ws-monitor contract.
 
 /**
- * Typed monitor messages while their original point backing remains live.
+ * The published monitor contract. No whole-device side channel exists.
  */
 export type WsMonitorView =
   | {
-      /**
-       * Device identities authorized for this connection.
-       */
-      device_ids: number[];
-      /**
-       * Request identity of the accepted selection.
-       */
+      activation_generation: DecimalU64;
+      code: MonitorFailure;
+      device_id: number;
       request_id: string;
+      subscription_id: string;
+      type: 'device_error';
+    }
+  | {
+      boundary: FragmentBoundary;
+      changes: MonitorChange[];
+      header: FragmentHeader;
+      type: 'fragment';
+    }
+  | {
+      devices: MonitorWindow[];
+      request_id: string;
+      subscription_id: string;
       type: 'subscribed';
+    };
+/**
+ * A lossless unsigned 64-bit integer on the management wire.
+ */
+export type DecimalU64 = string;
+/**
+ * A coverage gap withdraws only this device until its next complete snapshot. Other failures require a new selection.
+ */
+export type MonitorFailure =
+  | 'coverage_gap'
+  | 'item_too_large'
+  | 'transfer_expired'
+  | 'transfer_limit';
+/**
+ * Equal-length tags make the exact final byte count independent of the next sample.
+ */
+export type FragmentBoundary = 'last' | 'more';
+/**
+ * Stable relative slot order permits continuation without revisiting a prefix.
+ */
+export type MonitorChange =
+  | {
+      op: 'remove';
+      point_id: number;
+      point_key: string;
+      scope: MonitorScope;
+      slot: number;
     }
   | {
-      /**
-       * Monotonic channel activation generation matching the client's accepted baseline.
-       */
-      activation_generation: string;
-      attributes_upserts: MonitorAttributes1;
-      /**
-       * Last client-acknowledged version from which this delta applies cleanly.
-       */
-      base_version: string;
-      /**
-       * Last gateway update timestamp for this delta.
-       */
-      last_update: null | string;
-      meta: MonitorDeviceView1;
-      removed_attributes: MonitorRemovedAttributes;
-      /**
-       * Telemetry keys removed within the same activation generation.
-       */
-      removed_telemetry: string[];
-      /**
-       * Selection identity owning this delta.
-       */
-      request_id: string;
-      /**
-       * Telemetry points created or updated strictly after `base_version`.
-       */
-      telemetry_upserts: {
-        [k: string]: MonitorSample | undefined;
-      };
-      type: 'delta';
-      /**
-       * Resulting device state version after applying this delta atomically.
-       */
-      version: string;
-    }
-  | {
-      /**
-       * Monotonic channel activation generation owning this topology.
-       */
-      activation_generation: string;
-      attributes: MonitorAttributes;
-      /**
-       * Last gateway update, absent for an empty baseline.
-       */
-      last_update: null | string;
-      meta: MonitorDeviceView;
-      /**
-       * Selection identity owning this snapshot.
-       */
-      request_id: string;
-      /**
-       * Current telemetry keyed by its stable point key.
-       */
-      telemetry: {
-        [k: string]: MonitorSample | undefined;
-      };
-      type: 'snapshot';
-      /**
-       * Monotonic device state version represented by this snapshot.
-       */
-      version: string;
+      op: 'upsert';
+      sample: MonitorSample;
+      scope: MonitorScope;
+      slot: number;
     };
 export type MonitorSample = {
   data_time: null | {
@@ -148,7 +127,7 @@ export type MonitorSample = {
     summer_time: boolean | null;
     validity: 'good' | 'invalid' | 'questionable' | 'unknown';
   };
-  update_kind: 'freshness' | 'observation';
+  update_kind: 'freshness' | 'observation' | 'sourceGap';
   value:
     | null
     | (
@@ -163,32 +142,59 @@ export type MonitorSample = {
     | (0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14)
     | null;
 };
+/**
+ * Stable wire namespaces.
+ */
+export type MonitorScope = 'client' | 'server' | 'shared' | 'telemetry';
+/**
+ * One frozen version is used for the entire transfer, including a full fallback.
+ */
+export type TransferKind =
+  | {
+      base_version: DecimalU64;
+      kind: 'delta';
+    }
+  | {
+      kind: 'snapshot';
+    };
 
 /**
- * Current attribute maps for all three scopes.
+ * The server resolves and authorizes each device before accepting the selection.
  */
-export interface MonitorAttributes {
+export interface MonitorWindow {
+  activation_generation: DecimalU64;
+  channel_id: number;
+  device_id: number;
   /**
-   * Device-owned client attributes.
+   * Configured matches before taking the page.
    */
-  client: {
-    [k: string]: MonitorSample | undefined;
-  };
+  matched: number;
   /**
-   * Server-owned attributes.
+   * Bound slots, including those still waiting for their first observation.
    */
-  server: {
-    [k: string]: MonitorSample | undefined;
-  };
-  /**
-   * Shared attributes.
-   */
-  shared: {
-    [k: string]: MonitorSample | undefined;
-  };
+  selected: number;
 }
 /**
- * Current device metadata.
+ * Stable transfer context. Sequence and fragment number are independent.
+ */
+export interface FragmentHeader {
+  activation_generation: DecimalU64;
+  last_update: null | string;
+  meta: MonitorDeviceView;
+  /**
+   * Number of accepted entries preceding this fragment.
+   */
+  offset: number;
+  part: number;
+  request_id: string;
+  subscription_id: string;
+  totals: MonitorCounts;
+  transfer: TransferKind;
+  transfer_id: string;
+  version: DecimalU64;
+}
+/**
+ * Device identity at the observed revision.
  */
 export interface MonitorDeviceView {
   /**
@@ -205,59 +211,11 @@ export interface MonitorDeviceView {
   id: number;
 }
 /**
- * Attribute points created or updated strictly after `base_version`.
+ * Every upsert and removal counts towards its own namespace.
  */
-export interface MonitorAttributes1 {
-  /**
-   * Device-owned client attributes.
-   */
-  client: {
-    [k: string]: MonitorSample | undefined;
-  };
-  /**
-   * Server-owned attributes.
-   */
-  server: {
-    [k: string]: MonitorSample | undefined;
-  };
-  /**
-   * Shared attributes.
-   */
-  shared: {
-    [k: string]: MonitorSample | undefined;
-  };
-}
-/**
- * Current device metadata.
- */
-export interface MonitorDeviceView1 {
-  /**
-   * Channel that owns the device.
-   */
-  channel_id: number;
-  /**
-   * Name borrowed from the current snapshot.
-   */
-  device_name: string;
-  /**
-   * Stable device identity.
-   */
-  id: number;
-}
-/**
- * Attribute keys removed within the same activation generation.
- */
-export interface MonitorRemovedAttributes {
-  /**
-   * Removed client attribute point keys.
-   */
-  client: string[];
-  /**
-   * Removed server attribute point keys.
-   */
-  server: string[];
-  /**
-   * Removed shared attribute point keys.
-   */
-  shared: string[];
+export interface MonitorCounts {
+  client: number;
+  server: number;
+  shared: number;
+  telemetry: number;
 }

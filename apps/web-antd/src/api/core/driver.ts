@@ -7,6 +7,7 @@ import type {
 
 import type { DriverPageRequest } from '#/api/generated/driver-page-request';
 import type { DriverPageView } from '#/api/generated/driver-page-view';
+import type { DynamicSchemas } from '#/shared/dynamic-schema';
 
 import { downloadFileFromBlob } from '@vben/utils';
 
@@ -113,11 +114,11 @@ export async function getDriverById(id: IdType) {
 }
 
 /**
- * get driver schemas (DriverSchemas) by id
+ * get driver schemas by id
  * @param id - Driver ID
  */
 export async function fetchDriverSchemasById(id: IdType) {
-  return requestClient.get<any>(DriverApi.getSchemasById(id));
+  return requestClient.get<DynamicSchemas>(DriverApi.getSchemasById(id));
 }
 
 /**

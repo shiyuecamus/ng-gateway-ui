@@ -1,4 +1,7 @@
-import type { MonitorPointEntry, MonitorServerMessage } from '@vben/types';
+import type {
+  MonitorSample,
+  WsMonitorView,
+} from '@vben/types/generated/ws-monitor-view';
 
 import { Buffer } from 'node:buffer';
 import { once } from 'node:events';
@@ -48,26 +51,86 @@ for (const mode of ['readWindow', 'tooManyOperations'] as const) {
     let output = '';
     let admin: string | undefined;
     let channelId: number | undefined;
-    const samples = new Map<string, MonitorPointEntry>();
+    let samples = new Map<string, MonitorSample>();
+    let appliedVersion: string | undefined;
     page.on('websocket', (socket) => {
       if (new URL(socket.url()).pathname !== '/api/ws/monitor') return;
+      // Keep this fixture independent of the product projection. Its single
+      // device and sixteen small scalars must fit one original application.
+      let current = new Map<string, MonitorSample>();
+      let version: string | undefined;
+      let pending:
+        | undefined
+        | {
+            id: string;
+            sequence: string;
+            target: string;
+            values: Map<string, MonitorSample>;
+          };
+      socket.on('framesent', (frame) => {
+        if (typeof frame.payload !== 'string') return;
+        const ack = JSON.parse(frame.payload);
+        if (ack.type !== 'ack') return;
+        if (!pending) throw new Error('No original Read observation for ACK');
+        expect(ack.sequence).toBe(pending.sequence);
+        expect(ack.receipts).toEqual([
+          { transfer_id: pending.id, part: 0, state: 'applied' },
+        ]);
+        current = pending.values;
+        version = pending.target;
+        samples = current;
+        appliedVersion = version;
+        pending = undefined;
+      });
       socket.on('framereceived', (frame) => {
         if (typeof frame.payload !== 'string') return;
-        const decoded = JSON.parse(frame.payload) as
-          | MonitorServerMessage
-          | MonitorServerMessage[]
-          | { messages: MonitorServerMessage[] };
-        let messages: MonitorServerMessage[];
-        if (Array.isArray(decoded)) messages = decoded;
-        else if ('messages' in decoded) messages = decoded.messages;
-        else messages = [decoded];
-        for (const message of messages) {
-          if (message.type !== 'snapshot') continue;
-          for (let index = 0; index < 16; index += 1) {
-            const key = `wide-${index}`;
-            const entry = message.telemetry[key];
-            if (entry) samples.set(key, entry);
+        const decoded = JSON.parse(frame.payload) as {
+          messages?: WsMonitorView[];
+          sequence: string;
+          type: string;
+        };
+        if (decoded.type !== 'batch' || !decoded.messages) return;
+        expect(decoded.messages).toHaveLength(1);
+        for (const message of decoded.messages) {
+          if (message.type !== 'fragment')
+            throw new Error('Expected a monitor fragment');
+          const { header } = message;
+          expect(pending).toBeUndefined();
+          expect(message.boundary).toBe('last');
+          expect([header.part, header.offset]).toEqual([0, 0]);
+          if (header.transfer.kind === 'delta') {
+            expect(header.transfer.base_version).toBe(version);
+            if (
+              version === undefined ||
+              BigInt(header.version) <= BigInt(version)
+            )
+              throw new Error('Invalid Read delta generation');
           }
+          const next =
+            header.transfer.kind === 'snapshot'
+              ? new Map<string, MonitorSample>()
+              : new Map(current);
+          const keys = new Set<string>();
+          for (const change of message.changes) {
+            if (change.scope !== 'telemetry')
+              throw new Error('Unexpected Read namespace');
+            const key =
+              change.op === 'upsert'
+                ? change.sample.point_key
+                : change.point_key;
+            expect(key).toMatch(/^wide-(?:\d|1[0-5])$/);
+            expect(keys.has(key)).toBe(false);
+            keys.add(key);
+            if (change.op === 'upsert') next.set(key, change.sample);
+            else next.delete(key);
+          }
+          expect(keys.size).toBe(header.totals.telemetry);
+          pending = {
+            id: header.transfer_id,
+            sequence: decoded.sequence,
+            target: header.version,
+            values: next,
+          };
         }
       });
     });
@@ -258,6 +321,8 @@ for (const mode of ['readWindow', 'tooManyOperations'] as const) {
             quality: 'good',
           })),
         );
+      expect(appliedVersion).toBeDefined();
+      expect(samples.size).toBe(16);
       await writeFile(
         testInfo.outputPath('complete-read-websocket-values.json'),
         JSON.stringify(Object.fromEntries(samples), null, 2),

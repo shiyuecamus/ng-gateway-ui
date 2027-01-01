@@ -2810,6 +2810,14 @@ async function gooseSourceOperatorJourney({
   await plateEvidence
     .getByRole('button', { name: new RegExp(goose.namespaceScopes) })
     .click();
+  // While either panel is expanding, scrolling can move its temporary
+  // clipping box. That scroll offset disappears when the panel opens.
+  await expect(
+    plateEvidence.getByTestId('namespace-scope-cards'),
+  ).toBeVisible();
+  await expect(
+    namespaceTable.locator('.ant-motion-collapse-enter-active'),
+  ).toHaveCount(0);
   const inheritedLn = plateEvidence
     .getByTestId('namespace-level-logicalNode')
     .first();

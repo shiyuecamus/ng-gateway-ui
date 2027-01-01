@@ -1,4 +1,4 @@
-import type { MonitorRow } from '@vben/types';
+import type { MonitorRow } from '@vben/types/monitor';
 
 import type { VxeGridProps } from '#/adapter/vxe-table';
 

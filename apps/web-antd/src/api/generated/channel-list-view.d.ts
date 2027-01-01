@@ -111,7 +111,14 @@ export interface ChannelConfigurationView {
   /**
    * Application state for the desired revision.
    */
-  state: 'activating' | 'active' | 'disabled' | 'failed' | 'pending';
+  state:
+    | 'activating'
+    | 'active'
+    | 'blocked'
+    | 'confirming'
+    | 'disabled'
+    | 'failed'
+    | 'pending';
   /**
    * UTC time of the last configuration state update.
    */

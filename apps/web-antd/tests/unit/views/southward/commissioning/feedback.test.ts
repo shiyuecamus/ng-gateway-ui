@@ -8,6 +8,7 @@ describe('feedback engineering', () => {
     const raw = {
       point_key: 'current',
       expected: { kind: 'constant', value: '9007199254740993' },
+      basis: 'source_good',
       require_change: false,
       stable_ms: 200,
       timeout_ms: 5000,

@@ -5,7 +5,7 @@ import type { ChannelInfo, DriverInfo, IdType, Recordable } from '@vben/types';
 import type { ChangeRequest, Head } from './edits';
 
 import type { CertificatePreviewView } from '#/api/generated/certificate-view';
-import type { DriverSchemas, Node } from '#/shared/dynamic-schema';
+import type { DynamicSchemas, Node } from '#/shared/dynamic-schema';
 
 import { nextTick, ref, shallowRef, watchEffect } from 'vue';
 
@@ -16,7 +16,7 @@ import { $t } from '@vben/locales';
 import { CollectionType } from '@vben/types';
 import { get, isEqual } from '@vben/utils';
 
-import { cloneDeep, set } from '@vben-core/shared/utils';
+import { cloneDeep } from '@vben-core/shared/utils';
 
 import {
   Alert,
@@ -47,16 +47,16 @@ import {
 } from '#/api/core/channel-update';
 import { fetchDriverSchemasById } from '#/api/core/driver';
 import {
-  mapChannelSchemasToForm,
+  configurationForm,
   projectActiveConfig,
-  sortDriverSchemas,
+  sortDynamicSchemas,
 } from '#/shared/dynamic-schema';
 
 import { tr } from '../../../commissioning/workspace';
 import {
   useChannelBasicFormSchema,
   useConnectPolicyFormSchema,
-} from '../schemas';
+} from '../schemas/form';
 import { readHead } from './edits';
 
 defineOptions({ name: 'ChannelForm' });
@@ -384,12 +384,15 @@ async function onDriverIdChange(selection: unknown) {
   }
   await handleRequest(
     () => fetchDriverSchemasById(id as unknown as IdType),
-    async (schemas: DriverSchemas) => {
+    async (schemas: DynamicSchemas) => {
       await nextTick();
       if (request !== schemaRequest) return;
-      const sorted = sortDriverSchemas(schemas);
+      const sorted = sortDynamicSchemas(schemas);
       driverNodes.value = sorted.channel;
-      const formSchemas = mapChannelSchemasToForm(sorted);
+      const { schema: formSchemas, defaults } = configurationForm(
+        sorted.channel,
+        type.value === FormOpenType.CREATE,
+      );
       // A direct selection of an already shown enum value need not emit a
       // model change. Preserve that explicit choice without marking focus.
       for (const item of formSchemas) {
@@ -418,12 +421,6 @@ async function onDriverIdChange(selection: unknown) {
       }
       // Update dynamic schema first, then apply defaults
       driverFormApi.setState({ schema: formSchemas });
-      const defaults: Record<string, any> = {};
-      for (const item of formSchemas) {
-        if (item && item.fieldName && item.defaultValue !== undefined) {
-          set(defaults, item.fieldName, item.defaultValue);
-        }
-      }
       await driverFormApi.resetForm({ values: defaults });
       if (request === schemaRequest) loadedDriver.value = Number(id);
     },

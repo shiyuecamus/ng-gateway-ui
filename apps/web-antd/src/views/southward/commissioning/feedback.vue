@@ -42,6 +42,16 @@ function remove(index: number) {
       <FormItem :label="tr('feedbackKey')">
         <Input v-model:value="item.point" :aria-label="tr('feedbackKey')" />
       </FormItem>
+      <FormItem :label="tr('feedbackBasis')">
+        <Select
+          v-model:value="item.basis"
+          :aria-label="tr('feedbackBasis')"
+          :options="[
+            { value: 'source_good', label: tr('feedbackSourceGood') },
+            { value: 'complete_read', label: tr('feedbackCompleteRead') },
+          ]"
+        />
+      </FormItem>
       <FormItem :label="tr('expect')">
         <Select
           v-model:value="item.kind"

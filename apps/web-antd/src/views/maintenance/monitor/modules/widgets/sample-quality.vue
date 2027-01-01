@@ -1,5 +1,6 @@
 <script lang="ts" setup>
-import type { MonitorPointEntry, MonitorRow } from '@vben/types';
+import type { MonitorSample } from '@vben/types/generated/ws-monitor-view';
+import type { MonitorRow } from '@vben/types/monitor';
 
 import { computed, nextTick, ref, watch } from 'vue';
 
@@ -94,7 +95,7 @@ const rawFacts = computed(() =>
       fact,
     ): fact is {
       key: string;
-      raw: NonNullable<MonitorPointEntry['source_quality']['raw']>;
+      raw: NonNullable<MonitorSample['source_quality']['raw']>;
     } => fact.raw !== null && fact.raw !== undefined,
   ),
 );
@@ -218,7 +219,9 @@ watch(
               >
                 {{
                   $t(
-                    `page.monitor.realtime.freshness.${row.freshness ?? 'unknown'}`,
+                    row.updateKind === 'sourceGap'
+                      ? 'page.monitor.realtime.freshness.sourceGap'
+                      : `page.monitor.realtime.freshness.${row.freshness ?? 'unknown'}`,
                   )
                 }}
               </Tag>

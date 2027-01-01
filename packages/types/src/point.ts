@@ -24,8 +24,8 @@ interface PointInfo extends BaseEntity {
   dataType: (typeof DataType)[keyof typeof DataType];
   accessMode: (typeof AccessMode)[keyof typeof AccessMode];
   unit?: string;
-  minValue?: number;
-  maxValue?: number;
+  minValue?: number | string;
+  maxValue?: number | string;
   transformDataType?: (typeof DataType)[keyof typeof DataType];
   transformScale?: number;
   transformOffset?: number;

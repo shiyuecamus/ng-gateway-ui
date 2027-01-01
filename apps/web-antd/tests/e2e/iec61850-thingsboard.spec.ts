@@ -516,14 +516,18 @@ controlPeerTest(
       ).toBe(true);
       await broker.subscription('tb-iec-e2e', 'v1/gateway/rpc');
 
+      const issued = new Map<string, string>();
       async function invoke(
         id: number,
         businessKey: string,
-        value: boolean,
+        value: 1 | 'true' | boolean,
         device = 'TB IEC IED',
       ) {
+        const issuedAt = issued.get(businessKey) ?? new Date().toISOString();
+        issued.set(businessKey, issuedAt);
         return broker.gatewayRpc(id, device, {
           idempotencyKey: businessKey,
+          issuedAt,
           pointKey: 'trip',
           value,
         });
@@ -558,10 +562,22 @@ controlPeerTest(
           },
         );
       };
-      const ungranted = await invoke(10, randomUUID(), true);
+      const deniedBeforeGrant = randomUUID();
+      const ungranted = await invoke(10, deniedBeforeGrant, true);
       expect(ungranted.data.accepted).toBe(false);
       expect(effects()).toHaveLength(0);
       await grant([app.id]);
+      // A new RPC correlation after a grant cannot turn an earlier denial into a command.
+      for (const [id, key, value] of [
+        [16, deniedBeforeGrant, true],
+        [17, randomUUID(), 'true'],
+        [18, randomUUID(), 1],
+      ] as const) {
+        const refused = await invoke(id, key, value);
+        expect(refused.data.accepted).toBe(false);
+        expect(refused.data.operation).toBeUndefined();
+      }
+      expect(effects()).toHaveLength(0);
       const businessKey = randomUUID();
       const first = await invoke(11, businessKey, true);
       expect(first.data.accepted).toBe(true);

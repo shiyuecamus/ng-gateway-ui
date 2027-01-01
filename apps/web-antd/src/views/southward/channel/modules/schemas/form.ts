@@ -11,6 +11,7 @@ import {
 } from '@vben/types';
 
 import { z } from '#/adapter/form';
+import { formRange, isCanonicalBinary, isNumericKind } from '#/shared/scalar';
 
 import {
   accessModeOptions,
@@ -134,7 +135,40 @@ export function useSubDeviceBasicFormSchema(): FormSchema[] {
   ];
 }
 
-export function usePointBasicFormSchema(): FormSchema[] {
+function endpoint(
+  fieldName: 'maxValue' | 'minValue',
+  label: string,
+): FormSchema {
+  return {
+    component: 'Input',
+    controlClass: 'w-full',
+    fieldName,
+    label,
+    dependencies: {
+      triggerFields: [
+        'dataType',
+        'transformDataType',
+        fieldName === 'maxValue' ? 'minValue' : 'maxValue',
+      ],
+      rules: (values) => {
+        const kind = values.transformDataType ?? values.dataType;
+        return z
+          .unknown()
+          .refine(
+            (value) =>
+              formRange(
+                kind,
+                fieldName === 'minValue' ? value : values.minValue,
+                fieldName === 'maxValue' ? value : values.maxValue,
+              ),
+            $t('page.deviceOperations.numericBounds'),
+          );
+      },
+    },
+  };
+}
+
+export function usePointBasicFormSchema(readOnly = false): FormSchema[] {
   return [
     {
       component: 'Input',
@@ -174,7 +208,9 @@ export function usePointBasicFormSchema(): FormSchema[] {
       component: 'Select',
       componentProps: {
         allowClear: true,
-        options: accessModeOptions(),
+        options: accessModeOptions().filter(
+          (item) => !readOnly || item.value === 0,
+        ),
       },
       fieldName: 'accessMode',
       label: $t('page.southward.point.accessMode'),
@@ -186,18 +222,8 @@ export function usePointBasicFormSchema(): FormSchema[] {
       fieldName: 'unit',
       label: $t('page.southward.point.unit'),
     },
-    {
-      component: 'InputNumber',
-      fieldName: 'minValue',
-      label: $t('page.southward.point.minValue'),
-      controlClass: 'w-full',
-    },
-    {
-      component: 'InputNumber',
-      fieldName: 'maxValue',
-      label: $t('page.southward.point.maxValue'),
-      controlClass: 'w-full',
-    },
+    endpoint('minValue', $t('page.southward.point.minValue')),
+    endpoint('maxValue', $t('page.southward.point.maxValue')),
     {
       component: 'Divider',
       fieldName: 'transformDivider',
@@ -288,16 +314,9 @@ export function useActionParameterBasicFormSchema(): FormSchema[] {
       defaultValue: false,
     },
     {
-      component: 'JsonEditor',
+      component: 'Input',
       fieldName: 'defaultValue',
       label: $t('page.southward.action.parameter.defaultValue'),
-      componentProps: {
-        mode: 'text',
-        stringified: false,
-        statusBar: false,
-        navigationBar: false,
-        mainMenuBar: false,
-      },
       dependencies: {
         // 需要在以下字段变化时重新计算默认值的校验规则
         triggerFields: [
@@ -308,113 +327,63 @@ export function useActionParameterBasicFormSchema(): FormSchema[] {
           'maxValue',
         ],
         rules: (values) => {
-          // 基于 logical data type 构建 zod 校验；当 required=false 时，强制必填；当 required=true 时，允许为空
-          // 注意：仅对存在的值进行类型校验，min/max 仅对数值类型生效
-          const wireDt = Number(values?.dataType);
-          const logicalDt =
-            typeof values?.transformDataType === 'number'
-              ? Number(values.transformDataType)
-              : wireDt;
-          const isRequired = !values?.required;
-
-          // 映射 dataType -> zod 基础类型
+          const kind = values.transformDataType ?? values.dataType;
+          const isRequired = values.required === false;
           let schema: ZodTypeAny;
-          const isNumeric =
-            logicalDt === DataType.Int8 ||
-            logicalDt === DataType.UInt8 ||
-            logicalDt === DataType.Int16 ||
-            logicalDt === DataType.UInt16 ||
-            logicalDt === DataType.Int32 ||
-            logicalDt === DataType.UInt32 ||
-            logicalDt === DataType.Int64 ||
-            logicalDt === DataType.UInt64 ||
-            logicalDt === DataType.Float32 ||
-            logicalDt === DataType.Float64 ||
-            logicalDt === DataType.Timestamp;
-
-          // 为数值类型收集范围
-          const min =
-            typeof values?.minValue === 'number' ? values.minValue : undefined;
-          const max =
-            typeof values?.maxValue === 'number' ? values.maxValue : undefined;
-
-          switch (logicalDt) {
-            case DataType.Binary:
-            case DataType.String: {
-              // Binary 也按字符串校验（默认视作 base64/hex 等字符串表达）
-              schema = z.string();
-              break;
-            }
-            case DataType.Boolean: {
-              schema = z.boolean();
-              break;
-            }
-            case DataType.Float32:
-            case DataType.Float64: {
-              schema = z.number();
-              if (typeof min === 'number')
-                schema = (schema as any).min(Number(min));
-              if (typeof max === 'number')
-                schema = (schema as any).max(Number(max));
-              break;
-            }
-            case DataType.Int8:
-            case DataType.Int16:
-            case DataType.Int32:
-            case DataType.Int64: {
-              schema = z.number().int();
-              if (typeof min === 'number')
-                schema = (schema as any).min(Number(min));
-              if (typeof max === 'number')
-                schema = (schema as any).max(Number(max));
-              break;
-            }
-            case DataType.Int128: {
-              schema = z.string().refine((value) => {
-                if (!/^-?\d+$/.test(value)) return false;
-                const integer = BigInt(value);
-                return integer >= -(1n << 127n) && integer < 1n << 127n;
-              });
-              break;
-            }
-            case DataType.Timestamp: {
-              // 时间戳按整数数值校验（毫秒/秒的粒度交由后端/业务解释）
-              schema = z.number().int();
-              if (typeof min === 'number')
-                schema = (schema as any).min(Number(min));
-              if (typeof max === 'number')
-                schema = (schema as any).max(Number(max));
-              break;
-            }
-            case DataType.UInt8:
-            case DataType.UInt16:
-            case DataType.UInt32:
-            case DataType.UInt64: {
-              schema = z.number().int().min(0);
-              if (typeof min === 'number')
-                schema = (schema as any).min(Math.max(0, Number(min)));
-              if (typeof max === 'number')
-                schema = (schema as any).max(Number(max));
-              break;
-            }
-            default: {
-              // 兜底按任意值；若需要强类型，后续补充
-              schema = z.any();
+          if (isNumericKind(kind)) {
+            schema = z
+              .string()
+              .refine(
+                (value) =>
+                  formRange(kind, values.minValue, values.maxValue, value),
+                $t('page.deviceOperations.numericBounds'),
+              );
+          } else {
+            switch (kind) {
+              case DataType.Binary: {
+                schema = z
+                  .string()
+                  .refine(
+                    isCanonicalBinary,
+                    $t('page.deviceOperations.binary'),
+                  );
+                break;
+              }
+              case DataType.Boolean: {
+                schema = z.enum(['true', 'false']);
+                break;
+              }
+              case DataType.Int64:
+              case DataType.Int128:
+              case DataType.Timestamp:
+              case DataType.UInt64: {
+                schema = z
+                  .string()
+                  .refine(
+                    (value) =>
+                      formRange(kind, values.minValue, values.maxValue, value),
+                    $t('page.deviceOperations.exactInteger'),
+                  );
+                break;
+              }
+              case DataType.String: {
+                schema = z.string();
+                break;
+              }
+              default: {
+                schema = z.never();
+              }
             }
           }
-
-          // 非数值类型不应用 min/max
-          if (!isNumeric) {
-            // no-op
-          }
-
           if (isRequired) {
-            // 统一确保存在性（即便 schema 是 z.any() 也不放过 undefined/null）
-            return schema.refine((v: any) => v !== undefined && v !== null, {
-              message: $t('ui.formRules.required', [
-                $t('page.southward.action.parameter.defaultValue'),
-              ]),
-            });
+            return schema.refine(
+              (v: unknown) => v !== undefined && v !== null,
+              {
+                message: $t('ui.formRules.required', [
+                  $t('page.southward.action.parameter.defaultValue'),
+                ]),
+              },
+            );
           }
           // 当 required=true 时，允许 defaultValue 为 null 或对应类型的值
           return schema.nullable().optional();
@@ -422,18 +391,8 @@ export function useActionParameterBasicFormSchema(): FormSchema[] {
       },
       controlClass: 'w-full jse-theme-dark',
     },
-    {
-      component: 'InputNumber',
-      controlClass: 'w-full',
-      fieldName: 'minValue',
-      label: $t('page.southward.action.parameter.minValue'),
-    },
-    {
-      component: 'InputNumber',
-      controlClass: 'w-full',
-      fieldName: 'maxValue',
-      label: $t('page.southward.action.parameter.maxValue'),
-    },
+    endpoint('minValue', $t('page.southward.action.parameter.minValue')),
+    endpoint('maxValue', $t('page.southward.action.parameter.maxValue')),
     {
       component: 'Divider',
       fieldName: 'actionParamTransformDivider',

@@ -27,7 +27,14 @@ interface ChannelConfigurationView {
   channelId: number;
   desiredRevision: string;
   appliedRevision: null | string;
-  state: 'activating' | 'active' | 'disabled' | 'failed' | 'pending';
+  state:
+    | 'activating'
+    | 'active'
+    | 'blocked'
+    | 'confirming'
+    | 'disabled'
+    | 'failed'
+    | 'pending';
   lastError: null | string;
   updatedAt: string;
 }

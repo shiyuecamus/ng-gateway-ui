@@ -1,4 +1,7 @@
-import type { MonitorPointEntry, MonitorServerMessage } from '@vben/types';
+import type {
+  MonitorSample,
+  WsMonitorView,
+} from '@vben/types/generated/ws-monitor-view';
 
 import type { NorthwardSample } from './mosquitto';
 
@@ -69,25 +72,26 @@ for (const protocol of ['modbus', 'iec104'] as const) {
         output += data.toString();
       });
     const broker = new Mosquitto(protocol);
-    const samples: MonitorPointEntry[] = [];
+    const samples: MonitorSample[] = [];
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
     page.on('websocket', (socket) => {
       if (new URL(socket.url()).pathname !== '/api/ws/monitor') return;
       socket.on('framereceived', (frame) => {
         if (typeof frame.payload !== 'string') return;
-        const decoded = JSON.parse(frame.payload) as
-          | MonitorServerMessage
-          | { messages: MonitorServerMessage[]; type: 'batch' };
-        const messages =
-          decoded.type === 'batch' ? decoded.messages : [decoded];
-        for (const message of messages) {
-          if (message.type === 'snapshot') {
-            const sample = message.telemetry['steady-value'];
-            if (sample) samples.push(sample);
-          } else if (message.type === 'delta') {
-            const sample = message.telemetry_upserts['steady-value'];
-            if (sample) samples.push(sample);
+        const decoded = JSON.parse(frame.payload) as {
+          messages?: WsMonitorView[];
+          type: string;
+        };
+        if (decoded.type !== 'batch' || !decoded.messages) return;
+        for (const message of decoded.messages) {
+          if (message.type !== 'fragment')
+            throw new Error('Expected a monitor fragment');
+          for (const change of message.changes) {
+            if (change.op !== 'upsert' || change.scope !== 'telemetry')
+              continue;
+            if (change.sample.point_key === 'steady-value')
+              samples.push(change.sample);
           }
         }
       });

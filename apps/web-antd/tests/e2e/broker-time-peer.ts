@@ -1,6 +1,6 @@
 import type { APIRequestContext, TestInfo } from '@playwright/test';
 
-import type { MonitorPointEntry } from '@vben/types';
+import type { MonitorSample } from '@vben/types/generated/ws-monitor-view';
 
 import type { Gateway } from './gateway';
 import type { NorthwardSample } from './mosquitto';
@@ -465,7 +465,7 @@ export class BrokerTimePeers {
   /** Capture broker metadata and canonical sample bodies through independent clients. */
   async observe(
     freshness: 'current' | 'stale',
-    oracle: MonitorPointEntry,
+    oracle: MonitorSample,
     testInfo: TestInfo,
     resumedAt?: number,
   ) {

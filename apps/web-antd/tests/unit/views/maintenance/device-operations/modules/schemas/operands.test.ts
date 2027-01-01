@@ -1,9 +1,15 @@
+import type { ActionDetailView } from '#/api/generated/action-detail-view';
 import type { Operand } from '#/views/maintenance/device-operations/modules/schemas';
 
 import { DataType } from '@vben/types';
 
 import { describe, expect, it, vi } from 'vitest';
 
+import {
+  actionCreateRequest,
+  actionForm,
+} from '#/api/core/action-configuration';
+import { formRange, readExactResponse, stringifyExact } from '#/shared/scalar';
 import {
   actionOperands,
   initialValues,
@@ -18,6 +24,30 @@ function field(key: string, type: number, optional = false): Operand {
 }
 
 describe('typed point and Method intent', () => {
+  it('requires canonical binary on points, parameters and bounded Method fields', () => {
+    const method = { ...field('bytes', DataType.Binary), maxLength: 2 };
+    const ordinary = { ...method, method: false };
+    expect(operandsInput([ordinary], { argument_0: 'abcd' }, true)).toBe(
+      'abcd',
+    );
+    expect(operandsInput([method], { argument_0: '"abcd"' }, false)).toEqual({
+      bytes: 'abcd',
+    });
+    expect(operandsInput([method], { argument_0: 'null' }, false)).toEqual({
+      bytes: null,
+    });
+    for (const value of ['0xab', 'ABCD', ' abcd', 'a', 'abcd ', 'AP8=']) {
+      expect(() =>
+        operandsInput([ordinary], { argument_0: value }, false),
+      ).toThrow(/invalid/);
+      expect(() =>
+        operandsInput([method], { argument_0: JSON.stringify(value) }, false),
+      ).toThrow(/invalid/);
+    }
+    expect(() =>
+      operandsInput([method], { argument_0: '"000102"' }, false),
+    ).toThrow(/invalid/);
+  });
   it('keeps zero inputs, dotted names, reserved-looking names and false separate from timeout', () => {
     expect(operandsInput([], { timeout_ms: 5000 }, false)).toEqual({});
     const enabled = field('a.b', DataType.Boolean);
@@ -89,7 +119,15 @@ describe('typed point and Method intent', () => {
       method: false,
     };
     expect(operandsInput([p], { argument_0: 0 }, true)).toBe(0);
-    for (const value of [22, 1.1, -1, Number.NaN, '12'])
+    expect(operandsInput([p], { argument_0: '12' }, true)).toBe(12);
+    for (const value of [
+      22,
+      1.1,
+      -1,
+      Number.NaN,
+      '"12"',
+      '12.00000000000000001',
+    ])
       expect(() => operandsInput([p], { argument_0: value }, true)).toThrow(
         /invalid/,
       );
@@ -234,3 +272,129 @@ it('maps structure members by position, validates enum codes and leaves server d
     operandsInput(array, { argument_0: '[{"a.b":32}]' }, false),
   ).toThrow(/invalid/);
 });
+
+it('checks numeric lexemes before binding a point, action or Method shape', () => {
+  for (const [type, raw] of [
+    [DataType.Float32, '1e-500'],
+    [DataType.Float32, '-1e-500'],
+    [DataType.Float64, '-1e-500'],
+    [DataType.Int32, '-1e-500'],
+    [DataType.Float32, '-1e-50'],
+    [DataType.Float32, '0.10000000000000001'],
+    [DataType.Float32, '1.6777217e7'],
+    [DataType.Float64, '1.00000000000000001'],
+    [DataType.Int32, '1.00000000000000001'],
+    [DataType.Float64, '9007199254740993.0'],
+    [DataType.Float64, '1000000000000000100'],
+    [DataType.Float64, '-1000000000000000100'],
+    [DataType.Float32, '16777217.0'],
+  ] as const) {
+    const f = field('x', type);
+    for (const point of [true, false]) {
+      expect(() =>
+        operandsInput([{ ...f, method: false }], { argument_0: raw }, point),
+      ).toThrow(/invalid/);
+    }
+    for (const [rank, text] of [
+      [-1, raw],
+      [1, `[${raw}]`],
+      [2, `{"dimensions":[1,1],"values":[${raw}]}`],
+    ] as const) {
+      expect(() =>
+        operandsInput([{ ...f, rank }], { argument_0: text }, false),
+      ).toThrow(/invalid/);
+    }
+    const record: Operand = {
+      ...f,
+      typeId: 'record',
+      rank: 1,
+      type: null,
+      types: new Map([
+        [
+          'record',
+          {
+            name: 'record',
+            type_id: 'record',
+            base_type_id: 'i=22',
+            definition: {
+              kind: 'structure',
+              encoding_id: 'i=21',
+              optional_fields: false,
+              fields: [
+                {
+                  field: {
+                    name: 'n',
+                    value_rank: -1,
+                    data_type: type,
+                    type_id: 'n',
+                    optional: false,
+                    dimensions: [],
+                  },
+                  max_string_length: 0,
+                },
+              ],
+            },
+          },
+        ],
+      ]),
+    };
+    expect(() =>
+      operandsInput([record], { argument_0: `[{"n":${raw}}]` }, false),
+    ).toThrow(/invalid/);
+    expect(operandsInput([record], { argument_0: '[{"n":1}]' }, false)).toEqual(
+      { x: [{ n: 1 }] },
+    );
+  }
+  const arr = { ...field('x', DataType.Float32), rank: 1 };
+  const args = operandsInput(
+    [arr],
+    { argument_0: '[-0.0,0.1,0.5,16777216]' },
+    false,
+  );
+  expect(JSON.stringify(args)).toBe('{"x":[-0.0,0.1,0.5,16777216]}');
+  const ok = { ...field('x', DataType.Float64), rank: 1 };
+  expect(
+    operandsInput(
+      [ok],
+      { argument_0: '[9007199254740992,9007199254740992.0]' },
+      false,
+    ),
+  ).toEqual({ x: [2 ** 53, 2 ** 53] });
+});
+
+it.each([
+  [DataType.Float64, '1000000000000000128'],
+  [DataType.Float32, '0.100000001490116119384765625'],
+  [DataType.Float32, '0.1'],
+  [DataType.Float64, '-0.0'],
+  [DataType.Float64, '9007199254740992'],
+] as const)(
+  'preserves admitted defaults and both endpoints through read, edit, submit and reopen (%s %s)',
+  (kind, token) => {
+    const input = `{"name":"argument","key":"a","required":false,"data_type":${
+      kind
+    },"default_value":${token},"min_value":${token},"max_value":${
+      token
+    },"transform_data_type":null,"transform_scale":null,"transform_offset":null,"transform_negate":false,"driver_config":{}}`;
+    const source = `{"id":17,"device_id":101,"target":{"kind":"parameters"},"name":"Action","command":"set","inputs":[${
+      input
+    }]}`;
+    const original = actionForm(readExactResponse(source) as ActionDetailView);
+    const confirm = (model: ReturnType<typeof actionForm>) => {
+      const fields = actionOperands(model);
+      const form = initialValues(fields);
+      expect.soft(form.argument_0).toBe(token);
+      expect.soft(formRange(kind, token, token, token)).toBe(true);
+      const value = operandsInput(fields, form, false);
+      expect(stringifyExact(value)).toBe(`{"a":${token}}`);
+    };
+    confirm(original);
+    const submitted = stringifyExact(actionCreateRequest(original));
+    for (const field of ['default_value', 'min_value', 'max_value'])
+      expect(submitted).toContain(`"${field}":${token}`);
+    const reopened = actionForm(
+      readExactResponse(submitted) as ActionDetailView,
+    );
+    confirm(reopened);
+  },
+);

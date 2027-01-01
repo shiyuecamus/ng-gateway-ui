@@ -11,6 +11,7 @@ import type { PointUpdateRequest } from '#/api/generated/point-update-request';
 import type { PointUpdateView } from '#/api/generated/point-update-view';
 
 import { requestClient } from '#/api/request';
+import { readExactResponse, stringifyExact } from '#/shared/scalar';
 
 export namespace PointApi {
   export const base = '/point';
@@ -25,21 +26,33 @@ export async function fetchPointPage(
   params: PointPageRequest,
   signal?: AbortSignal,
 ) {
-  return requestClient.get<PointPageView>(PointApi.page, { params, signal });
+  return requestClient.get<PointPageView>(PointApi.page, {
+    params,
+    signal,
+    transformResponse: readExactResponse,
+  });
 }
 
 export async function reviewCreatePoint(
   params: CommissioningEditRequest,
   data: PointCreateRequest,
 ) {
-  return requestClient.post<PointCreateView>(PointApi.base, data, { params });
+  return requestClient.post<PointCreateView>(
+    PointApi.base,
+    stringifyExact(data),
+    { params, headers: { 'Content-Type': 'application/json' } },
+  );
 }
 
 export async function reviewUpdatePoint(
   params: CommissioningEditRequest,
   data: PointUpdateRequest,
 ) {
-  return requestClient.put<PointUpdateView>(PointApi.base, data, { params });
+  return requestClient.put<PointUpdateView>(
+    PointApi.base,
+    stringifyExact(data),
+    { params, headers: { 'Content-Type': 'application/json' } },
+  );
 }
 
 export async function reviewDeletePoint(
@@ -52,7 +65,10 @@ export async function reviewDeletePoint(
 }
 
 export async function getPointById(id: IdType, signal?: AbortSignal) {
-  return requestClient.get<PointDetailView>(PointApi.getById(id), { signal });
+  return requestClient.get<PointDetailView>(PointApi.getById(id), {
+    signal,
+    transformResponse: readExactResponse,
+  });
 }
 
 export async function reviewBatchDeletePoint(

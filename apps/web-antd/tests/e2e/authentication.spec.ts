@@ -25,14 +25,26 @@ function observeMetrics(page: Page) {
       acknowledged: new Set<string>(),
     };
     streams.push(stream);
+    const expected = new Map<string, unknown[]>();
     socket.on('framereceived', ({ payload }) => {
       const message = JSON.parse(String(payload));
-      if (message.type === 'batch') stream.received.add(message.sequence);
+      if (message.type === 'batch') {
+        stream.received.add(message.sequence);
+        expected.set(
+          message.sequence,
+          message.messages.map((item: { transfer_id: string }) => ({
+            transfer_id: item.transfer_id,
+            part: 0,
+            state: 'applied',
+          })),
+        );
+      }
     });
     socket.on('framesent', ({ payload }) => {
       const message = JSON.parse(String(payload));
       if (message.type === 'ack') {
         expect(stream.received.has(message.sequence)).toBe(true);
+        expect(message.receipts).toEqual(expected.get(message.sequence));
         stream.acknowledged.add(message.sequence);
       }
     });

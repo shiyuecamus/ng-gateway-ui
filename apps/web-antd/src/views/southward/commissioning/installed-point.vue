@@ -10,7 +10,7 @@ import { Button, Input, Select } from 'ant-design-vue';
 
 import { fetchPointPage } from '#/api/core/point';
 
-import { tr, useSession } from './workspace';
+import { pointIdentity, tr, useSession } from './workspace';
 
 const props = defineProps<{ device: number }>();
 const chosen = defineModel<number>();
@@ -96,7 +96,7 @@ function find() {
       :options="
         rows?.records.map((row) => ({
           value: row.id,
-          label: `${row.name} · ${row.key} · #${row.id}`,
+          label: pointIdentity(row),
         }))
       "
     />

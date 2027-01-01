@@ -69,6 +69,8 @@ export interface AppPageRecord {
   configuration_state:
     | 'activating'
     | 'active'
+    | 'blocked'
+    | 'confirming'
     | 'disabled'
     | 'failed'
     | 'pending';

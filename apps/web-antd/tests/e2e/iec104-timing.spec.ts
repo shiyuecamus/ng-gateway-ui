@@ -1,5 +1,7 @@
 import type { Buffer } from 'node:buffer';
 
+import type { WsMonitorView } from '@vben/types/generated/ws-monitor-view';
+
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
@@ -512,13 +514,27 @@ test('IEC104 monitor retains Unknown when an independent source omits quality', 
     await expect(row).toContainText('-1');
     await expect
       .poll(() =>
-        snapshots.some(
-          (frame) =>
-            frame.includes('"value":-1') &&
-            frame.includes('"validity":"unknown"') &&
-            frame.includes('"test":true') &&
-            frame.includes('"raw":null'),
-        ),
+        snapshots.some((payload) => {
+          const frame = JSON.parse(payload);
+          return (
+            frame.type === 'batch' &&
+            frame.messages.some(
+              (msg: WsMonitorView) =>
+                msg.type === 'fragment' &&
+                msg.changes.some(
+                  (change) =>
+                    change.op === 'upsert' &&
+                    change.scope === 'telemetry' &&
+                    change.sample.point_key === 'normalized' &&
+                    change.sample.value === -1 &&
+                    change.sample.freshness === 'current' &&
+                    change.sample.source_quality.validity === 'unknown' &&
+                    change.sample.source_quality.test === true &&
+                    change.sample.source_quality.raw === null,
+                ),
+            )
+          );
+        }),
       )
       .toBe(true);
     await writeFile(
@@ -529,9 +545,12 @@ test('IEC104 monitor retains Unknown when an independent source omits quality', 
         2,
       ),
     );
-    await page
-      .getByText(locales.monitor.realtime.status.connected, { exact: true })
-      .click();
+    const stream = page.locator('[data-stream-state="synchronized"]');
+    await expect(stream).toHaveText(
+      locales.monitor.realtime.status.synchronized,
+    );
+    await expect(stream).toHaveAttribute('data-stream-version', /^[1-9]\d*$/);
+    await stream.click();
     await row
       .getByRole('button', {
         name: locales.monitor.realtime.facts.open.replace(

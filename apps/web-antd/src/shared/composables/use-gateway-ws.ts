@@ -1,4 +1,8 @@
-import type { GatewayWsConnectionStatus } from '@vben/types';
+import type {
+  StreamControl,
+  StreamReceipt,
+} from '@vben/types/generated/ws-monitor-request';
+import type { GatewayWsConnectionStatus } from '@vben/types/ws';
 
 import type { AuthTicketRequest } from '#/api/generated/auth-ticket-request';
 import type { AuthTicketView } from '#/api/generated/auth-ticket-view';
@@ -22,21 +26,68 @@ export function buildWsUrl(endpoint: 'metrics' | 'monitor'): string {
   return url.toString();
 }
 
+export class StreamLimitError extends Error {}
+export function validStreamId(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/.test(value)
+  );
+}
+
+type AcceptedBatch = {
+  baseline: boolean;
+  receipts: StreamReceipt[];
+};
 export interface UseGatewayWsOptions<ServerMsg extends { type: string }> {
   endpoint: 'metrics' | 'monitor';
   autoReconnectDelay?: number;
-  /** Atomic batch acceptance hook: must validate and commit all messages before resolving. */
-  onBatch?: (messages: ServerMsg[]) => Promise<void> | void;
-  /** Completion means the data was applied; only then may the batch be acknowledged. */
-  onMessage?: (msg: ServerMsg) => Promise<void> | void;
-  onConnected?: () => void;
-  onDisconnected?: () => void;
+  /** A superseded request returns null. Every other batch needs explicit per-item receipts. */
+  applyBatch: (
+    messages: Extract<ServerMsg, { type: 'fragment' | 'snapshot' }>[],
+    current: () => boolean,
+    bytes: number,
+  ) => Promise<AcceptedBatch | null>;
+  onSubscribed: (message: Extract<ServerMsg, { type: 'subscribed' }>) => void;
+  onDeviceError?: (
+    message: Extract<ServerMsg, { type: 'device_error' }>,
+  ) => boolean;
+  onConnected: () => void;
+  checkProgress?: () => boolean;
+  onDisconnected: () => void;
+}
+
+const terminalErrors = new Set([
+  'invalid_stream_request',
+  'permission_revoked',
+  'stream_item_too_large',
+  'unsupported_stream_protocol',
+]);
+const maxInboundBytes = 1024 * 1024;
+const encoder = new TextEncoder();
+
+/** UTC timestamps emitted by chrono must survive parsing without calendar normalization. */
+export function validStreamTime(value: unknown): value is string {
+  if (
+    typeof value !== 'string' ||
+    !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.(?:\d{3}){1,3})?Z$/.test(value)
+  )
+    return false;
+  const instant = Date.parse(value);
+  return (
+    Number.isFinite(instant) &&
+    new Date(instant).toISOString().slice(0, 19) === value.slice(0, 19)
+  );
+}
+
+function encodedLength(text: string): number {
+  if (text.length > maxInboundBytes) return text.length;
+  return encoder.encode(text).byteLength;
 }
 
 /** Each attempt obtains a fresh one-time ticket; neither JWTs nor tickets enter URLs. */
 export function useGatewayWs<
   ServerMsg extends { type: string },
-  ClientMsg extends { type: string },
+  ClientMsg extends { type: 'subscribe' | 'unsubscribe' },
 >(options: UseGatewayWsOptions<ServerMsg>) {
   const accessStore = useAccessStore();
   const status = ref<GatewayWsConnectionStatus>('disconnected');
@@ -50,6 +101,8 @@ export function useGatewayWs<
   let requested = false;
   let generation = 0;
   let receiving = false;
+  let selection = 0;
+  let previous: undefined | { ack: string | undefined; raw: string };
   let lastSequence = 0n;
   let lastInbound = 0;
   let reconnectAttempts = 0;
@@ -61,8 +114,17 @@ export function useGatewayWs<
     heartbeat = undefined;
   }
 
+  function retire() {
+    selection++;
+    receiving = false;
+    // A selection change revokes the receipt, but the same socket may
+    // still see an exact duplicate of its last, now unacknowledged batch.
+    if (previous) previous.ack = undefined;
+  }
   function invalidate() {
-    options.onDisconnected?.();
+    retire();
+    previous = undefined;
+    options.onDisconnected();
     lastPongAt.value = 0;
     lastPongRttMs.value = null;
   }
@@ -86,6 +148,7 @@ export function useGatewayWs<
       wsStatus.value === 'OPEN'
     )
       return;
+    clearTimeout(timer);
     const attempt = ++generation;
     wsStatus.value = 'CONNECTING';
     try {
@@ -98,6 +161,16 @@ export function useGatewayWs<
       );
       if (attempt !== generation || !requested || !accessStore.accessToken)
         return;
+      if (ticket.protocol !== 'ng-gateway-stream.v2') {
+        requested = false;
+        status.value = 'disconnected';
+        wsStatus.value = 'CLOSED';
+        lastError.value = {
+          code: 'unsupported_stream_protocol',
+          message: $t('authentication.streamConnectionFailed'),
+        };
+        return;
+      }
       const current = new WebSocket(url, [
         ticket.protocol,
         ticket.ticket_protocol,
@@ -108,106 +181,174 @@ export function useGatewayWs<
           current.close();
           return;
         }
+        if (current.protocol !== ticket.protocol) {
+          requested = false;
+          lastError.value = {
+            code: 'unsupported_stream_protocol',
+            message: $t('authentication.streamConnectionFailed'),
+          };
+          current.close(4008, 'unsupported_stream_protocol');
+          return;
+        }
         wsStatus.value = 'OPEN';
         status.value = 'connected';
         receiving = false;
         lastSequence = 0n;
         lastInbound = Date.now();
-        reconnectAttempts = 0;
-        lastError.value = null;
-        options.onConnected?.();
+        options.onConnected();
         const activeHeartbeat = setInterval(() => {
           if (attempt !== generation || current !== socket) {
             clearInterval(activeHeartbeat);
             return;
           }
           // Browser suspension or a lost network path invalidates presentation immediately on resume.
-          if (Date.now() - lastInbound > 5000) {
+          try {
+            if (Date.now() - lastInbound > 5000)
+              throw new Error('Inactive transport');
+            if (options.checkProgress?.() && previous) previous.ack = undefined;
+            ping();
+          } catch {
             invalidate();
-            current.close();
-            return;
+            current.close(4008, 'snapshot_required');
           }
-          ping();
         }, 2000);
         heartbeat = activeHeartbeat;
       });
       current.addEventListener('message', async (event: MessageEvent) => {
-        if (attempt !== generation || current !== socket) return;
+        const revision = selection;
+        const active = () =>
+          attempt === generation &&
+          current === socket &&
+          current.readyState === WebSocket.OPEN &&
+          revision === selection;
+        if (!active()) return;
         try {
-          if (typeof event.data !== 'string') throw new Error('invalid frame');
-          if (Date.now() - lastInbound > 5000)
-            throw new Error('stale transport');
-          const message = JSON.parse(event.data);
+          if (typeof event.data !== 'string' || Date.now() - lastInbound > 5000)
+            throw new Error('Invalid or stale stream frame');
+          const raw = event.data;
+          const bytes = encodedLength(raw);
+          if (bytes > maxInboundBytes) throw new StreamLimitError();
+          const message = JSON.parse(raw);
           lastInbound = Date.now();
           if (message.type === 'batch') {
             if (
               receiving ||
               typeof message.sequence !== 'string' ||
-              !/^[1-9]\d*$/.test(message.sequence) ||
+              !/^[1-9]\d{0,19}$/.test(message.sequence) ||
               !Array.isArray(message.messages) ||
-              message.messages.length === 0
-            )
-              throw new Error('invalid batch');
-            const sequence = BigInt(message.sequence);
-            if (sequence !== lastSequence + 1n)
-              throw new Error('out-of-order batch');
-            for (const item of message.messages) {
-              if (typeof item?.type !== 'string')
-                throw new Error('invalid message');
+              message.messages.length === 0 ||
+              message.messages.length > 128
+            ) {
+              throw new Error('Invalid batch envelope');
             }
-            receiving = true;
-            if (options.onBatch) {
-              await options.onBatch(message.messages as ServerMsg[]);
-            } else {
-              for (const item of message.messages) {
-                if (attempt !== generation || current !== socket) return;
-                await options.onMessage?.(item as ServerMsg);
-              }
+            const sequence = BigInt(message.sequence);
+            if (sequence === lastSequence && previous?.raw === raw) {
+              if (previous.ack !== undefined) current.send(previous.ack);
+              return;
             }
             if (
-              attempt !== generation ||
-              current !== socket ||
-              current.readyState !== WebSocket.OPEN
+              sequence !== lastSequence + 1n ||
+              sequence > 18_446_744_073_709_551_615n
             )
-              return;
-            lastSequence = sequence;
-            current.send(
-              JSON.stringify({ type: 'ack', sequence: message.sequence }),
-            );
-            receiving = false;
-          } else {
-            if (message.type === 'pong') {
-              lastPongAt.value = Date.now();
-              lastPongRttMs.value = Math.max(
-                0,
-                Date.now() - Number(message.ts),
-              );
-            } else if (message.type === 'error') {
-              lastError.value = {
-                code: message.code,
-                message: $t('authentication.streamSnapshotRequired'),
-              };
+              throw new Error('Invalid batch sequence');
+            for (const item of message.messages) {
               if (
-                ['invalid_stream_request', 'permission_revoked'].includes(
-                  message.code,
-                )
+                item?.type !==
+                (options.endpoint === 'monitor' ? 'fragment' : 'snapshot')
               )
-                requested = false;
-              invalidate();
+                throw new Error('Invalid batch member');
             }
-            await options.onMessage?.(message as ServerMsg);
+            lastSequence = sequence;
+            previous = { raw, ack: undefined };
+            receiving = true;
+            const result = await options.applyBatch(
+              message.messages,
+              active,
+              bytes,
+            );
+            if (!active()) return;
+            receiving = false;
+            if (result === null) return;
+            if (result.receipts.length !== message.messages.length)
+              throw new Error('Incomplete stream receipts');
+            const payload: Extract<StreamControl, { type: 'ack' }> = {
+              type: 'ack',
+              sequence: message.sequence,
+              receipts: result.receipts,
+            };
+            const ack = JSON.stringify(payload);
+            current.send(ack);
+            previous = { raw, ack };
+            if (result.baseline) {
+              reconnectAttempts = 0;
+              lastError.value = null;
+            }
+          } else if (
+            message.type === 'pong' &&
+            Number.isSafeInteger(message.ts)
+          ) {
+            lastPongAt.value = Date.now();
+            lastPongRttMs.value = Math.max(0, Date.now() - message.ts);
+          } else if (message.type === 'subscribed') {
+            options.onSubscribed(message);
+          } else if (message.type === 'device_error' && options.onDeviceError) {
+            if (receiving)
+              throw new Error('Device error during batch application');
+            if (!options.onDeviceError(message)) return;
+            // An exact duplicate still identifies the previous sequence, but
+            // its combined receipt cannot outlive a withdrawn device.
+            if (previous) previous.ack = undefined;
+            const reason:
+              | 'coverage_gap'
+              | 'item_too_large'
+              | 'transfer_expired'
+              | 'transfer_limit' = message.code;
+            const labels = {
+              coverage_gap: 'authentication.streamCoverageGap',
+              item_too_large: 'authentication.streamItemTooLarge',
+              transfer_expired: 'authentication.streamTransferExpired',
+              transfer_limit: 'authentication.streamTransferLimit',
+            };
+            lastError.value = {
+              code: `stream_${reason}`,
+              message: $t(labels[reason]),
+            };
+          } else if (
+            message.type === 'error' &&
+            typeof message.code === 'string'
+          ) {
+            const code = message.code;
+            if (terminalErrors.has(code)) requested = false;
+            lastError.value = {
+              code,
+              message: $t(
+                code === 'stream_item_too_large'
+                  ? 'authentication.streamItemTooLarge'
+                  : 'authentication.streamSnapshotRequired',
+              ),
+            };
+            invalidate();
+            current.close(4008, 'stream_error');
+          } else {
+            throw new Error('Unrecognized stream message');
           }
-        } catch {
-          // A consumer may finish after disconnect/reconnect; only its own live
-          // connection may invalidate presentation or publish an error.
-          if (attempt !== generation || current !== socket) return;
-          receiving = false;
+        } catch (error) {
+          if (!active()) return;
+          if (error instanceof StreamLimitError) {
+            requested = false;
+            lastError.value = {
+              code: 'stream_transfer_limit',
+              message: $t('authentication.streamTransferLimit'),
+            };
+            invalidate();
+            current.close(4008, 'stream_transfer_limit');
+            return;
+          }
           lastError.value = {
             code: 'snapshot_required',
             message: $t('authentication.streamSnapshotRequired'),
           };
           invalidate();
-          // Browsers only allow 1000 or 3000..4999 in WebSocket.close(); 4008 signals snapshot_required recovery.
           current.close(4008, 'snapshot_required');
         }
       });
@@ -260,6 +401,7 @@ export function useGatewayWs<
     invalidate();
   }
   function sendMessage(payload: ClientMsg) {
+    retire();
     if (socket?.readyState === WebSocket.OPEN)
       socket.send(JSON.stringify(payload));
   }

@@ -1,7 +1,7 @@
 <script lang="ts" setup>
-import type { DeviceInfo, IdType, Recordable } from '@vben/types';
+import type { DeviceInfo, IdType } from '@vben/types';
 
-import type { DriverSchemas } from '#/shared/dynamic-schema';
+import type { DynamicSchemas, Node } from '#/shared/dynamic-schema';
 
 import { nextTick, ref } from 'vue';
 
@@ -10,16 +10,15 @@ import { FormOpenType } from '@vben/constants';
 import { useRequestHandler } from '@vben/hooks';
 import { IconifyIcon } from '@vben/icons';
 
-import { set } from '@vben-core/shared/utils';
-
 import { Card } from 'ant-design-vue';
 
 import { useVbenForm } from '#/adapter/form';
 import { getDeviceById } from '#/api/core/device';
 import { fetchDriverSchemasById } from '#/api/core/driver';
 import {
-  mapDeviceSchemasToForm,
-  sortDriverSchemas,
+  configurationForm,
+  projectActiveConfig,
+  sortDynamicSchemas,
 } from '#/shared/dynamic-schema';
 
 import { useSubDeviceBasicFormSchema } from '../schemas/form';
@@ -36,6 +35,7 @@ const type = ref(FormOpenType.CREATE);
 const recordId = ref<IdType>(undefined);
 const channelId = ref<IdType>(undefined);
 const hasDriverSchema = ref(false);
+const deviceFields = ref<Node[]>([]);
 
 // 基础字段表单
 const [BasicForm, basicFormApi] = useVbenForm({
@@ -70,10 +70,11 @@ const [Modal, modalApi] = useVbenDrawer({
   onConfirm: async () => {
     const base = await basicFormApi.validateAndSubmitForm();
     const driverConfig = await driverFormApi.validateAndSubmitForm();
+    if (!base || !driverConfig) return;
     emit('submit', type.value, recordId.value, {
       channelId: channelId.value as IdType,
       ...base,
-      driverConfig: driverConfig as Recordable<any>,
+      driverConfig: projectActiveConfig(deviceFields.value, driverConfig),
     } as DeviceInfo);
   },
   onOpenChange: async (isOpen: boolean) => {
@@ -84,6 +85,7 @@ const [Modal, modalApi] = useVbenDrawer({
 });
 
 async function loadDriverSchemaByDriverId(did: IdType) {
+  deviceFields.value = [];
   hasDriverSchema.value = false;
   driverFormApi.setState({ schema: [] });
   await nextTick();
@@ -94,19 +96,17 @@ async function loadDriverSchemaByDriverId(did: IdType) {
   }
   await handleRequest(
     () => fetchDriverSchemasById(did),
-    async (schemas: DriverSchemas) => {
-      const sorted = sortDriverSchemas(schemas);
-      const formSchemas = mapDeviceSchemasToForm(sorted);
+    async (schemas: DynamicSchemas) => {
+      const sorted = sortDynamicSchemas(schemas);
+      deviceFields.value = sorted.device;
+      const { schema: formSchemas, defaults } = configurationForm(
+        sorted.device,
+        type.value === FormOpenType.CREATE,
+      );
       hasDriverSchema.value = formSchemas.length > 0;
       driverFormApi.setState({ schema: formSchemas });
       await nextTick();
       if (formSchemas.length === 0) return;
-      const defaults: Record<string, any> = {};
-      for (const item of formSchemas) {
-        if (item && item.fieldName && item.defaultValue !== undefined) {
-          set(defaults, item.fieldName, item.defaultValue);
-        }
-      }
       await driverFormApi.resetForm({ values: defaults });
     },
   );

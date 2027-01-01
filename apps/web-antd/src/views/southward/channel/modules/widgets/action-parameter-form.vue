@@ -1,20 +1,33 @@
 <script lang="ts" setup>
 import type { Recordable } from '@vben/types';
 
-import type { VbenFormSchema } from '#/adapter/form';
 import type { ActionInfo } from '#/api/core/action-configuration';
+import type { Node } from '#/shared/dynamic-schema';
 
 import { computed, nextTick, ref, shallowRef, watch } from 'vue';
 
 import { useVbenDrawer } from '@vben/common-ui';
 import { FormOpenType } from '@vben/constants';
 import { IconifyIcon } from '@vben/icons';
+import { DataType } from '@vben/types';
 
-import { cloneDeep, set } from '@vben-core/shared/utils';
+import { cloneDeep, isNullOrUndefined } from '@vben-core/shared/utils';
 
 import { Card } from 'ant-design-vue';
 
 import { useVbenForm } from '#/adapter/form';
+import {
+  configurationForm,
+  parameterSelectorChanges,
+  projectActiveConfig,
+  valueFields,
+} from '#/shared/dynamic-schema';
+import {
+  boundInput,
+  isNumericKind,
+  numericInput,
+  numericText,
+} from '#/shared/scalar';
 
 import { useActionParameterBasicFormSchema } from '../schemas/form';
 
@@ -33,12 +46,32 @@ const emit = defineEmits<{
 
 const formType = ref<FormOpenType>(FormOpenType.CREATE);
 const editingIndex = ref<null | number>(null);
-const driverSchemasRef = shallowRef<VbenFormSchema[]>([]);
+const driverSchemasRef = shallowRef<Node[]>([]);
 const parameterRef = shallowRef<ActionParameter | null>(null);
 
 const hasDriverSchema = computed(() => driverSchemasRef.value.length > 0);
 
 const [ParameterForm, parameterFormApi] = useVbenForm({
+  handleValuesChange(values, changed) {
+    if (changed.includes('dataType')) {
+      const active = valueFields(driverSchemasRef.value, {
+        param_data_type: values.dataType,
+      });
+      const creating = parameterRef.value === null;
+      driverFormApi.setState({
+        schema: configurationForm(active, creating).schema,
+      });
+      const form = driverFormApi.form;
+      if (form.values) {
+        for (const [path, value] of parameterSelectorChanges(
+          active,
+          form.values,
+          creating,
+        ))
+          form.setFieldValue(path, value, false);
+      }
+    }
+  },
   schema: useActionParameterBasicFormSchema(),
   showDefaultActions: false,
   commonConfig: {
@@ -68,9 +101,15 @@ watch(
           transformOffset: current.transformOffset,
           transformNegate: current.transformNegate,
           required: current.required ?? false,
-          defaultValue: current.defaultValue,
-          minValue: current.minValue,
-          maxValue: current.maxValue,
+          defaultValue: isNullOrUndefined(current.defaultValue)
+            ? undefined
+            : numericText(current.defaultValue),
+          minValue: isNullOrUndefined(current.minValue)
+            ? undefined
+            : numericText(current.minValue),
+          maxValue: isNullOrUndefined(current.maxValue)
+            ? undefined
+            : numericText(current.maxValue),
         }
       : {
           required: false,
@@ -87,19 +126,16 @@ watch(
 watch(
   [() => driverSchemasRef.value, () => parameterRef.value],
   async ([schemas, current]) => {
-    const typedSchemas = schemas as VbenFormSchema[];
-    driverFormApi.setState({ schema: typedSchemas });
-    if (typedSchemas.length === 0) {
-      await driverFormApi.resetForm({ values: {} });
-      return;
-    }
-    const defaults = resolveDriverDefaultValues(typedSchemas);
-    const currentConfig = current?.driverConfig
-      ? cloneDeep(current.driverConfig as Recordable<any>)
-      : {};
+    const { schema, defaults } = configurationForm(
+      valueFields(schemas, { param_data_type: current?.dataType }),
+      current === null,
+    );
+    driverFormApi.setState({ schema });
     await nextTick();
+    if (driverSchemasRef.value !== schemas || current !== parameterRef.value)
+      return;
     await driverFormApi.resetForm({
-      values: { ...defaults, ...currentConfig },
+      values: current ? cloneDeep(current.driverConfig ?? {}) : defaults,
     });
   },
   { immediate: true },
@@ -124,7 +160,7 @@ const [ParameterDrawer, parameterDrawerApi] = useVbenDrawer({
 
 async function init() {
   const data = parameterDrawerApi.getData<{
-    driverSchemas: VbenFormSchema[];
+    driverSchemas: Node[];
     index: null | number;
     parameter: ActionParameter | null;
     type: FormOpenType;
@@ -144,32 +180,36 @@ async function handleSubmit() {
     return;
   }
 
-  let driverValues: Recordable<any> = {};
+  let driverValues: Record<string, unknown> = {};
   if (hasDriverSchema.value) {
     const driverResult = await driverFormApi.validateAndSubmitForm();
     if (!driverResult) {
       return;
     }
-    driverValues = driverResult;
+    driverValues = projectActiveConfig(
+      valueFields(driverSchemasRef.value, {
+        param_data_type: baseValues.dataType,
+      }),
+      driverResult,
+    );
   }
 
+  const kind = baseValues.transformDataType ?? baseValues.dataType;
+  const submitted = baseValues.defaultValue;
+  let defaultValue = null;
+  if (!isNullOrUndefined(submitted)) {
+    if (kind === DataType.Boolean) defaultValue = submitted === 'true';
+    else if (isNumericKind(kind)) defaultValue = numericInput(kind, submitted);
+    else defaultValue = submitted;
+    if (defaultValue === undefined) return;
+  }
   emit('submit', formType.value, editingIndex.value, {
     ...baseValues,
-    driverConfig: cloneDeep(driverValues ?? {}),
+    defaultValue,
+    minValue: boundInput(kind, baseValues.minValue),
+    maxValue: boundInput(kind, baseValues.maxValue),
+    driverConfig: cloneDeep(driverValues),
   } as ActionParameter);
-}
-
-function resolveDriverDefaultValues(
-  schemas: VbenFormSchema[],
-): Record<string, any> {
-  const defaults: Record<string, any> = {};
-  for (const item of schemas) {
-    if (!item || !item.fieldName) continue;
-    if (Reflect.has(item, 'defaultValue') && item.defaultValue !== undefined) {
-      set(defaults, item.fieldName, (item as any).defaultValue);
-    }
-  }
-  return defaults;
 }
 </script>
 

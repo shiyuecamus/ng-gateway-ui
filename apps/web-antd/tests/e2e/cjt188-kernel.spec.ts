@@ -170,26 +170,51 @@ for (const profile of [
         transform_offset: null,
         transform_negate: false,
         data_type: 10,
-        access_mode: 2,
+        access_mode: 0,
+        driver_config: { di: '901F', fieldKey: 'current_flow' },
       };
+      const scaled = {
+        ...base,
+        name: 'Scaled native volume',
+        key: 'cjt188-scaled',
+        transform_scale: 2,
+      };
+      const head = async () => {
+        const detail = await api(
+          request,
+          gateway,
+          token,
+          'GET',
+          `/channel/detail/${channel.id}`,
+        );
+        return detail.configuration.desired_revision;
+      };
+      const before = await head();
+      // A read-only meter rejects both write modes while it is still disabled.
+      for (const access_mode of [1, 2]) {
+        const invalid = await request.post(
+          await currentProposal(request, gateway, token, 'point', channel.id),
+          { headers, data: { ...scaled, access_mode } },
+        );
+        expect(invalid.status(), await invalid.text()).toBe(422);
+        expect(await invalid.text()).toContain(
+          'CJ/T188 points support read-only access',
+        );
+        expect(await head()).toBe(before);
+        expect(
+          await api(request, gateway, token, 'GET', '/point/list'),
+        ).toEqual([]);
+      }
       for (const point of [
+        scaled,
         {
-          name: 'Scaled native volume',
-          key: 'cjt188-scaled',
-          transform_scale: 2,
-        },
-        {
+          ...base,
           name: 'Same DI alias',
           key: 'cjt188-alias',
           transform_scale: 3,
-          access_mode: 0,
         },
       ]) {
-        await publishFixture(request, gateway, token, 'POST', '/point', {
-          ...base,
-          ...point,
-          driver_config: { di: '901F', fieldKey: 'current_flow' },
-        });
+        await publishFixture(request, gateway, token, 'POST', '/point', point);
       }
       await publishFixture(
         request,
@@ -233,7 +258,8 @@ for (const profile of [
       const point = points.find(
         (entry: { key: string }) => entry.key === 'cjt188-scaled',
       );
-      expect(point).toBeTruthy();
+      expect(points).toHaveLength(2);
+      expect(point).toMatchObject({ access_mode: 0, device_id: device.id });
       await page.goto(`${gateway.origin}/#/auth/login`);
       await page
         .getByPlaceholder('请输入用户名', { exact: true })
@@ -323,6 +349,7 @@ for (const profile of [
           evidence: { profile, port },
         },
       );
+      const operationKey = randomUUID();
       const denied = await request.post(
         `${gateway.origin}/api/control/operations`,
         {
@@ -336,14 +363,18 @@ for (const profile of [
             timeout_ms: 3000,
             target_id: point.id,
             input: 20,
-            idempotency_key: randomUUID(),
+            idempotency_key: operationKey,
           },
         },
       );
       expect(denied.status(), await denied.text()).toBe(422);
-      expect(await denied.text()).toContain(
-        'CJ/T188 downlink is not implemented',
+      expect(await denied.text()).toContain('Point is not writable');
+      const absent = await request.get(
+        `${gateway.origin}/api/control/operations/by-key?idempotency_key=${operationKey}`,
+        { headers },
       );
+      expect(absent.status(), await absent.text()).toBe(200);
+      expect(await absent.json()).toMatchObject({ code: 0, data: null });
       const action = await request.post(
         await currentProposal(request, gateway, token, 'action', channel.id),
         {

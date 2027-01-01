@@ -1751,7 +1751,7 @@ describe('extension-store resource quotas', () => {
       desired: '8192',
       effectMode: 'RESTART_PROCESS',
       key: 'validator_heap_bytes',
-      max: '2147483647',
+      max: '2147483648',
       persisted: '8192',
       unit: 'bytes',
     };

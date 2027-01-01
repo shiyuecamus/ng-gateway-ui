@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import type { MonitorRow } from '@vben/types';
+import type { MonitorRow } from '@vben/types/monitor';
 
 import { computed } from 'vue';
 

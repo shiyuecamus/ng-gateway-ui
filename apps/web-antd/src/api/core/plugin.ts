@@ -2,7 +2,7 @@ import type { IdType, PluginInfo, PluginProbeInfo } from '@vben/types';
 
 import type { PluginPageRequest } from '#/api/generated/plugin-page-request';
 import type { PluginPageView } from '#/api/generated/plugin-page-view';
-import type { PluginConfigSchemas } from '#/shared/dynamic-schema';
+import type { Node } from '#/shared/dynamic-schema';
 
 import { requestClient } from '#/api/request';
 
@@ -107,5 +107,5 @@ export async function getPluginById(id: IdType) {
  * @param id - Plugin ID
  */
 export async function fetchPluginSchemasById(id: IdType) {
-  return requestClient.get<PluginConfigSchemas>(PluginApi.getSchemasById(id));
+  return requestClient.get<Node[]>(PluginApi.getSchemasById(id));
 }

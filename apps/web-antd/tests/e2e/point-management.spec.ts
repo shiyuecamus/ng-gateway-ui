@@ -358,7 +358,12 @@ test('device, point and action fields survive create, update, SQLite close and s
         ...row,
         transform_negate: row?.transform_negate === 1,
         driver_config: JSON.parse(String(row?.driver_config)),
-      }).toEqual(expected);
+      }).toEqual({
+        ...expected,
+        // SQLite v4 stores binary64 bits. The HTTP readbacks still require numbers.
+        min_value: 'f:c029800000000000',
+        max_value: 'f:4063500000000000',
+      });
     } finally {
       sql.close();
     }

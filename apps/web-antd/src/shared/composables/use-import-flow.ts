@@ -60,7 +60,7 @@ export function useImportFlow({
             { label: $t('import.preview.valid') },
             {
               default: () =>
-                h(Tag, { color: 'green' }, () => `${preview.valid}`),
+                h(Tag, { color: 'blue' }, () => `${preview.valid}`),
             },
           ),
           h(
@@ -113,7 +113,11 @@ export function useImportFlow({
           )
         : null;
 
-    return h('div', {}, [statsNode, errorsNode]);
+    return h('div', {}, [
+      h('p', { class: 'mb-3' }, $t('import.preview.scope')),
+      statsNode,
+      errorsNode,
+    ]);
   }
 
   async function runImport(file: File, opts: ImportFlowOptions) {

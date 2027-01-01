@@ -1,27 +1,88 @@
+import type { MetricsRequest } from '@vben/types/generated/ws-metrics-request';
+import type { WsMetricsView } from '@vben/types/generated/ws-metrics-view';
 import type {
   ChannelStatsSnapshot,
-  DeviceRowsPayload,
   DeviceStatsSnapshot,
   GatewayStatusSnapshot,
-  MetricsClientMessage,
   MetricsScope,
-  MetricsServerMessage,
   MetricsSubscribeMessage,
   NorthwardAppStatsSnapshot,
   TrendPoint,
-} from '@vben/types';
+} from '@vben/types/metrics';
 
-import { computed, ref, shallowRef } from 'vue';
+import { computed, nextTick, shallowRef } from 'vue';
 
 import { $t } from '@vben/locales';
 import { clamp } from '@vben/utils';
 
 import { requestId as newRequestId } from '../request-id';
-import { useGatewayWs } from './use-gateway-ws';
+import { validateMetrics } from './metrics-validation';
+import { useGatewayWs, validStreamId } from './use-gateway-ws';
 
 type MetricsScopeId<S extends MetricsScope> = S extends 'global'
   ? undefined
   : number;
+
+interface MetricsView {
+  previousCounters:
+    | undefined
+    | {
+        at: number;
+        errors: bigint;
+        failed: bigint;
+        received: bigint;
+        routed: bigint;
+        sent: bigint;
+        succeeded: bigint;
+        timedOut: bigint;
+        total: bigint;
+      };
+
+  lastMessageTs: number;
+  snapshot: GatewayStatusSnapshot | null;
+  channelSnapshot: ChannelStatsSnapshot | null;
+  appSnapshot: NorthwardAppStatsSnapshot | null;
+  channelSnapshotTs: number;
+  appSnapshotTs: number;
+  networkTxBps: number;
+  networkRxBps: number;
+  collectorCyclesPerSec: number;
+  collectorSuccessRate: number;
+  northwardRoutedPerSec: number;
+  northwardErrorsPerSec: number;
+  trendCpu: TrendPoint[];
+  trendMem: TrendPoint[];
+  trendDisk: TrendPoint[];
+  trendTx: TrendPoint[];
+  trendRx: TrendPoint[];
+  trendCollectorMs: TrendPoint[];
+  rowsByDeviceId: Map<number, DeviceStatsSnapshot>;
+}
+
+function emptyView(): MetricsView {
+  return {
+    previousCounters: undefined,
+    lastMessageTs: 0,
+    snapshot: null,
+    channelSnapshot: null,
+    appSnapshot: null,
+    channelSnapshotTs: 0,
+    appSnapshotTs: 0,
+    networkTxBps: 0,
+    networkRxBps: 0,
+    collectorCyclesPerSec: 0,
+    collectorSuccessRate: 0,
+    northwardRoutedPerSec: 0,
+    northwardErrorsPerSec: 0,
+    trendCpu: [],
+    trendMem: [],
+    trendDisk: [],
+    trendTx: [],
+    trendRx: [],
+    trendCollectorMs: [],
+    rowsByDeviceId: new Map(),
+  };
+}
 
 function pushPoint(
   buf: TrendPoint[],
@@ -69,38 +130,12 @@ export function useMetricsWs(options?: {
     null,
   );
 
-  // ---- global snapshot (dashboard) ----
-  const lastMessageTs = ref<number>(0);
-  const snapshot = shallowRef<GatewayStatusSnapshot | null>(null);
-
-  // ---- channel/app snapshots (observability pages) ----
-  const channelSnapshot = shallowRef<ChannelStatsSnapshot | null>(null);
-  const appSnapshot = shallowRef<NorthwardAppStatsSnapshot | null>(null);
-  const channelSnapshotTs = ref<number>(0);
-  const appSnapshotTs = ref<number>(0);
-
-  // Derived rates from counters (best-effort, for global snapshot)
-  const networkTxBps = ref<number>(0);
-  const networkRxBps = ref<number>(0);
-  const collectorCyclesPerSec = ref<number>(0);
-  const collectorSuccessRate = ref<number>(0);
-  const northwardRoutedPerSec = ref<number>(0);
-  const northwardErrorsPerSec = ref<number>(0);
-
-  // Trend buffers (sliding window, for global snapshot)
-  const trendCpu = shallowRef<TrendPoint[]>([]);
-  const trendMem = shallowRef<TrendPoint[]>([]);
-  const trendDisk = shallowRef<TrendPoint[]>([]);
-  const trendTx = shallowRef<TrendPoint[]>([]);
-  const trendRx = shallowRef<TrendPoint[]>([]);
-  const trendCollectorMs = shallowRef<TrendPoint[]>([]);
-
-  // ---- device rows (southward channel observability) ----
-  const subscribedChannelId = shallowRef<number | undefined>(undefined);
-  const rowsByDeviceId = shallowRef<Map<number, DeviceStatsSnapshot>>(
-    new Map(),
-  );
-
+  const subscribedChannelId = shallowRef<number | undefined>();
+  const view = shallowRef(emptyView());
+  const accepted = new Map<
+    MetricsScope,
+    { id: string; lastTs?: number; recent: Set<string>; requestId: string }
+  >();
   const {
     status,
     isConnected,
@@ -111,31 +146,138 @@ export function useMetricsWs(options?: {
     disconnect,
     sendMessage,
     ping,
-  } = useGatewayWs<MetricsServerMessage, MetricsClientMessage>({
+  } = useGatewayWs<WsMetricsView, MetricsRequest>({
     endpoint: 'metrics',
     onConnected() {
-      // Re-subscribe all active subscriptions on reconnect.
+      accepted.clear();
       for (const sub of subscriptions.value) {
-        const msg: MetricsSubscribeMessage = {
+        sub.requestId = newRequestId();
+        sendMessage({
           type: 'subscribe',
-          request_id: (sub.requestId = newRequestId()),
+          request_id: sub.requestId,
           scope: sub.scope,
           id: sub.id,
           interval_ms: String(Math.trunc(sub.intervalMs ?? intervalMs)),
-        };
-        sendMessage(msg);
+        });
       }
     },
     onDisconnected() {
-      snapshot.value = null;
-      channelSnapshot.value = null;
-      appSnapshot.value = null;
-      rowsByDeviceId.value = new Map();
-      lastMessageTs.value = 0;
-      previousCounters = undefined;
+      accepted.clear();
+      view.value = emptyView();
     },
-    onMessage(msg) {
-      handleServerMessage(msg);
+    onSubscribed(message) {
+      const sub = subscriptions.value.find(
+        (item) => item.requestId === message.request_id,
+      );
+      if (!sub) return;
+      if (
+        !validStreamId(message.subscription_id) ||
+        message.scope !== sub.scope ||
+        message.id !== (sub.id ?? null) ||
+        accepted.has(sub.scope)
+      )
+        throw new Error('Invalid metrics subscription');
+      accepted.set(sub.scope, {
+        id: message.subscription_id,
+        recent: new Set(),
+        requestId: sub.requestId,
+      });
+    },
+    async applyBatch(messages, current) {
+      const latest = new Set(subscriptions.value.map((sub) => sub.requestId));
+      if (messages.every((message) => !latest.has(message.request_id)))
+        return null;
+      const scopes = new Set<MetricsScope>();
+      const transfers = new Set<string>();
+      const records = messages.map((message) => {
+        const sub = subscriptions.value.find(
+          (item) => item.scope === message.scope,
+        );
+        const binding = accepted.get(message.scope);
+        if (
+          !binding ||
+          !sub ||
+          binding.id !== message.subscription_id ||
+          binding.requestId !== message.request_id ||
+          sub.requestId !== message.request_id ||
+          sub.id !== ('id' in message ? message.id : undefined) ||
+          !validStreamId(message.transfer_id) ||
+          binding.recent.has(message.transfer_id) ||
+          scopes.has(message.scope) ||
+          transfers.has(message.transfer_id)
+        ) {
+          throw new Error('Mixed or obsolete metrics transfer');
+        }
+        scopes.add(message.scope);
+        transfers.add(message.transfer_id);
+        const ts = validateMetrics(message);
+        if (binding.lastTs !== undefined && ts <= binding.lastTs)
+          throw new Error('Non-increasing metrics timestamp');
+        return { message, ts, binding };
+      });
+      const previous = view.value;
+      const next = { ...previous };
+      for (const { message, ts } of records) {
+        switch (message.scope) {
+          case 'app': {
+            next.appSnapshot = message.data;
+            next.appSnapshotTs = ts;
+            break;
+          }
+          case 'channel': {
+            next.channelSnapshot = message.data;
+            next.channelSnapshotTs = ts;
+            break;
+          }
+          case 'device': {
+            next.rowsByDeviceId = new Map(
+              message.data.rows.map((row) => [row.device_id, row]),
+            );
+            break;
+          }
+          case 'global': {
+            applyGlobalSnapshot(next, ts, message.data);
+            break;
+          }
+        }
+        next.lastMessageTs = Math.max(next.lastMessageTs, ts);
+      }
+      if (!current()) return null;
+      view.value = next;
+      try {
+        await nextTick();
+      } catch (error) {
+        if (current()) view.value = previous;
+        throw error;
+      }
+      if (
+        !current() ||
+        view.value !== next ||
+        records.some(
+          ({ binding, message }) => accepted.get(message.scope) !== binding,
+        )
+      )
+        return null;
+      const receipts = records.map(({ message, binding, ts }) => {
+        binding.lastTs = ts;
+        binding.recent.add(message.transfer_id);
+        // The time watermark also rejects old snapshots after this replay window rolls.
+        if (binding.recent.size > 128) {
+          const oldest = binding.recent.values().next();
+          if (!oldest.done) binding.recent.delete(oldest.value);
+        }
+        return {
+          transfer_id: message.transfer_id,
+          part: 0,
+          state: 'applied' as const,
+        };
+      });
+      return {
+        receipts,
+        baseline: subscriptions.value.every(
+          (sub) => accepted.get(sub.scope)?.lastTs !== undefined,
+        ),
+      };
     },
   });
 
@@ -166,27 +308,43 @@ export function useMetricsWs(options?: {
     }
     subscriptions.value = next;
 
-    // Reset scope-specific state on (re)subscribe.
+    accepted.delete(scope);
+    const changed = { ...view.value };
     switch (scope) {
       case 'app': {
-        appSnapshot.value = null;
-
+        changed.appSnapshot = null;
+        changed.appSnapshotTs = 0;
         break;
       }
       case 'channel': {
-        channelSnapshot.value = null;
-
+        changed.channelSnapshot = null;
+        changed.channelSnapshotTs = 0;
         break;
       }
       case 'device': {
         subscribedChannelId.value = id;
-        rowsByDeviceId.value = new Map();
-
+        changed.rowsByDeviceId = new Map();
         break;
       }
-      // No default
+      case 'global': {
+        const {
+          appSnapshot,
+          appSnapshotTs,
+          channelSnapshot,
+          channelSnapshotTs,
+          rowsByDeviceId,
+        } = changed;
+        Object.assign(changed, emptyView(), {
+          appSnapshot,
+          appSnapshotTs,
+          channelSnapshot,
+          channelSnapshotTs,
+          rowsByDeviceId,
+        });
+        break;
+      }
     }
-
+    view.value = changed;
     const msg: MetricsSubscribeMessage = {
       type: 'subscribe',
       request_id: requestId,
@@ -217,27 +375,17 @@ export function useMetricsWs(options?: {
     subscribed.value = null;
     subscriptions.value = [];
     subscribedChannelId.value = undefined;
-    rowsByDeviceId.value = new Map();
+    accepted.clear();
+    view.value = emptyView();
     sendMessage({ type: 'unsubscribe', request_id: newRequestId() });
   }
 
-  let previousCounters:
-    | undefined
-    | {
-        at: number;
-        errors: bigint;
-        failed: bigint;
-        received: bigint;
-        routed: bigint;
-        sent: bigint;
-        succeeded: bigint;
-        timedOut: bigint;
-        total: bigint;
-      };
-
-  function applyGlobalSnapshot(ts: number, data: GatewayStatusSnapshot) {
-    snapshot.value = data;
-    lastMessageTs.value = ts;
+  function applyGlobalSnapshot(
+    next: MetricsView,
+    ts: number,
+    data: GatewayStatusSnapshot,
+  ) {
+    next.snapshot = data;
 
     const metrics = data.metrics;
     const collector = data.collector_metrics;
@@ -254,26 +402,26 @@ export function useMetricsWs(options?: {
       timedOut: BigInt(collector.timeout_collections),
       total: BigInt(collector.total_collections),
     };
-    const previous = previousCounters;
+    const previous = next.previousCounters;
     if (previous && ts > previous.at) {
       const seconds = Math.max(0.05, (ts - previous.at) / 1000);
-      networkTxBps.value = Math.max(
+      next.networkTxBps = Math.max(
         0,
         Number(counters.sent - previous.sent) / seconds,
       );
-      networkRxBps.value = Math.max(
+      next.networkRxBps = Math.max(
         0,
         Number(counters.received - previous.received) / seconds,
       );
-      collectorCyclesPerSec.value = Math.max(
+      next.collectorCyclesPerSec = Math.max(
         0,
         Number(counters.total - previous.total) / seconds,
       );
-      northwardRoutedPerSec.value = Math.max(
+      next.northwardRoutedPerSec = Math.max(
         0,
         Number(counters.routed - previous.routed) / seconds,
       );
-      northwardErrorsPerSec.value = Math.max(
+      next.northwardErrorsPerSec = Math.max(
         0,
         Number(counters.errors - previous.errors) / seconds,
       );
@@ -285,9 +433,9 @@ export function useMetricsWs(options?: {
         counters.timedOut -
         previous.timedOut;
       if (completed > 0n)
-        collectorSuccessRate.value = Number(succeeded) / Number(completed);
+        next.collectorSuccessRate = Number(succeeded) / Number(completed);
     }
-    previousCounters = counters;
+    next.previousCounters = counters;
 
     const cpu = Number(system.cpu_usage_percent);
     const mem = Number(system.memory_usage_percent);
@@ -295,105 +443,48 @@ export function useMetricsWs(options?: {
     const collectorMs = Number(collector.average_collection_time_ms);
 
     if (Number.isFinite(cpu)) {
-      trendCpu.value = pushPoint(
-        trendCpu.value,
+      next.trendCpu = pushPoint(
+        next.trendCpu,
         { ts, v: cpu },
         trendPoints,
         trendWindowMs,
       );
     }
     if (Number.isFinite(mem)) {
-      trendMem.value = pushPoint(
-        trendMem.value,
+      next.trendMem = pushPoint(
+        next.trendMem,
         { ts, v: mem },
         trendPoints,
         trendWindowMs,
       );
     }
     if (Number.isFinite(disk)) {
-      trendDisk.value = pushPoint(
-        trendDisk.value,
+      next.trendDisk = pushPoint(
+        next.trendDisk,
         { ts, v: disk },
         trendPoints,
         trendWindowMs,
       );
     }
-    trendTx.value = pushPoint(
-      trendTx.value,
-      { ts, v: networkTxBps.value / 1024 },
+    next.trendTx = pushPoint(
+      next.trendTx,
+      { ts, v: next.networkTxBps / 1024 },
       trendPoints,
       trendWindowMs,
     );
-    trendRx.value = pushPoint(
-      trendRx.value,
-      { ts, v: networkRxBps.value / 1024 },
+    next.trendRx = pushPoint(
+      next.trendRx,
+      { ts, v: next.networkRxBps / 1024 },
       trendPoints,
       trendWindowMs,
     );
     if (Number.isFinite(collectorMs)) {
-      trendCollectorMs.value = pushPoint(
-        trendCollectorMs.value,
+      next.trendCollectorMs = pushPoint(
+        next.trendCollectorMs,
         { ts, v: collectorMs },
         trendPoints,
         trendWindowMs,
       );
-    }
-  }
-
-  function applyDeviceRows(data: DeviceRowsPayload) {
-    // Each accepted snapshot replaces the complete row set.
-    // Rebuild the map to correctly reflect deletions/offlines.
-    const next = new Map<number, DeviceStatsSnapshot>();
-    for (const row of data.rows) next.set(row.device_id, row);
-    rowsByDeviceId.value = next;
-  }
-
-  function applyChannelSnapshot(ts: number, data: ChannelStatsSnapshot) {
-    channelSnapshot.value = data;
-    channelSnapshotTs.value = ts;
-    lastMessageTs.value = ts;
-  }
-
-  function applyAppSnapshot(ts: number, data: NorthwardAppStatsSnapshot) {
-    appSnapshot.value = data;
-    appSnapshotTs.value = ts;
-    lastMessageTs.value = ts;
-  }
-
-  function handleServerMessage(msg: MetricsServerMessage) {
-    switch (msg.type) {
-      case 'snapshot': {
-        if (
-          !subscriptions.value.some(
-            (sub) =>
-              sub.scope === msg.scope &&
-              sub.id === ('id' in msg ? msg.id : undefined) &&
-              sub.requestId === msg.request_id,
-          )
-        )
-          return;
-        const ts = Number(msg.ts);
-        if (!Number.isSafeInteger(ts)) return;
-        if (msg.scope === 'global') {
-          applyGlobalSnapshot(ts, msg.data);
-          return;
-        }
-        if (msg.scope === 'channel') {
-          applyChannelSnapshot(ts, msg.data);
-          return;
-        }
-        if (msg.scope === 'app') {
-          applyAppSnapshot(ts, msg.data);
-          return;
-        }
-        if (msg.scope === 'device') {
-          applyDeviceRows(msg.data);
-        }
-        break;
-      }
-      case 'error':
-      case 'pong':
-      case 'subscribed':
     }
   }
 
@@ -437,29 +528,29 @@ export function useMetricsWs(options?: {
     unsubscribe,
 
     // global snapshot + derived metrics
-    snapshot,
-    lastMessageTs,
-    channelSnapshot,
-    appSnapshot,
-    channelSnapshotTs,
-    appSnapshotTs,
-    networkTxBps,
-    networkRxBps,
-    collectorCyclesPerSec,
-    collectorSuccessRate,
-    northwardRoutedPerSec,
-    northwardErrorsPerSec,
+    snapshot: computed(() => view.value.snapshot),
+    lastMessageTs: computed(() => view.value.lastMessageTs),
+    channelSnapshot: computed(() => view.value.channelSnapshot),
+    appSnapshot: computed(() => view.value.appSnapshot),
+    channelSnapshotTs: computed(() => view.value.channelSnapshotTs),
+    appSnapshotTs: computed(() => view.value.appSnapshotTs),
+    networkTxBps: computed(() => view.value.networkTxBps),
+    networkRxBps: computed(() => view.value.networkRxBps),
+    collectorCyclesPerSec: computed(() => view.value.collectorCyclesPerSec),
+    collectorSuccessRate: computed(() => view.value.collectorSuccessRate),
+    northwardRoutedPerSec: computed(() => view.value.northwardRoutedPerSec),
+    northwardErrorsPerSec: computed(() => view.value.northwardErrorsPerSec),
 
     // trends
-    trendCpu,
-    trendMem,
-    trendDisk,
-    trendTx,
-    trendRx,
-    trendCollectorMs,
+    trendCpu: computed(() => view.value.trendCpu),
+    trendMem: computed(() => view.value.trendMem),
+    trendDisk: computed(() => view.value.trendDisk),
+    trendTx: computed(() => view.value.trendTx),
+    trendRx: computed(() => view.value.trendRx),
+    trendCollectorMs: computed(() => view.value.trendCollectorMs),
 
     // device rows
     subscribedChannelId,
-    rowsByDeviceId,
+    rowsByDeviceId: computed(() => view.value.rowsByDeviceId),
   };
 }

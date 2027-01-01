@@ -1,11 +1,85 @@
-import type { GooseSourceRequest } from '#/api/core/engineering';
+import type {
+  EngineeringStatus,
+  GooseSourceRequest,
+} from '#/api/core/engineering';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   describeFailure,
+  engineeringServiceAlert,
   validNamespaceBasis,
 } from '#/views/southward/commissioning/iec61850/engineering-evidence';
+
+vi.mock('@vben/locales', () => ({
+  $t: (key: string, values?: { operations: string }) =>
+    [key.split('.').at(-1), values?.operations].filter(Boolean).join(' '),
+}));
+
+describe('engineering service availability', () => {
+  const ready: EngineeringStatus = {
+    documentImportAvailable: true,
+    gooseSourcePlanAvailable: true,
+    maxBrowseBytes: 262_144,
+    maxInputBytes: 16_777_216,
+    maxJobs: 2,
+    maxMappingBytes: 262_144,
+    maxMappingPoints: 10,
+    maxPageNodes: 64,
+    maxSourceBytes: 262_144,
+    maxSourceWork: 100,
+    mmsCaptureAvailable: true,
+    nsdImportAvailable: true,
+    sclImportAvailable: true,
+    storeAvailable: true,
+    unavailableReason: null,
+  };
+  const failed = {
+    ...ready,
+    gooseSourcePlanAvailable: false,
+    nsdImportAvailable: false,
+    sclImportAvailable: false,
+    unavailableReason: 'XSD worker heap',
+  };
+
+  it('keeps the actual validator cause and identifies working services until recovery', () => {
+    expect(engineeringServiceAlert(null)).toBeUndefined();
+    expect(engineeringServiceAlert(failed)).toEqual({
+      description: failed.unavailableReason,
+      message:
+        'validatorUnavailable sclImport / nsdImport / goosePlan otherServicesAvailable',
+      type: 'warning',
+    });
+    expect(engineeringServiceAlert(ready)).toBeUndefined();
+  });
+
+  it('reports a storage outage separately and never promises disabled operations', () => {
+    expect(
+      engineeringServiceAlert({
+        ...failed,
+        documentImportAvailable: false,
+        mmsCaptureAvailable: false,
+        storeAvailable: false,
+        unavailableReason: 'asset directory locked',
+      }),
+    ).toEqual({
+      description: 'asset directory locked',
+      message: 'unavailable',
+      type: 'error',
+    });
+    expect(
+      engineeringServiceAlert({
+        ...ready,
+        mmsCaptureAvailable: false,
+        nsdImportAvailable: false,
+      }),
+    ).toEqual({
+      description: undefined,
+      message: 'validatorUnavailable nsdImport',
+      type: 'warning',
+    });
+  });
+});
 
 const digest = (value: string) => value.repeat(64);
 type Selection = {

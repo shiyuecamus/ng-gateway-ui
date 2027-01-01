@@ -9,6 +9,7 @@ export type JsonValue =
   | {
       [k: string]: JsonValue | undefined;
     };
+export type NumericBound = number | string;
 export type DataTypeCode =
   | 0
   | 1
@@ -163,11 +164,11 @@ export interface ActionParameter {
   /**
    * Optional upper bound.
    */
-  max_value: null | number;
+  max_value: null | NumericBound;
   /**
    * Optional lower bound.
    */
-  min_value: null | number;
+  min_value: null | NumericBound;
   /**
    * Parameter display name.
    */

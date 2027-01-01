@@ -13,6 +13,7 @@ import type { CommissioningEditRequest } from '#/api/generated/commissioning-edi
 import type { CommissioningEditView } from '#/api/generated/commissioning-edit-view';
 
 import { requestClient } from '#/api/request';
+import { readExactResponse, stringifyExact } from '#/shared/scalar';
 
 import { actionForm } from './action-configuration';
 
@@ -30,21 +31,33 @@ export async function fetchActionPage(
   params: ActionPageRequest,
   signal?: AbortSignal,
 ) {
-  return requestClient.get<ActionPageView>(ActionApi.page, { params, signal });
+  return requestClient.get<ActionPageView>(ActionApi.page, {
+    params,
+    signal,
+    transformResponse: readExactResponse,
+  });
 }
 
 export async function reviewCreateAction(
   params: CommissioningEditRequest,
   data: ActionCreateRequest,
 ) {
-  return requestClient.post<ActionCreateView>(ActionApi.base, data, { params });
+  return requestClient.post<ActionCreateView>(
+    ActionApi.base,
+    stringifyExact(data),
+    { params, headers: { 'Content-Type': 'application/json' } },
+  );
 }
 
 export async function reviewUpdateAction(
   params: CommissioningEditRequest,
   data: ActionUpdateRequest,
 ) {
-  return requestClient.put<ActionUpdateView>(ActionApi.base, data, { params });
+  return requestClient.put<ActionUpdateView>(
+    ActionApi.base,
+    stringifyExact(data),
+    { params, headers: { 'Content-Type': 'application/json' } },
+  );
 }
 
 export async function reviewDeleteAction(
@@ -60,6 +73,7 @@ export async function getActionById(id: IdType, signal?: AbortSignal) {
   return actionForm(
     await requestClient.get<ActionDetailView>(ActionApi.getById(id), {
       signal,
+      transformResponse: readExactResponse,
     }),
   );
 }
@@ -70,7 +84,7 @@ export async function fetchActionsByDevice(
 ) {
   const actions = await requestClient.get<ActionListView>(
     ActionApi.byDevice(deviceId),
-    { params },
+    { params, transformResponse: readExactResponse },
   );
   return actions.map((record) => actionForm(record));
 }

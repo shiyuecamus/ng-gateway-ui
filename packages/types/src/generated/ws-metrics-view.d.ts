@@ -17,6 +17,7 @@ export type WsMetricsView =
        * Affected scope, absent when all selections are removed.
        */
       scope: MetricsScope | null;
+      subscription_id: string;
       type: 'subscribed';
     }
   | {
@@ -30,6 +31,11 @@ export type WsMetricsView =
        */
       request_id: string;
       scope: 'app';
+      subscription_id: string;
+      /**
+       * One independent, fully applied snapshot per transfer.
+       */
+      transfer_id: string;
       /**
        * Gateway observation time as Unix milliseconds.
        */
@@ -47,6 +53,11 @@ export type WsMetricsView =
        */
       request_id: string;
       scope: 'channel';
+      subscription_id: string;
+      /**
+       * One independent, fully applied snapshot per transfer.
+       */
+      transfer_id: string;
       /**
        * Gateway observation time as Unix milliseconds.
        */
@@ -64,6 +75,11 @@ export type WsMetricsView =
        */
       request_id: string;
       scope: 'device';
+      subscription_id: string;
+      /**
+       * One independent, fully applied snapshot per transfer.
+       */
+      transfer_id: string;
       /**
        * Gateway observation time as Unix milliseconds.
        */
@@ -77,6 +93,11 @@ export type WsMetricsView =
        */
       request_id: string;
       scope: 'global';
+      subscription_id: string;
+      /**
+       * One independent, fully applied snapshot per transfer.
+       */
+      transfer_id: string;
       /**
        * Gateway observation time as Unix milliseconds.
        */

@@ -11,7 +11,19 @@ import { z } from '@vben/common-ui';
 import { $t } from '@vben/locales';
 import { DataType } from '@vben/types';
 
-import { isCanonicalWideInteger } from './wide-integer';
+import {
+  isCanonicalBinary,
+  isCanonicalWideInteger,
+  isNumberToken,
+  isNumericKind,
+  isWideInteger,
+  numericInput,
+  numericText,
+  parseExactJson,
+  stringifyExact,
+  usesDecimalText,
+  withinRange,
+} from '#/shared/scalar';
 
 type Signature = Extract<
   ActionInfo['target'],
@@ -47,7 +59,7 @@ function layout(field: Operand) {
 function methodFields(signature: Signature): Operand[] {
   const types = new Map(signature.types.map((item) => [item.type_id, item]));
   const defaults = new Map(
-    signature.defaults.map((item) => [item.name, JSON.stringify(item.value)]),
+    signature.defaults.map((item) => [item.name, stringifyExact(item.value)]),
   );
   let remaining = 128;
   function expand(
@@ -105,8 +117,8 @@ export interface Operand {
   rank: number;
   dimensions?: readonly number[];
   method: boolean;
-  maximum?: number;
-  minimum?: number;
+  maximum?: number | string;
+  minimum?: number | string;
 }
 
 export type IntentRequest = Omit<ControlSubmitRequest, 'idempotency_key'>;
@@ -144,30 +156,6 @@ export function fieldName(position: number) {
   return `argument_${position}`;
 }
 
-const exact = new Set<number>([
-  DataType.Int64,
-  DataType.Int128,
-  DataType.UInt64,
-]);
-const scalarNumber = new Set<number>([
-  DataType.Float32,
-  DataType.Float64,
-  DataType.Int8,
-  DataType.Int16,
-  DataType.Int32,
-  DataType.UInt8,
-  DataType.UInt16,
-  DataType.UInt32,
-]);
-const ranges = new Map<number, [number, number]>([
-  [DataType.Int8, [-128, 127]],
-  [DataType.Int16, [-32_768, 32_767]],
-  [DataType.Int32, [-2_147_483_648, 2_147_483_647]],
-  [DataType.UInt8, [0, 255]],
-  [DataType.UInt16, [0, 65_535]],
-  [DataType.UInt32, [0, 4_294_967_295]],
-]);
-
 function structured(operand: Operand) {
   return operand.rank !== -1 || operand.type === null;
 }
@@ -176,10 +164,13 @@ export function initialValues(fields: Operand[]): Record<string, unknown> {
   const entries: [string, unknown][] = [['timeout_ms', 5000]];
   for (const [index, field] of fields.entries()) {
     if (field.initial === undefined) continue;
-    entries.push([
-      fieldName(index),
-      field.type === DataType.Boolean ? String(field.initial) : field.initial,
-    ]);
+    let initial: unknown = field.initial;
+    if (field.type === DataType.Boolean) {
+      initial = String(field.initial);
+    } else if (field.type !== null && isNumericKind(field.type)) {
+      initial = numericText(field.initial);
+    }
+    entries.push([fieldName(index), initial]);
   }
   return Object.fromEntries(entries);
 }
@@ -254,11 +245,14 @@ export function operationSchema(fields: Operand[]): FormSchema[] {
           ],
         },
       });
-    } else if (code !== null && exact.has(code)) {
+    } else if (
+      code !== null &&
+      (field.method ? isWideInteger(code) : usesDecimalText(code))
+    ) {
       const integer = z
         .string()
         .refine(
-          (value) => isCanonicalWideInteger(value, code),
+          (value) => withinRange(code, field.minimum, field.maximum, value),
           $t('page.deviceOperations.exactInteger'),
         );
       result.push({
@@ -267,26 +261,28 @@ export function operationSchema(fields: Operand[]): FormSchema[] {
         componentProps: { maxlength: code === DataType.Int128 ? 40 : 20 },
         rules: field.required ? integer : integer.optional(),
       });
-    } else if (
-      code !== null &&
-      (scalarNumber.has(code) || (!field.method && code === DataType.Timestamp))
-    ) {
-      const bounds = ranges.get(code);
+    } else if (code !== null && isNumericKind(code)) {
+      const numeric = z
+        .string()
+        .refine(
+          (value) => withinRange(code, field.minimum, field.maximum, value),
+          $t('page.deviceOperations.invalid', { name: field.name }),
+        );
       result.push({
         ...props,
-        component: 'InputNumber',
-        componentProps: {
-          min: field.minimum ?? bounds?.[0],
-          max: field.maximum ?? bounds?.[1],
-          step: bounds || code === DataType.Timestamp ? 1 : 0.01,
-          class: 'w-full',
-        },
+        component: 'Input',
+        componentProps: { autocomplete: 'off', class: 'w-full' },
+        rules: field.required ? numeric : numeric.optional(),
       });
     } else {
       const nullable =
         field.method && (code === DataType.Binary || code === DataType.String);
       let placeholder: string | undefined;
-      if (nullable) placeholder = $t('page.deviceOperations.nullable');
+      if (code === DataType.Binary) {
+        placeholder = field.method
+          ? $t('page.deviceOperations.nullableBinary')
+          : $t('page.deviceOperations.binary');
+      } else if (nullable) placeholder = $t('page.deviceOperations.nullable');
       else if (code === DataType.Timestamp)
         placeholder = '2026-01-01T00:00:00.000Z';
       result.push({
@@ -298,20 +294,6 @@ export function operationSchema(fields: Operand[]): FormSchema[] {
     }
   }
   return result;
-}
-
-/** Reject unsafe numeric literals before JSON can silently round them on submission. */
-function checkedJson(text: string): JsonValue {
-  return JSON.parse(text, (_key, value: unknown) => {
-    if (
-      typeof value === 'number' &&
-      (!Number.isFinite(value) ||
-        (Number.isInteger(value) && !Number.isSafeInteger(value)))
-    ) {
-      throw new RangeError($t('page.deviceOperations.exactInteger'));
-    }
-    return value;
-  }) as JsonValue;
 }
 
 /** Check matrix shape without allocating nested arrays or coercing wide integers. */
@@ -327,6 +309,7 @@ function validateShape(field: Operand, input: JsonValue) {
   } else if (
     input !== null &&
     typeof input === 'object' &&
+    !isNumberToken(input) &&
     !(
       shape?.kind === 'structure' &&
       (field.rank === -1 ||
@@ -379,6 +362,7 @@ function validateShape(field: Operand, input: JsonValue) {
         record === null ||
         typeof record !== 'object' ||
         Array.isArray(record) ||
+        isNumberToken(record) ||
         Object.keys(record).some((key) => !members.has(key))
       )
         throw invalid();
@@ -398,32 +382,29 @@ function validateShape(field: Operand, input: JsonValue) {
   }
   const kind = field.type;
   if (kind === null) throw invalid();
-  const range = ranges.get(kind);
   for (const value of elements) {
     if (
       shape?.kind === 'enumeration' &&
       !shape.literals.some((item) => item.value === value)
     )
       throw invalid();
+    if (kind === DataType.Binary && value !== null && !isCanonicalBinary(value))
+      throw invalid();
     if (field.maxLength && typeof value === 'string') {
       const length =
-        kind === DataType.Binary ? atob(value).length : [...value].length;
+        kind === DataType.Binary ? value.length / 2 : [...value].length;
       if (length > field.maxLength) throw invalid();
     }
-    if (exact.has(kind)) {
+    if (isWideInteger(kind)) {
       if (!isCanonicalWideInteger(value, kind)) throw invalid();
-    } else if (range) {
-      if (
-        typeof value !== 'number' ||
-        !Number.isSafeInteger(value) ||
-        value < range[0] ||
-        value > range[1]
-      )
-        throw invalid();
     } else if (kind === DataType.Boolean) {
       if (typeof value !== 'boolean') throw invalid();
-    } else if (scalarNumber.has(kind)) {
-      if (typeof value !== 'number' || !Number.isFinite(value)) throw invalid();
+    } else if (isNumericKind(kind)) {
+      if (
+        (typeof value !== 'number' && !isNumberToken(value)) ||
+        numericInput(kind, value) === undefined
+      )
+        throw invalid();
     } else if (kind === DataType.Timestamp) {
       if (typeof value !== 'string') throw invalid();
     } else if (value !== null && typeof value !== 'string') throw invalid();
@@ -437,7 +418,7 @@ function decode(field: Operand, raw: unknown): JsonValue {
     if (typeof raw !== 'string') throw invalid();
     let input: JsonValue;
     try {
-      input = checkedJson(raw);
+      input = parseExactJson(raw) as JsonValue;
     } catch {
       throw invalid();
     }
@@ -449,27 +430,22 @@ function decode(field: Operand, raw: unknown): JsonValue {
     if (raw === false || raw === 'false') return false;
     throw invalid();
   }
-  if (field.type !== null && exact.has(field.type)) {
-    if (!isCanonicalWideInteger(raw, field.type)) throw invalid();
-    return String(raw);
-  }
   if (
     field.type !== null &&
-    (scalarNumber.has(field.type) ||
-      (!field.method && field.type === DataType.Timestamp))
+    (field.method ? isWideInteger(field.type) : usesDecimalText(field.type))
   ) {
-    const bounds = ranges.get(field.type);
+    if (!withinRange(field.type, field.minimum, field.maximum, raw))
+      throw invalid();
+    return String(raw);
+  }
+  if (field.type !== null && isNumericKind(field.type)) {
+    const value = numericInput(field.type, raw);
     if (
-      typeof raw !== 'number' ||
-      !Number.isFinite(raw) ||
-      ((bounds || field.type === DataType.Timestamp) &&
-        !Number.isSafeInteger(raw)) ||
-      (bounds && (raw < bounds[0] || raw > bounds[1])) ||
-      (field.minimum !== undefined && raw < field.minimum) ||
-      (field.maximum !== undefined && raw > field.maximum)
+      value === undefined ||
+      !withinRange(field.type, field.minimum, field.maximum, value)
     )
       throw invalid();
-    return raw;
+    return value;
   }
   if (typeof raw !== 'string') throw invalid();
   if (
@@ -478,13 +454,15 @@ function decode(field: Operand, raw: unknown): JsonValue {
   ) {
     let value: JsonValue;
     try {
-      value = checkedJson(raw);
+      value = parseExactJson(raw) as JsonValue;
     } catch {
       throw invalid();
     }
     if (value !== null && typeof value !== 'string') throw invalid();
     return value;
   }
+  if (field.type === DataType.Binary && !isCanonicalBinary(raw))
+    throw invalid();
   return raw;
 }
 

@@ -77,5 +77,10 @@ export async function openIecDraft(
   if (channel) await page.getByTestId('step-engineering').click();
   const editor = page.getByTestId('iec-engineering');
   await expect(editor).toBeVisible();
+  // An uploader remains in the DOM while the service status is pending.
+  // Require keyboard activation before a test can choose a local file.
+  await expect(
+    editor.getByRole('button', { name: '上传工程文件', exact: true }),
+  ).toHaveJSProperty('tabIndex', 0);
   return editor;
 }

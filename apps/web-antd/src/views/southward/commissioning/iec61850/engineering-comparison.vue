@@ -40,6 +40,7 @@ import {
   describeAccess,
   describeFailure,
   engineeringLabelKey,
+  engineeringServiceAlert,
 } from './engineering-evidence';
 
 defineOptions({ name: 'Iec61850ComparisonModal' });
@@ -55,6 +56,7 @@ const outcomes: ComparisonStatus[] = [
 const key = 'page.southward.channel.engineering.comparison';
 const formId = useId();
 const status = ref<EngineeringStatus | null>(null);
+const serviceAlert = computed(() => engineeringServiceAlert(status.value));
 const digests = ref<Record<Role, string>>({ declaration: '', observation: '' });
 const previews = ref<Record<Role, AssetPreview | null>>({
   declaration: null,
@@ -292,13 +294,10 @@ async function loadDomains(role: Role) {
   }
 }
 async function importDeclaration(file: File) {
-  if (
-    !status.value?.sclImportAvailable ||
-    file.size === 0 ||
-    file.size > status.value.maxInputBytes
-  ) {
+  if (!status.value?.sclImportAvailable) return false;
+  if (file.size === 0 || file.size > status.value.maxInputBytes) {
     error.value = $t(`${key}.sizeRejected`, {
-      bytes: status.value?.maxInputBytes ?? 0,
+      bytes: status.value.maxInputBytes,
     });
     return false;
   }
@@ -513,6 +512,7 @@ function outcomeColor(value: ComparisonStatus) {
   <Modal :title="$t(`${key}.title`)">
     <div class="space-y-4">
       <Alert type="info" show-icon :message="$t(`${key}.scopeNotice`)" />
+      <Alert v-if="serviceAlert" v-bind="serviceAlert" show-icon />
       <Alert v-if="error" type="error" show-icon :message="error" />
       <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
         <Card

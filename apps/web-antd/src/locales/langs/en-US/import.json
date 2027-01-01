@@ -1,8 +1,9 @@
 {
   "preview": {
     "total": "Total",
-    "valid": "Valid",
-    "invalid": "Invalid",
+    "scope": "This preview checks the worksheet structure and fields. The next step checks the driver, device configuration and impact. Changes are saved only after you confirm.",
+    "valid": "Passed field checks",
+    "invalid": "Failed field checks",
     "warn": "Warn",
     "errorRow": "Row",
     "errorField": "Field",

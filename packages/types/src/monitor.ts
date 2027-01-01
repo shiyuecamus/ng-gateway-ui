@@ -1,58 +1,31 @@
-import type { WsMonitorRequest } from './generated/ws-monitor-request';
-import type { WsMonitorView } from './generated/ws-monitor-view';
-import type {
-  GatewayWsConnectionStatus,
-  WsErrorMessage,
-  WsPingMessage,
-  WsPongMessage,
-} from './ws';
+import type { MonitorSample, MonitorScope } from './generated/ws-monitor-view';
 
-type MonitorSnapshot = Extract<WsMonitorView, { type: 'snapshot' }>;
-
-export type MonitorPointEntry = NonNullable<
-  MonitorSnapshot['telemetry'][string]
->;
-
-export type MonitorSourceType = 'attributes' | 'telemetry';
-
-export type MonitorAttributeScope = 'client' | 'server' | 'shared';
-
-export interface MonitorUpdateHint {
-  deviceId: number;
-  dataType: MonitorSourceType;
-  /** For attributes only */
-  scope?: MonitorAttributeScope;
-  /** Keys included in this update window */
-  keys: string[];
-  /** Keys removed in this delta or replaced snapshot */
-  removedKeys?: string[];
-  /** True when a complete snapshot replaced the device key set */
-  fullReplace?: boolean;
-}
+type MonitorSourceType = 'attributes' | 'telemetry';
 
 /**
  * Single row in realtime monitor table.
  */
 export interface MonitorRow {
-  /** Unique row id: `${deviceId}-${sourceType}-${key}` */
+  /** Unique row id `${deviceId}-${sourceType}-${key}` */
   id: string;
   deviceId: number;
   deviceName: string;
   key: string;
   value: unknown;
   valueType?: null | number;
-  sourceQuality?: MonitorPointEntry['source_quality']['validity'];
-  sourceFacts?: MonitorPointEntry['source_quality'];
-  timeFacts?: MonitorPointEntry['time_quality'];
+  sourceQuality?: MonitorSample['source_quality']['validity'];
+  sourceFacts?: MonitorSample['source_quality'];
+  timeFacts?: MonitorSample['time_quality'];
   sourceMode?: 'normal' | 'test' | 'unknown';
   timeValidity?: 'good' | 'invalid' | 'questionable' | 'unknown';
-  freshness?: MonitorPointEntry['freshness'];
+  freshness?: MonitorSample['freshness'];
+  updateKind?: MonitorSample['update_kind'];
   sourceTime?: null | string;
-  sourceTimeStatus?: MonitorPointEntry['source_time_status'];
+  sourceTimeStatus?: MonitorSample['source_time_status'];
   receivedTime?: null | string;
-  protocolTime?: MonitorPointEntry['protocol_time'];
+  protocolTime?: MonitorSample['protocol_time'];
   stateChangedAt?: string;
-  dataTime?: MonitorPointEntry['data_time'];
+  dataTime?: MonitorSample['data_time'];
   sourceType: MonitorSourceType;
   /**
    * Attribute scope for attributes rows.
@@ -73,18 +46,16 @@ export interface MonitorDeviceSnapshot {
   channelId: number;
   activationGeneration: string;
   version: string;
-  telemetry: MonitorSnapshot['telemetry'];
-  clientAttributes: MonitorSnapshot['attributes']['client'];
-  sharedAttributes: MonitorSnapshot['attributes']['shared'];
-  serverAttributes: MonitorSnapshot['attributes']['server'];
-  lastUpdate: string;
+  pages: ReadonlyMap<number, ReadonlyMap<number, MonitorEntry>>;
+  count: number;
+  /** Selected entries backed by an actual acquisition, including bad or null values. */
+  observedCount: number;
+  retainedBytes: number;
+  lastUpdate: null | string;
+  transferId: string;
 }
-
-export type MonitorConnectionStatus = GatewayWsConnectionStatus;
-
-export type MonitorClientMessage = WsMonitorRequest | WsPingMessage;
-
-export type MonitorServerMessage =
-  | WsErrorMessage
-  | WsMonitorView
-  | WsPongMessage;
+export interface MonitorEntry {
+  scope: MonitorScope;
+  sample: MonitorSample;
+  bytes: number;
+}

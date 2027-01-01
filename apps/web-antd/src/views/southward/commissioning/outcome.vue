@@ -58,7 +58,8 @@ watch(
     if (
       snapshot.channels.some(
         (row) =>
-          same(row) && ['activating', 'pending'].includes(row.state ?? ''),
+          same(row) &&
+          ['activating', 'confirming', 'pending'].includes(row.state ?? ''),
       )
     ) {
       const timeout = setTimeout(() => {
@@ -70,7 +71,8 @@ watch(
       });
     }
     for (const row of snapshot.channels) {
-      if (!same(row) || row.state !== 'failed') continue;
+      if (!same(row) || (row.state !== 'failed' && row.state !== 'blocked'))
+        continue;
       try {
         const target = await getChannelById(row.channel_id, controller.signal);
         if (controller.signal.aborted) return;
@@ -93,7 +95,11 @@ async function retry(row: ChannelOutcome) {
   if (!id || !allowed.value.has(row.channel_id) || !same(row)) return;
   await run(async () => {
     try {
-      await activateChannel(row.channel_id, row.target_revision);
+      await activateChannel(
+        row.channel_id,
+        row.target_revision,
+        row.state === 'blocked' ? 'confirm' : 'reconnect',
+      );
     } finally {
       await reloadResult(id);
     }
@@ -148,7 +154,7 @@ function lookup() {
             :color="
               applied(row)
                 ? 'green'
-                : state(row) === 'failed'
+                : ['blocked', 'failed'].includes(state(row))
                   ? 'red'
                   : 'default'
             "
@@ -173,7 +179,7 @@ function lookup() {
         <Alert
           v-if="!applied(row)"
           show-icon
-          :type="state(row) === 'failed' ? 'error' : 'info'"
+          :type="['blocked', 'failed'].includes(state(row)) ? 'error' : 'info'"
           :message="tr(`stateHelp.${state(row)}`)"
           :description="row.diagnostic ?? undefined"
           class="mb-4"
@@ -182,14 +188,21 @@ function lookup() {
             <Popconfirm
               v-if="allowed.has(row.channel_id)"
               :title="
-                tr('activationConfirm', {
-                  id: row.channel_id,
-                  revision: row.target_revision,
-                })
+                tr(
+                  row.state === 'blocked'
+                    ? 'retryConfirmation'
+                    : 'activationConfirm',
+                  {
+                    id: row.channel_id,
+                    revision: row.target_revision,
+                  },
+                )
               "
               @confirm="retry(row)"
             >
-              <Button :disabled="busy" danger>{{ tr('activate') }}</Button>
+              <Button :disabled="busy" danger>
+                {{ tr(row.state === 'blocked' ? 'confirmOnly' : 'activate') }}
+              </Button>
             </Popconfirm>
           </template>
         </Alert>

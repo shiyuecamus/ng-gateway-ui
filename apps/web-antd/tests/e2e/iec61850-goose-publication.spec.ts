@@ -26,6 +26,22 @@ const fixtures = resolve(
   import.meta.dirname,
   '../../../../../ng-gateway-protocols/iec61850/tests/fixtures/goose-engineering',
 );
+
+// The fixture is idle while the browser edits and commits the worksheet.
+// Keep its independent readback off the old HTTP connection without replaying a write.
+test.use({
+  request: async ({ playwright }, use) => {
+    const client = await playwright.request.newContext({
+      extraHTTPHeaders: { Connection: 'close' },
+    });
+    try {
+      await use(client);
+    } finally {
+      await client.dispose();
+    }
+  },
+});
+
 const scenarios = [
   {
     mode: 'complete',

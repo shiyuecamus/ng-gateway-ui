@@ -5,11 +5,13 @@ import type { ActionGridRow } from '../schemas/table-columns';
 
 import type { OnActionClickParams, VxeGridProps } from '#/adapter/vxe-table';
 import type { ActionInfo } from '#/api/core/action-configuration';
+import type { DynamicSchemas } from '#/shared/dynamic-schema';
 
-import { nextTick } from 'vue';
+import { nextTick, ref } from 'vue';
 
 import { Page, useVbenDrawer, useVbenModal } from '@vben/common-ui';
 import { FormOpenType } from '@vben/constants';
+import { useRequestHandler } from '@vben/hooks';
 import { $t } from '@vben/locales';
 
 import { Button, message } from 'ant-design-vue';
@@ -26,6 +28,7 @@ import {
 } from '#/api/core/action';
 import { actionCreateRequest } from '#/api/core/action-configuration';
 import { importActionPreview, reviewImportAction } from '#/api/core/device';
+import { fetchDriverSchemasById } from '#/api/core/driver';
 
 import { tr } from '../../../commissioning/workspace';
 import { actionSearchFormSchema } from '../schemas/search-form';
@@ -36,6 +39,9 @@ import { useGridEdits } from './edits';
 defineOptions({ name: 'ActionManager' });
 
 const edit = useGridEdits();
+const { handleRequest } = useRequestHandler();
+const restriction = ref<DynamicSchemas['control_restriction'] | null>(null);
+let generation = 0;
 
 const [FormDrawer, formDrawerApi] = useVbenDrawer({
   connectedComponent: ActionForm,
@@ -49,12 +55,25 @@ const [Modal, modalApi] = useVbenModal({
     modalApi.close();
   },
   onOpenChange: async (isOpen: boolean) => {
+    const cycle = ++generation;
+    restriction.value = null;
     if (!isOpen) {
       edit.clear();
       return;
     }
     await nextTick();
-    await gridApi.query();
+    if (cycle !== generation) return;
+    const { driverId } = modalApi.getData<{ driverId: IdType }>();
+    await Promise.all([
+      gridApi.query(),
+      handleRequest(
+        () => fetchDriverSchemasById(driverId),
+        (schemas: DynamicSchemas) => {
+          if (generation === cycle)
+            restriction.value = schemas.control_restriction;
+        },
+      ),
+    ]);
   },
 });
 
@@ -292,8 +311,18 @@ function selectWorkbook() {
     <Page auto-content-height>
       <Grid>
         <template #toolbar-tools>
+          <span v-if="restriction" role="status">
+            {{
+              $t(
+                restriction === 'read_only'
+                  ? 'page.southward.action.readOnly'
+                  : 'page.southward.action.pointsOnly',
+              )
+            }}
+          </span>
           <Button
             data-testid="import-action-list"
+            :disabled="restriction !== undefined"
             :loading="edit.importing.value"
             :aria-label="$t('page.southward.action.importTitle')"
             @click="selectWorkbook"
@@ -303,7 +332,12 @@ function selectWorkbook() {
           </Button>
         </template>
         <template #toolbar-actions>
-          <Button class="mr-2" type="primary" @click="handleCreate">
+          <Button
+            class="mr-2"
+            type="primary"
+            :disabled="restriction !== undefined"
+            @click="handleCreate"
+          >
             <span>{{
               `${$t('common.createWithName', { name: $t('page.southward.action.title') })}`
             }}</span>

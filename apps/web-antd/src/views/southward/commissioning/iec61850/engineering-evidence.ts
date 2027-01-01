@@ -1,6 +1,7 @@
 import type { MmsAlternateAccess } from '#/api/core/capability';
 import type {
   BrowseAlternateAccess,
+  EngineeringStatus,
   GooseSourceRequest,
 } from '#/api/core/engineering';
 
@@ -10,6 +11,37 @@ import { kebabToCamelCase } from '@vben/utils';
 export type EngineeringDiagnostic =
   | string
   | { key: string; values?: Record<string, number | string> };
+
+/** Keep storage failures distinct from a partial loss of validation services. */
+export function engineeringServiceAlert(status: EngineeringStatus | null) {
+  if (!status) return;
+  const key = 'page.southward.channel.engineering';
+  const description = status.unavailableReason?.trim() || undefined;
+  if (!status.storeAvailable) {
+    return {
+      description,
+      message: $t(`${key}.unavailable`),
+      type: 'error' as const,
+    };
+  }
+
+  const affected: string[] = [];
+  if (!status.sclImportAvailable) affected.push($t(`${key}.sclImport`));
+  if (!status.nsdImportAvailable) affected.push($t(`${key}.nsdImport`));
+  if (!status.gooseSourcePlanAvailable) affected.push($t(`${key}.goosePlan`));
+  if (affected.length === 0) return;
+  const impact = $t(`${key}.validatorUnavailable`, {
+    operations: affected.join(' / '),
+  });
+  return {
+    description,
+    message:
+      status.documentImportAvailable && status.mmsCaptureAvailable
+        ? `${impact} ${$t(`${key}.otherServicesAvailable`)}`
+        : impact,
+    type: 'warning' as const,
+  };
+}
 
 /** Keep the key for a local validation error until rendering. */
 export class EngineeringValidationError extends Error {

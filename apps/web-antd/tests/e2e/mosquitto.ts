@@ -149,7 +149,12 @@ export class Mosquitto {
   async gatewayRpc(
     id: number,
     device: string,
-    params: { idempotencyKey: string; pointKey: string; value: boolean },
+    params: {
+      idempotencyKey: string;
+      issuedAt: string;
+      pointKey: string;
+      value: 1 | 'true' | boolean;
+    },
   ) {
     if (this.purpose !== 'gateway-rpc')
       throw new Error('Unexpected gateway request');

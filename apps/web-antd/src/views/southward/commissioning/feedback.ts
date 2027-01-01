@@ -7,6 +7,7 @@ export interface EditRule {
   kind: 'argument' | 'constant' | 'written';
   argument: string;
   literal: string;
+  basis: 'complete_read' | 'source_good';
   changed: boolean;
   stable: number;
   timeout: number;
@@ -27,6 +28,7 @@ export function rule(action: boolean, raw?: unknown): EditRule {
         : fallback,
     argument: typeof source.key === 'string' ? source.key : '',
     literal: source.value === undefined ? '' : JSON.stringify(source.value),
+    basis: data.basis === 'complete_read' ? 'complete_read' : 'source_good',
     changed: data.require_change !== false,
     stable: typeof data.stable_ms === 'number' ? data.stable_ms : 0,
     timeout: typeof data.timeout_ms === 'number' ? data.timeout_ms : 5000,
@@ -78,6 +80,7 @@ export function feedback(rules: EditRule[]): JsonValue[] {
     return {
       point_key: key,
       expected: expectation(row),
+      basis: row.basis,
       require_change: row.changed,
       stable_ms: row.stable,
       timeout_ms: row.timeout,

@@ -13,12 +13,18 @@ import type { ControlSubmitRequest } from '#/api/generated/control-submit-reques
 import type { ControlSubmitView } from '#/api/generated/control-submit-view';
 
 import { requestClient } from '#/api/request';
+import { stringifyExact } from '#/shared/scalar';
 
 /** Explicit operator commands keep the original idempotency and target revision. */
 export function submitControl(command: ControlSubmitRequest) {
-  return requestClient.post<ControlSubmitView>('/control/operations', command, {
-    timeout: Math.max(20_000, (command.timeout_ms ?? 5000) + 5000),
-  });
+  return requestClient.post<ControlSubmitView>(
+    '/control/operations',
+    stringifyExact(command),
+    {
+      headers: { 'Content-Type': 'application/json' },
+      timeout: Math.max(20_000, (command.timeout_ms ?? 5000) + 5000),
+    },
+  );
 }
 
 export function cancelControl(

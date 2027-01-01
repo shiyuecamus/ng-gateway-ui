@@ -1,7 +1,6 @@
 import type { VxeTableGridOptions } from '@vben/plugins/vxe-table';
 import type { ChannelInfo } from '@vben/types';
-
-import type { DeviceObservabilityRow } from './types';
+import type { DeviceStatsSnapshot } from '@vben/types/metrics';
 
 import type { OnActionClickFn } from '#/adapter/vxe-table';
 import type { ActionInfo } from '#/api/core/action-configuration';
@@ -238,7 +237,7 @@ export function useDeviceColumns(
 export type PointGridRow = Pick<
   PointDetailView,
   'access_mode' | 'data_type' | 'id' | 'key' | 'name' | 'type'
->;
+> & { binding: string; caption: string };
 
 export function usePointColumns(
   onActionClick: OnActionClickFn<PointGridRow>,
@@ -250,7 +249,13 @@ export function usePointColumns(
       sortable: true,
       title: $t('page.southward.point.name'),
     },
-    { field: 'key', title: $t('page.southward.point.key') },
+    { field: 'key', title: $t('page.southward.point.key'), minWidth: 130 },
+    {
+      field: 'binding',
+      slots: { default: 'pointBinding' },
+      title: $t('page.commissioning.pointBinding'),
+      minWidth: 130,
+    },
     {
       field: 'type',
       title: $t('page.southward.point.type'),
@@ -278,7 +283,7 @@ export function usePointColumns(
     {
       align: 'right',
       cellRender: {
-        attrs: { nameField: 'name', onClick: onActionClick },
+        attrs: { nameField: 'caption', onClick: onActionClick },
         name: 'CellOperation',
         options: [
           { code: 'edit', icon: 'lucide:edit', tooltip: $t('common.edit') },
@@ -406,7 +411,7 @@ export function useActionParameterColumns(
   ];
 }
 
-export function useDeviceObservabilityColumns(): VxeTableGridOptions<DeviceObservabilityRow>['columns'] {
+export function useDeviceObservabilityColumns(): VxeTableGridOptions<DeviceStatsSnapshot>['columns'] {
   return useDeviceObservabilityColumnsByType();
 }
 
@@ -418,11 +423,11 @@ function metricTimestamp(value: string): string {
 export function useDeviceObservabilityColumnsByType(
   collectionType: ChannelInfo['collectionType'] = (CollectionType as any)
     .Collection,
-): VxeTableGridOptions<DeviceObservabilityRow>['columns'] {
+): VxeTableGridOptions<DeviceStatsSnapshot>['columns'] {
   const isReport = collectionType === (CollectionType as any).Report;
 
   type Columns = NonNullable<
-    VxeTableGridOptions<DeviceObservabilityRow>['columns']
+    VxeTableGridOptions<DeviceStatsSnapshot>['columns']
   >;
 
   const base = [
